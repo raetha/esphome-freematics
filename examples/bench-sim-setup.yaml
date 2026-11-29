@@ -40,7 +40,7 @@
 # Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
 
 substitutions:
-  name: freematics-test           # change to your device's own name (as in its normal config), or it installs, and then answers, under this one
+  name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs; install by USB, or over the air from an entry with this name)
   cell_apn: hologram
   catm_bands: "2,4,5,12,13,66"    # US LTE-M bands: AT&T 2/4/5/12, Verizon 4/13, T-Mobile 2/4/12/66
   auto_wait_min: "20"             # minutes to wait for automatic registration (steps 3 and 5)
