@@ -12,7 +12,8 @@
 # What it does, in order (each step's answers logged):
 #   1. Starts the module (PWRKEY, as bench-modem-probe.yaml does) and reads
 #      what it knows: firmware, SIM ICCID and IMSI, mode, bands, operator,
-#      APN, the SIM's forbidden-network list (FPLMN), the Radio Policy
+#      APN, the SIM's forbidden-network list (FPLMN), its preferred-network
+#      lists (user, operator and home, the networks it ranks first), the Radio Policy
 #      Manager's state (RPM, which throttles a module that restarts too
 #      often; "ERROR" if the firmware has none), signal, registration.
 #   2. Clears the SIM's forbidden-network list (Hologram's advice for SIMs
@@ -217,7 +218,8 @@ interval:
           static const char *const READ[] = {
               "ATE1", "ATI", "AT+CGMR", "AT+CFUN?", "AT+CFUN=1", "AT+CPIN?", "AT+CCID", "AT+CIMI",
               "AT+CNMP?", "AT+CMNB?", "AT+CBANDCFG?", "AT+COPS?", "AT+CGDCONT?",
-              "AT+CRSM=176,28539,0,0,12", "AT+CRSM=176,28542,0,0,11", "AT+RPMVERSION", "AT+RPMPARAM?",
+              "AT+CRSM=176,28539,0,0,12", "AT+CRSM=176,28542,0,0,11", "AT+CRSM=176,28512,0,0,50",
+              "AT+CRSM=176,28513,0,0,50", "AT+CRSM=176,28514,0,0,50", "AT+RPMVERSION", "AT+RPMPARAM?",
               "AT+CEREG?", "AT+CSQ", "AT+CPSI?"};
           static const char *const SETUP[] = {
               "AT+CRSM=214,28539,0,0,12,\"FFFFFFFFFFFFFFFFFFFFFFFF\"", "AT+CRSM=176,28539,0,0,12",
