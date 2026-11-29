@@ -16,7 +16,9 @@
 #      Manager's state (RPM, which throttles a module that restarts too
 #      often; "ERROR" if the firmware has none), signal, registration.
 #   2. Clears the SIM's forbidden-network list (Hologram's advice for SIMs
-#      that won't register), sets LTE only, LTE-M only, the US LTE-M bands,
+#      that won't register), sets the network modes and LTE-M bands below
+#      (by default the SIM7070G's own: LTE and 2G, LTE-M and NB-IoT, every
+#      band; set cell_mode "38", catm_mode "1" and the US bands to narrow it),
 #      the APN and automatic operator selection, and turns the radio on.
 #   3. Waits up to auto_wait_min minutes for registration, logging the state every 20 s.
 #   4. If none: scans for networks (AT+COPS=?, up to 3 min), then tries AT&T,
@@ -42,7 +44,9 @@
 substitutions:
   name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs; install by USB, or over the air from an entry with this name)
   cell_apn: hologram
-  catm_bands: "2,4,5,12,13,66"    # US LTE-M bands: AT&T 2/4/5/12, Verizon 4/13, T-Mobile 2/4/12/66
+  cell_mode: "51"                 # AT+CNMP: 51 LTE and 2G (the module's default), 38 LTE only, 2 automatic
+  catm_mode: "3"                  # AT+CMNB: 3 LTE-M and NB-IoT (the module's default), 1 LTE-M only
+  catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands; every one the SIM7070G has (its default); US only: "2,4,5,12,13,66"
   auto_wait_min: "20"             # minutes to wait for automatic registration (steps 3 and 5)
   manual_wait_min: "8"            # minutes each operator gets in step 4
   pdp_test: "true"                # "false": no data session test after registering
@@ -172,7 +176,7 @@ interval:
       - lambda: |-
           // Phases: 0 start the module, 1 read, 2 set up, 3 wait (automatic),
           // 4 scan, 5 manual operators, 6 wider modes, 7 registered: tidy and
-          // test, 8 restart and time, 9 done, 10 put LTE-M only back.
+          // test, 8 restart and time, 9 done, 10 put the chosen modes back.
           static int phase = 0;
           static size_t step = 0;
           static uint32_t next = 0;           // don't act before this
@@ -217,7 +221,7 @@ interval:
               "AT+CEREG?", "AT+CSQ", "AT+CPSI?"};
           static const char *const SETUP[] = {
               "AT+CRSM=214,28539,0,0,12,\"FFFFFFFFFFFFFFFFFFFFFFFF\"", "AT+CRSM=176,28539,0,0,12",
-              "AT+CFUN=0", "AT+CNMP=38", "AT+CMNB=1", "AT+CBANDCFG=\"CAT-M\",${catm_bands}",
+              "AT+CFUN=0", "AT+CNMP=${cell_mode}", "AT+CMNB=${catm_mode}", "AT+CBANDCFG=\"CAT-M\",${catm_bands}",
               "AT+CGDCONT=1,\"IP\",\"${cell_apn}\"", "AT+CNCFG=0,1,\"${cell_apn}\"", "AT+COPS=0",
               "AT+CEREG=2", "AT+CFUN=1"};
           static const char *const MANUAL[][2] = {
@@ -271,7 +275,7 @@ interval:
                 next = now + (strncmp(cmd, "AT+CFUN", 7) == 0 ? 6000 : 3000);
                 return;
               }
-              ESP_LOGI("sim", "Radio on with LTE-M only, bands ${catm_bands}: waiting up to ${auto_wait_min} min for registration");
+              ESP_LOGI("sim", "Radio on with CNMP ${cell_mode}, CMNB ${catm_mode}, LTE-M bands ${catm_bands}: waiting up to ${auto_wait_min} min for registration");
               id(reg_stat) = -1;
               setup_done = now;
               go(3);
@@ -282,7 +286,7 @@ interval:
             case 6: {  // wider modes
               if (registered()) {
                 first_reg = now - setup_done;
-                how = phase == 3 ? "automatic, LTE-M" : phase == 5 ? MANUAL[manual][1] : "automatic, wider modes";
+                how = phase == 3 ? "automatic, the chosen modes" : phase == 5 ? MANUAL[manual][1] : "automatic, wider modes";
                 ESP_LOGI("sim", "REGISTERED after %u s (%s)", (unsigned) (first_reg / 1000), how);
                 go(7);
                 return;
@@ -317,7 +321,7 @@ interval:
                 ESP_LOGW("sim", "No operator by hand: trying LTE-M, NB-IoT and 2G for ${auto_wait_min} min");
                 go(6);
               } else {
-                ESP_LOGW("sim", "No registration in any mode; putting LTE-M only back");
+                ESP_LOGW("sim", "No registration in any mode; putting the chosen modes back");
                 go(10);
               }
               return;
@@ -391,8 +395,8 @@ interval:
               status();
               return;
             }
-            case 10: {  // nothing worked: LTE-M only and automatic selection again
-              static const char *const BACK[] = {"AT+COPS=0", "AT+CFUN=0", "AT+CNMP=38", "AT+CMNB=1", "AT+CFUN=1"};
+            case 10: {  // nothing worked: the chosen modes and automatic selection again
+              static const char *const BACK[] = {"AT+COPS=0", "AT+CFUN=0", "AT+CNMP=${cell_mode}", "AT+CMNB=${catm_mode}", "AT+CFUN=1"};
               if (step < sizeof(BACK) / sizeof(BACK[0])) {
                 send(BACK[step++]);
                 next = now + 4000;
