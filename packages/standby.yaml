@@ -45,8 +45,8 @@
 #
 # While the cellular module waits for a SIM's first registration (the board
 # package's modem_new_sim_wait: after a power-on, until the first connection),
-# it doesn't sleep: a new SIM can take up to an hour to register the first
-# time, and a module switched off starts its search over.
+# it doesn't sleep: a new SIM takes longer to register the first time, and
+# a module switched off starts its search over.
 #
 # Before sleeping it tells each uplink when it will report again (the next
 # heartbeat wake), so Home Assistant shows it as reporting until then.

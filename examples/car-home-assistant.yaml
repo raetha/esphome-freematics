@@ -21,6 +21,10 @@ substitutions:
   # modem_tx_pin: GPIO2           # ...and GPIO33
   # beep_on_boot: "true"          # a 200 ms beep when the firmware has started
   # beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
+  # modem_network_modes: "true"   # set the module's network modes and LTE-M bands below when it starts (only when they changed), and LTE-M only while a SIM waits for its first registration; "false": leave the module's own
+  # modem_cnmp: "51"              # AT+CNMP: 51 LTE and 2G (the SIM7070G's default), 38 LTE only, 2 automatic
+  # modem_cmnb: "3"               # AT+CMNB: 3 LTE-M and NB-IoT (the SIM7070G's default), 1 LTE-M only, 2 NB-IoT only
+  # modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
   # modem_restart_on_boot: "true" # restart the module the first time it answers after an ESP32 restart it may have stayed on through (not after a power-on or a wake)
   # modem_pwrkey_press: 200ms     # the Freematics library's press
   # modem_pwrkey_tries: "6"       # presses until the module answers; every third try first switches it off (a stuck module)
@@ -30,7 +34,7 @@ substitutions:
   # modem_sim_workarounds: "true" # "false": no AT+CFUN=1 after each sync and no modem_restart_after restarts, to test ESPHome's modem component handling the SIM itself
   # modem_test_lose_sim: "false"  # testing only: "true" restarts the module right after starting it, which can leave its SIM unread
   # modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a SIM it failed to read stays unread)
-  # modem_new_sim_wait: 60min     # until the SIM first connects (a new SIM, a new device, after any unplugging): the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
+  # modem_new_sim_wait: 20min     # until the SIM first connects (a new SIM, a new device, after any unplugging): the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
   # modem_reboot_timeout: 0s      # restart the device when LTE stays down this long; 0s: never (LTE is off at home on Wi-Fi)
   # gnss_poll_interval: 2s        # reading the GNSS is local: costs no data
   # sntp_interval: 12h            # SNTP is the fallback clock; each sync is about 300 bytes over LTE (GPS time is free)
