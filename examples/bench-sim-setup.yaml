@@ -12,7 +12,9 @@
 # What it does, in order (each step's answers logged):
 #   1. Starts the module (PWRKEY, as bench-modem-probe.yaml does) and reads
 #      what it knows: firmware, SIM ICCID and IMSI, mode, bands, operator,
-#      APN, the SIM's forbidden-network list (FPLMN), signal, registration.
+#      APN, the SIM's forbidden-network list (FPLMN), the Radio Policy
+#      Manager's state (RPM, which throttles a module that restarts too
+#      often; "ERROR" if the firmware has none), signal, registration.
 #   2. Clears the SIM's forbidden-network list (Hologram's advice for SIMs
 #      that won't register), sets LTE only, LTE-M only, the US LTE-M bands,
 #      the APN and automatic operator selection, and turns the radio on.
@@ -211,7 +213,8 @@ interval:
           static const char *const READ[] = {
               "ATE1", "ATI", "AT+CGMR", "AT+CFUN?", "AT+CFUN=1", "AT+CPIN?", "AT+CCID", "AT+CIMI",
               "AT+CNMP?", "AT+CMNB?", "AT+CBANDCFG?", "AT+COPS?", "AT+CGDCONT?",
-              "AT+CRSM=176,28539,0,0,12", "AT+CRSM=176,28542,0,0,11", "AT+CEREG?", "AT+CSQ", "AT+CPSI?"};
+              "AT+CRSM=176,28539,0,0,12", "AT+CRSM=176,28542,0,0,11", "AT+RPMVERSION", "AT+RPMPARAM?",
+              "AT+CEREG?", "AT+CSQ", "AT+CPSI?"};
           static const char *const SETUP[] = {
               "AT+CRSM=214,28539,0,0,12,\"FFFFFFFFFFFFFFFFFFFFFFFF\"", "AT+CRSM=176,28539,0,0,12",
               "AT+CFUN=0", "AT+CNMP=38", "AT+CMNB=1", "AT+CBANDCFG=\"CAT-M\",${catm_bands}",
