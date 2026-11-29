@@ -16,6 +16,11 @@
 # goes on, in windows of wifi_search_time spaced 1, 2, 4, 8 and then every
 # 15 minutes, until it's back or the car moves.
 #
+# While the cellular module waits for a SIM's first registration (the board
+# package's modem_new_sim_wait), LTE stays on beside Wi-Fi, so a new SIM can
+# register at home; once it has connected (or the wait is over), LTE goes off
+# as usual. Wi-Fi keeps the traffic meanwhile (its route is preferred).
+#
 # Needs the board package and a wifi: block with networks in the device config.
 
 substitutions:
@@ -36,7 +41,12 @@ wifi:
         id(wifi_retry_s) = 60;
     - if:
         condition:
-          lambda: return !${lte_on_wifi};
+          lambda: return !${lte_on_wifi} && id(modem_patience);
+        then:
+          - logger.log: { format: "Wi-Fi up: LTE stays on until the SIM's first registration", level: INFO }
+    - if:
+        condition:
+          lambda: return !${lte_on_wifi} && !id(modem_patience);
         then:
           - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
           - globals.set: { id: lte_blocked, value: "true" }
@@ -96,6 +106,19 @@ globals:
 interval:
   - interval: 5s
     then:
+      # LTE kept on beside Wi-Fi for a SIM's first registration: off once
+      # that's over (the SIM connected, or the wait ran out).
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - lambda: return !${lte_on_wifi} && !id(lte_blocked) && !id(modem_patience);
+              - not:
+                  script.is_running: modem_power_on
+          then:
+            - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
+            - globals.set: { id: lte_blocked, value: "true" }
+            - modem.disable:
       - lambda: |-
           uint32_t now = millis();
           uint32_t fix_ms = id(trips).last_fix_ms();
@@ -169,6 +192,6 @@ esphome:
             condition:
               and:
                 - wifi.connected:
-                - lambda: return !${lte_on_wifi};
+                - lambda: return !${lte_on_wifi} && !id(modem_patience);
             then:
               - modem.disable:

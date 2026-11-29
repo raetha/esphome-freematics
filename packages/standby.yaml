@@ -43,6 +43,11 @@
 # it or download its log; it turns itself off then, so a forgotten switch
 # can't drain the car's battery.
 #
+# While the cellular module waits for a SIM's first registration (the board
+# package's modem_new_sim_wait: after a power-on, until the first connection),
+# it doesn't sleep: a new SIM can take up to an hour to register the first
+# time, and a module switched off starts its search over.
+#
 # Before sleeping it tells each uplink when it will report again (the next
 # heartbeat wake), so Home Assistant shows it as reporting until then.
 #
@@ -211,6 +216,12 @@ interval:
             lambda: |-
               if (id(enter_standby).is_running() || id(stay_awake).state || id(ota_running))
                 return false;
+              // The SIM's first registration: stay up while the module searches.
+              if (id(modem_patience)) {
+                if (id(parked_s) == ${standby_after})
+                  ESP_LOGI("standby", "Not sleeping yet: waiting for the SIM's first registration");
+                return false;
+              }
               // A heartbeat wake sleeps once it has reported, but on Wi-Fi it
               // stays the full standby_report_time, so an update Device
               // Builder queued for the device can find it (no data on Wi-Fi).

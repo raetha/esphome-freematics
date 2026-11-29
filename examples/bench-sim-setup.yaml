@@ -1,0 +1,419 @@
+# One-time set-up for a new SIM in the SIM7070G: finds a network, keeps the
+# settings that worked in the module, and logs everything on the way, so a
+# new SIM that won't register shows why. Run it once per dongle and SIM, then
+# put the normal config back. ESPHome's modem component isn't used: every
+# command and every answer appears in the log (">>>" sent, "<<<" received).
+#
+# Why: a new SIM's first registration can take far longer than later ones
+# (Hologram mentions up to an hour on LTE-M), and the normal config restarts
+# the module or sleeps long before that. The module also keeps its network
+# settings (mode, bands) from whatever set them last.
+#
+# What it does, in order (each step's answers logged):
+#   1. Starts the module (PWRKEY, as bench-modem-probe.yaml does) and reads
+#      what it knows: firmware, SIM ICCID and IMSI, mode, bands, operator,
+#      APN, the SIM's forbidden-network list (FPLMN), signal, registration.
+#   2. Clears the SIM's forbidden-network list (Hologram's advice for SIMs
+#      that won't register), sets LTE only, LTE-M only, the US LTE-M bands,
+#      the APN and automatic operator selection, and turns the radio on.
+#   3. Waits up to auto_wait_min minutes for registration, logging the state every 20 s.
+#   4. If none: scans for networks (AT+COPS=?, up to 3 min), then tries AT&T,
+#      T-Mobile and Verizon by hand, manual_wait_min minutes each.
+#   5. If still none: lets the module use LTE-M, NB-IoT and 2G (auto_wait_min).
+#   6. On registration: back to automatic operator selection, an optional
+#      data-session test (pdp_test: opens one and closes it, no traffic), a
+#      read-back of the saved settings, then a module restart to time how
+#      fast it registers now.
+#   7. Logs a summary, and repeats it every minute until you take it away.
+#
+# Data: none beyond registering, and the empty data session if pdp_test is on.
+# It writes to the SIM once (the forbidden-network list, cleared to "none").
+#
+# How to run it: dongle in the car, car outside with a clear view of the sky
+# if you can (the car can be off). Paste this over the car's config (it uses
+# the same name and secrets), install, and leave it for up to an hour and a
+# quarter. Watch the logs in Device Builder if Wi-Fi reaches the car; the log
+# also goes to the SD card (/sdcard/sim-setup.log), so it doesn't matter if
+# it doesn't. Then put the normal config back.
+# Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
+
+substitutions:
+  name: freematics-test           # your device's name in ESPHome, so it installs over the air
+  cell_apn: hologram
+  catm_bands: "2,4,5,12,13,66"    # US LTE-M bands: AT&T 2/4/5/12, Verizon 4/13, T-Mobile 2/4/12/66
+  auto_wait_min: "20"             # minutes to wait for automatic registration (steps 3 and 5)
+  manual_wait_min: "8"            # minutes each operator gets in step 4
+  pdp_test: "true"                # "false": no data session test after registering
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source: github://raetha/esphome-freematics@dev
+    refresh: 0s
+    components: [sd_card, file_logger]
+
+spi:
+  id: sd_bus
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+sd_card:
+  id: sd
+  spi_id: sd_bus
+  cs_pin: GPIO5
+
+file_logger:
+  path: /sdcard/sim-setup.log
+  level: DEBUG
+  max_size: 1MB
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+  power_save_mode: none           # keeps the log connection steady
+  reboot_timeout: 0s
+
+api:
+  encryption:
+    key: !secret freematics_api_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:
+
+output:
+  - platform: gpio
+    id: pwrkey
+    pin: GPIO27
+
+globals:
+  - id: answered                  # the module has said OK once
+    type: bool
+    initial_value: "false"
+  - id: reg_stat                  # the last +CEREG registration state (1 home, 5 roaming)
+    type: int
+    initial_value: "-1"
+  - id: last_cpsi
+    type: std::string
+  - id: last_cops
+    type: std::string
+  - id: last_csq
+    type: std::string
+  - id: scanned                   # the AT+COPS=? answer has arrived
+    type: bool
+    initial_value: "false"
+
+uart:
+  - id: cell
+    rx_pin: GPIO35
+    tx_pin: GPIO2
+    baud_rate: 115200
+    rx_buffer_size: 2048
+    debug:
+      direction: RX
+      dummy_receiver: true
+      after:
+        delimiter: "\n"
+        timeout: 200ms
+      sequence:
+        - lambda: |-
+            std::string s(bytes.begin(), bytes.end());
+            while (!s.empty() && (s.back() == '\r' || s.back() == '\n'))
+              s.pop_back();
+            while (!s.empty() && (s.front() == '\r' || s.front() == '\n'))
+              s.erase(0, 1);
+            if (s.empty())
+              return;
+            ESP_LOGI("sim", "<<< %s", s.c_str());
+            if (!id(answered) && s.find("OK") != std::string::npos)
+              id(answered) = true;
+            // +CEREG: <n>,<stat>,... answers a query; +CEREG: <stat>,"tac",... is
+            // unsolicited. Either way, the field before the first quote that
+            // follows <n> is the state.
+            size_t at = s.find("+CEREG:");
+            if (at != std::string::npos) {
+              std::string f = s.substr(at + 7);
+              int a = -1, b = -1;
+              int n = sscanf(f.c_str(), " %d,%d", &a, &b);
+              int stat = (n == 2) ? b : a;
+              if (stat != id(reg_stat))
+                ESP_LOGI("sim", "Registration state %d -> %d (%s)", id(reg_stat), stat,
+                         stat == 1 ? "registered, home" : stat == 5 ? "registered, roaming" :
+                         stat == 2 ? "searching" : stat == 3 ? "DENIED" : stat == 0 ? "not searching" : "unknown");
+              id(reg_stat) = stat;
+            }
+            if (s.find("+CPSI:") != std::string::npos)
+              id(last_cpsi) = s;
+            if (s.find("+COPS: (") != std::string::npos || s.find("+COPS: ,,") != std::string::npos)
+              id(scanned) = true;
+            else if (s.find("+COPS: ") != std::string::npos)
+              id(last_cops) = s;
+            if (s.find("+CSQ:") != std::string::npos)
+              id(last_csq) = s;
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // Phases: 0 start the module, 1 read, 2 set up, 3 wait (automatic),
+          // 4 scan, 5 manual operators, 6 wider modes, 7 registered: tidy and
+          // test, 8 restart and time, 9 done, 10 put LTE-M only back.
+          static int phase = 0;
+          static size_t step = 0;
+          static uint32_t next = 0;           // don't act before this
+          static uint32_t phase_start = 0;
+          static uint32_t setup_done = 0;     // radio on, first search started
+          static uint32_t first_reg = 0;      // ms from radio on to first registration
+          static uint32_t second_reg = 0;     // ms from restart to registration again
+          static int tries = 0;
+          static int manual = 0;
+          static int poll = 0;
+          static bool manual_used = false;
+          static bool wide_used = false;
+          static const char *how = "never";
+          static uint32_t last_summary = 0;
+
+          const uint32_t now = millis();
+          if ((int32_t) (now - next) < 0)
+            return;
+          auto send = [](const char *cmd) {
+            ESP_LOGI("sim", ">>> %s", cmd);
+            id(cell).write_str(cmd);
+            id(cell).write_str("\r");
+          };
+          auto registered = []() { return id(reg_stat) == 1 || id(reg_stat) == 5; };
+          auto go = [&](int p) {
+            phase = p;
+            step = 0;
+            poll = 0;
+            phase_start = now;
+          };
+          // While waiting: CEREG, CSQ, CPSI, COPS, one every 2 s, every 20 s.
+          auto status = [&]() {
+            static const char *const STATUS[] = {"AT+CEREG?", "AT+CSQ", "AT+CPSI?", "AT+COPS?"};
+            send(STATUS[poll % 4]);
+            poll++;
+            next = now + ((poll % 4 == 0) ? 14000 : 2000);
+          };
+          static const char *const READ[] = {
+              "ATE1", "ATI", "AT+CGMR", "AT+CFUN?", "AT+CFUN=1", "AT+CPIN?", "AT+CCID", "AT+CIMI",
+              "AT+CNMP?", "AT+CMNB?", "AT+CBANDCFG?", "AT+COPS?", "AT+CGDCONT?",
+              "AT+CRSM=176,28539,0,0,12", "AT+CRSM=176,28542,0,0,11", "AT+CEREG?", "AT+CSQ", "AT+CPSI?"};
+          static const char *const SETUP[] = {
+              "AT+CRSM=214,28539,0,0,12,\"FFFFFFFFFFFFFFFFFFFFFFFF\"", "AT+CRSM=176,28539,0,0,12",
+              "AT+CFUN=0", "AT+CNMP=38", "AT+CMNB=1", "AT+CBANDCFG=\"CAT-M\",${catm_bands}",
+              "AT+CGDCONT=1,\"IP\",\"${cell_apn}\"", "AT+CNCFG=0,1,\"${cell_apn}\"", "AT+COPS=0",
+              "AT+CEREG=2", "AT+CFUN=1"};
+          static const char *const MANUAL[][2] = {
+              {"AT+COPS=1,2,\"310410\",7", "AT&T"},
+              {"AT+COPS=1,2,\"310260\",7", "T-Mobile"},
+              {"AT+COPS=1,2,\"311480\",7", "Verizon"}};
+          static const char *const WIDE[] = {"AT+COPS=0", "AT+CFUN=0", "AT+CNMP=2", "AT+CMNB=3", "AT+CFUN=1"};
+          const uint32_t auto_wait = ${auto_wait_min} * 60000u;
+
+          switch (phase) {
+            case 0: {  // start: AT first (it may be on), a 200 ms press every fourth try
+              if (id(answered)) {
+                ESP_LOGI("sim", "The module answered after %d tries", tries);
+                go(1);
+                next = now + 2000;
+                return;
+              }
+              if (tries >= 40) {
+                ESP_LOGW("sim", "No answer from the module; unplug the dongle, plug it back and try again");
+                go(9);
+                return;
+              }
+              tries++;
+              if (tries % 4 == 2) {
+                ESP_LOGI("sim", "Pressing PWRKEY (try %d)", tries);
+                id(pwrkey).turn_on();
+                delay(200);
+                id(pwrkey).turn_off();
+                next = now + 3000;
+                return;
+              }
+              send("AT");
+              next = now + 3000;
+              return;
+            }
+            case 1: {  // read what the module and SIM know
+              if (step < sizeof(READ) / sizeof(READ[0])) {
+                const char *cmd = READ[step++];
+                send(cmd);  // CFUN=1 first: the SIM can be off until then
+                next = now + (strcmp(cmd, "AT+CFUN=1") == 0 ? 6000 : 2500);
+                return;
+              }
+              ESP_LOGI("sim", "Read done; setting the module up");
+              go(2);
+              return;
+            }
+            case 2: {  // write the settings, radio off for the mode changes
+              if (step < sizeof(SETUP) / sizeof(SETUP[0])) {
+                const char *cmd = SETUP[step++];
+                send(cmd);
+                next = now + (strncmp(cmd, "AT+CFUN", 7) == 0 ? 6000 : 3000);
+                return;
+              }
+              ESP_LOGI("sim", "Radio on with LTE-M only, bands ${catm_bands}: waiting up to ${auto_wait_min} min for registration");
+              id(reg_stat) = -1;
+              setup_done = now;
+              go(3);
+              return;
+            }
+            case 3:    // automatic registration
+            case 5:    // one operator by hand
+            case 6: {  // wider modes
+              if (registered()) {
+                first_reg = now - setup_done;
+                how = phase == 3 ? "automatic, LTE-M" : phase == 5 ? MANUAL[manual][1] : "automatic, wider modes";
+                ESP_LOGI("sim", "REGISTERED after %u s (%s)", (unsigned) (first_reg / 1000), how);
+                go(7);
+                return;
+              }
+              if (phase == 5 && step == 0) {  // choose this operator
+                ESP_LOGI("sim", "Trying %s by hand for up to ${manual_wait_min} min", MANUAL[manual][1]);
+                send(MANUAL[manual][0]);
+                manual_used = true;
+                step = 1;
+                next = now + 5000;
+                return;
+              }
+              if (phase == 6 && step < sizeof(WIDE) / sizeof(WIDE[0])) {
+                const char *cmd = WIDE[step++];
+                send(cmd);
+                wide_used = true;
+                next = now + (strncmp(cmd, "AT+CFUN", 7) == 0 ? 6000 : 3000);
+                return;
+              }
+              const uint32_t limit = phase == 5 ? ${manual_wait_min} * 60000u : auto_wait;
+              if (now - phase_start < limit) {
+                status();
+                return;
+              }
+              if (phase == 3) {
+                ESP_LOGW("sim", "No registration after ${auto_wait_min} min: scanning for networks (up to 3 min)");
+                go(4);
+              } else if (phase == 5 && manual + 1 < 3) {
+                manual++;
+                go(5);
+              } else if (phase == 5) {
+                ESP_LOGW("sim", "No operator by hand: trying LTE-M, NB-IoT and 2G for ${auto_wait_min} min");
+                go(6);
+              } else {
+                ESP_LOGW("sim", "No registration in any mode; putting LTE-M only back");
+                go(10);
+              }
+              return;
+            }
+            case 4: {  // scan: one AT+COPS=? and its answer (logged as it comes)
+              if (registered()) {
+                go(3);  // registered meanwhile: counts as automatic
+                return;
+              }
+              if (step == 0) {
+                send("AT+COPS=?");
+                step = 1;
+                next = now + 5000;
+                return;
+              }
+              if (!id(scanned) && now - phase_start < 240000)
+                return;
+              if (!id(scanned))
+                ESP_LOGW("sim", "No answer to the network scan");
+              manual = 0;
+              go(5);
+              return;
+            }
+            case 7: {  // registered: tidy, test, read back
+              static const char *const AFTER[] = {
+                  "AT+CPSI?", "AT+COPS?", "AT+CSQ", "AT+COPS=0", "AT+CNACT=0,1", "AT+CNACT?", "AT+CNACT=0,0",
+                  "AT+CNMP?", "AT+CMNB?", "AT+CBANDCFG?", "AT+CRSM=176,28539,0,0,12", "AT+CRSM=176,28542,0,0,11"};
+              while (step < sizeof(AFTER) / sizeof(AFTER[0])) {
+                const char *cmd = AFTER[step++];
+                if (strcmp(cmd, "AT+COPS=0") == 0 && !manual_used)
+                  continue;
+                if (strncmp(cmd, "AT+CNACT", 8) == 0 && !${pdp_test})
+                  continue;
+                send(cmd);
+                next = now + (strcmp(cmd, "AT+CNACT=0,1") == 0 ? 10000 : 3000);
+                return;
+              }
+              ESP_LOGI("sim", "Restarting the module to time the next registration");
+              send("AT+CFUN=1,1");
+              id(reg_stat) = -1;
+              go(8);
+              next = now + 20000;
+              return;
+            }
+            case 8: {  // after the restart: CFUN=1 (the SIM can stay off), then wait
+              if (step == 0) {
+                send("AT+CFUN=1");
+                step = 1;
+                next = now + 5000;
+                return;
+              }
+              if (step == 1) {
+                send("AT+CEREG=2");
+                step = 2;
+                next = now + 3000;
+                return;
+              }
+              if (registered()) {
+                second_reg = now - phase_start;
+                ESP_LOGI("sim", "Registered again %u s after the restart", (unsigned) (second_reg / 1000));
+                send("AT+CPSI?");
+                go(9);
+                next = now + 3000;
+                return;
+              }
+              if (now - phase_start > 600000) {
+                ESP_LOGW("sim", "Not registered 10 min after the restart");
+                go(9);
+                return;
+              }
+              status();
+              return;
+            }
+            case 10: {  // nothing worked: LTE-M only and automatic selection again
+              static const char *const BACK[] = {"AT+COPS=0", "AT+CFUN=0", "AT+CNMP=38", "AT+CMNB=1", "AT+CFUN=1"};
+              if (step < sizeof(BACK) / sizeof(BACK[0])) {
+                send(BACK[step++]);
+                next = now + 4000;
+                return;
+              }
+              go(9);
+              return;
+            }
+            default: {  // done: the summary, every minute
+              if (last_summary != 0 && now - last_summary < 60000)
+                return;
+              last_summary = now;
+              ESP_LOGI("sim", "===== SIM set-up summary =====");
+              ESP_LOGI("sim", "First registration: %s%s", how,
+                       first_reg ? "" : " (see the log for CEREG/CSQ/COPS answers)");
+              if (first_reg)
+                ESP_LOGI("sim", "  after %u s; operator by hand: %s; wider modes: %s", (unsigned) (first_reg / 1000),
+                         manual_used ? "yes" : "no", wide_used ? "yes" : "no");
+              if (second_reg)
+                ESP_LOGI("sim", "After a module restart: registered in %u s", (unsigned) (second_reg / 1000));
+              ESP_LOGI("sim", "Last CPSI: %s", id(last_cpsi).c_str());
+              ESP_LOGI("sim", "Last COPS: %s", id(last_cops).c_str());
+              ESP_LOGI("sim", "Last CSQ:  %s", id(last_csq).c_str());
+              ESP_LOGI("sim", "Put the normal config back now (log on the SD card: /sdcard/sim-setup.log)");
+              return;
+            }
+          }

@@ -188,6 +188,12 @@ Not part of any configuration. With the car parked and on (or ignition on), past
 
 **Send back:** the whole log, and whether the car showed anything. Then paste the normal config back.
 
+## 7g. A new SIM that won't register (only if the firmware's own wait fails)
+
+Since 2026-11-28 the firmware waits up to an hour for a new SIM's first registration (`modem_new_sim_wait`), with LTE on beside Wi-Fi meanwhile, so an update and a parked hour normally do it. If a SIM still won't register: paste [examples/bench-sim-setup.yaml](https://github.com/raetha/esphome-freematics/blob/dev/examples/bench-sim-setup.yaml) over the config, install, and leave the car outside for up to 75 minutes. It reads the module and SIM (ICCID, IMSI, mode, bands, forbidden networks), sets LTE-M only with the US LTE-M bands, clears the SIM's forbidden-network list, waits 20 minutes, then scans, tries AT&T, T-Mobile and Verizon by hand, then wider modes, and once registered restarts the module to time the next registration. Every command and answer is logged (`>>>` sent, `<<<` received), to `/sdcard/sim-setup.log` too, with a summary every minute at the end. The settings it ends with stay in the module; ESPHome's modem component doesn't change them.
+
+**Send back:** the log (the summary at least, and the first minute: the module and SIM details). The ICCID and IMSI are in it: blank them before posting it anywhere public. Then paste the normal config back.
+
 ## 8. The stock firmware, for comparison (optional)
 
 If the cellular module never answers in test 3: plug a computer into the other dongle (still on the stock firmware), open a serial monitor at 115200 baud, and power it up. The first lines show `TYPE:` (the co-processor version), `GNSS:` and the cellular module's start. That shows whether the same hardware's cellular works on that power, and how the stock firmware starts it.
