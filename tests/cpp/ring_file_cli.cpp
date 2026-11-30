@@ -13,6 +13,10 @@
 //   qpop:<n>      queue a pop; prints "qpop ok" or "qpop no"
 //   qsize         the size once everything queued is written, and "idle" or "busy"
 //   apply         apply what's queued to the file; prints "apply <n>" (-1: the file refused one)
+//   qread:<i>:<n> ask for n records from the i-th oldest without waiting; prints their
+//                 byte values, "qread wait" (asked, or not read yet) or "qread no"
+//   serve         what the writer does: apply, then serve a read asked before it;
+//                 prints "serve <applied> asked" or "serve <applied>"
 // The first line printed is how the file was opened.
 
 #include <cstdio>
@@ -69,6 +73,26 @@ int main(int argc, char **argv) {
       printf("qpop %s\n", pending.pop(atoi(op + 5)) ? "ok" : "no");
     } else if (strcmp(op, "qsize") == 0) {
       printf("qsize %u %s\n", static_cast<unsigned>(pending.size()), pending.idle() ? "idle" : "busy");
+    } else if (strncmp(op, "qread:", 6) == 0) {
+      unsigned first = 0, n = 0;
+      if (sscanf(op + 6, "%u:%u", &first, &n) != 2)
+        return 2;
+      std::vector<uint8_t> out(size_t(n) * record_size + 1);
+      int got = pending.read(first, n, out.data());
+      if (got <= 0) {
+        printf(got == 0 ? "qread wait\n" : "qread no\n");
+        continue;
+      }
+      printf("qread");
+      for (unsigned r = 0; r < n; r++)
+        printf(" %u", out[size_t(r) * record_size]);
+      printf("\n");
+    } else if (strcmp(op, "serve") == 0) {
+      bool asked = pending.read_asked();
+      int applied = pending.apply(q);
+      if (asked && !pending.serve_read(q))
+        return 3;
+      printf("serve %d%s\n", applied, asked ? " asked" : "");
     } else if (strcmp(op, "apply") == 0) {
       printf("apply %d\n", pending.apply(q));
     } else if (strcmp(op, "size") == 0) {

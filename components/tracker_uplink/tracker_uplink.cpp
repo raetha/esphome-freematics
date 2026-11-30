@@ -196,6 +196,12 @@ void TrackerUplink::loop() {
     this->in_flight_ = 0;
   }
 
+  // Records kept on the card come back into memory as the card's writer
+  // reads them (it never makes the loop wait).
+  if (now - this->last_refill_ >= 1000) {
+    this->last_refill_ = now;
+    this->backlog_.refill();
+  }
   if (!network::is_connected())
     return;
   this->transport_->receive();

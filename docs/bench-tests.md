@@ -100,7 +100,7 @@ After test 4. Take the device out of Wi-Fi range (or switch its Wi-Fi network of
 
 ## 6. The SD card
 
-Needs a microSD card formatted FAT32 (any size; the files stay small). Switch the three package lines from test 0 on (remove the `#`):
+Needs a microSD card formatted FAT32 (any size; the files stay small), ideally a high-endurance one (docs/hardware.md → "The microSD card"). Switch the three package lines from test 0 on (remove the `#`):
 
 ```yaml
       - packages/sd-card.yaml

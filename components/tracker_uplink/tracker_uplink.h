@@ -84,6 +84,7 @@ class TrackerUplink final : public Component,
   size_t in_flight_{0};  // records sent and awaiting the server's answer
   uint32_t last_send_{0};
   uint32_t last_tick_{0};
+  uint32_t last_refill_{0};
   uint32_t records_sent_{0};
   uint32_t last_ack_at_{0};  // loop time of the server's last answer; 0: none yet
 };

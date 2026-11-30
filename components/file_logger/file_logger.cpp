@@ -61,9 +61,10 @@ void FileLogger::setup() {
     });
   }
 #endif
-  // At the main loop's priority (they take turns while both have work), on
-  // either core: it only drains the buffer.
-  if (xTaskCreate(writer_task_, "file_logger", 4096, this, 1, &this->task_) != pdPASS)
+  // At idle priority, on either core: it only drains the buffer, in time the
+  // loop and the network leave, so a slow or failing card holds up nothing
+  // but itself (lines that don't fit while it's behind are counted as dropped).
+  if (xTaskCreate(writer_task_, "file_logger", 4096, this, tskIDLE_PRIORITY, &this->task_) != pdPASS)
     this->mark_failed(LOG_STR("Couldn't start the writer task"));
 }
 

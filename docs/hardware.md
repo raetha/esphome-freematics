@@ -19,6 +19,17 @@ Pins and interfaces as ESPHome uses them. Sources: the [ONE+ r14 schematic](http
 | USB serial | CP2102 on UART0 | Flashing and logs |
 | Flash | 16 MB | PSRAM: unconfirmed |
 
+## The microSD card: speed and wear
+
+The card is written by two tasks of their own at idle priority (`file_logger` for the log, `file_queue` for the records kept until acknowledged), and the main loop never waits for it: lines and records are handed over in memory, a slow card only falls behind, and one that falls minutes behind or reports an error is treated as failed (records stay in memory until the next restart; the log tries again every minute).
+
+Wear: every SD card spreads writes over its flash itself (its controller maps the file system's blocks to different physical ones each time), so writing the same file over and over doesn't wear one spot; what wears a card is how many small writes it takes, since a cheap controller can rewrite a much larger block for each. This project keeps them few:
+
+- The record file is made at full size once and written around a ring, records batched into one sync every 30 s (`sync_interval`) while records come and go; its header is written to two places in turn, so a torn write keeps the previous one.
+- The log is appended in chunks and synced at most every 10 s (`flush_interval`), only when there's something new, in two files of 1 MB at most; nothing is written while the device sleeps.
+
+That's at most a few hundred syncs per hour awake, each touching a few 512-byte sectors (data, and the file system's table and directory entry for the log): a few MB a day for a good card, decades of its rated life. A cheap card that rewrites a whole erase block (up to 4 MB) for each small write would see gigabytes a day, a few years at most, so use a high-endurance card (sold for dash cams and security cameras) or an industrial one. Longer `flush_interval` and `sync_interval` cut the writes further, at the cost of losing more of the newest log lines or records when the power is cut.
+
 ## Co-processor commands
 
 From `FreematicsPlus.cpp` and `FreematicsOBD.cpp`. Each ends in `\r`.

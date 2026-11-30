@@ -7,6 +7,9 @@
 //
 // No ESPHome dependencies: tests/cpp builds it on the host. A Store has
 // is_ready(), size(), full(), push(const void *), read(index, n, void *) and pop(n).
+// A store's read() may answer false for now and the records later (file_queue
+// reads in a task of its own, so nothing waits for the card): refill() asks
+// again.
 
 #include <algorithm>
 #include <cstddef>
@@ -92,8 +95,12 @@ template<typename Store> class Backlog {
     }
   }
 
+  /// Copy the records after the ones in memory from the store, while there's
+  /// room and the store has them ready. Call often: cheap when there's nothing
+  /// to do.
+  void refill() { this->refill_(); }
+
  protected:
-  /// Copy the records after the ones in memory from the store, while there's room.
   void refill_() {
     static constexpr size_t CHUNK = 8;
     Record chunk[CHUNK];  // NOLINT(cppcoreguidelines-avoid-c-arrays)

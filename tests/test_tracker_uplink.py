@@ -421,6 +421,20 @@ def test_backlog_memory_only_drops_oldest_not_in_flight(backlog):
     ]
 
 
+def test_backlog_refills_when_the_store_answers_later(backlog):
+    """file_queue's reads answer "not yet" until its writer has read the card:
+    memory waits, nothing is lost, and refill() picks them up."""
+    adds = [f"add:{t}:0" for t in (1, 2, 3, 4, 5)]
+    out = backlog(
+        *adds, "slow", "ack:3", "show", "refill", "show", "fast", "refill", "show"
+    )
+    assert out[-3:] == [
+        "size 2 memory",
+        "size 2 memory",
+        "size 2 memory 4 5",
+    ]
+
+
 def test_backlog_spills_to_the_store_and_refills(backlog):
     adds = [f"add:{t}:0" for t in range(1, 6)]
     assert backlog(*adds, "show", "ack:2", "show", "ack:3", "show")[5:] == [

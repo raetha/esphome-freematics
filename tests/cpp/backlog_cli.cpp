@@ -8,6 +8,9 @@
 //   ack:<n>                 Traccar acknowledged the n oldest
 //   fail                    the store stops working (a card pulled out)
 //   restart                 a new Backlog over a reopened store
+//   slow / fast             the store's reads answer "not yet" / at once (file_queue reads
+//                           in a task of its own)
+//   refill                  the owner asks again for what the store holds
 //   show                    prints "size <n> memory <times...>"
 
 #include <cstdio>
@@ -28,7 +31,8 @@ struct HostStore {
   uint32_t size() const { return this->file.size(); }
   bool full() const { return this->file.full(); }
   bool push(const void *r) { return this->file.push(r); }
-  bool read(uint32_t i, uint32_t n, void *out) { return this->file.read(i, n, out); }
+  bool slow{false};
+  bool read(uint32_t i, uint32_t n, void *out) { return !this->slow && this->file.read(i, n, out); }
   bool pop(uint32_t n) { return this->file.pop(n); }
 };
 
@@ -64,6 +68,10 @@ int main(int argc, char **argv) {
       backlog->acknowledged(atoi(op + 4));
     } else if (strcmp(op, "fail") == 0) {
       store.file.close();
+    } else if (strcmp(op, "slow") == 0 || strcmp(op, "fast") == 0) {
+      store.slow = op[0] == 's';
+    } else if (strcmp(op, "refill") == 0) {
+      backlog->refill();
     } else if (strcmp(op, "restart") == 0) {
       start();
     } else if (strcmp(op, "show") == 0) {

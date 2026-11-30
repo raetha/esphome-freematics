@@ -32,11 +32,14 @@ void FileQueue::setup() {
   }
   if (!this->use_task_)
     return;
-  // Room for a few minutes of records while the card is slow; a full queue makes
-  // push() wait briefly, then fail (the owner carries on in memory).
+  // Room for a few minutes of changes while the card is slow. A card that
+  // falls further behind counts as failed, as one that reports an error
+  // does: the loop never waits for it, and the owner carries on in memory.
   static constexpr uint16_t DEPTH = 32;
   this->pending_.init(this->record_size_, DEPTH, this->file_.size(), this->file_.capacity());
-  if (xTaskCreate(writer_task_, "file_queue", 4096, this, 1, &this->task_) != pdPASS) {
+  // At idle priority: it runs only in time the loop and the network leave, so
+  // a slow or failing card holds up nothing but itself.
+  if (xTaskCreate(writer_task_, "file_queue", 4096, this, tskIDLE_PRIORITY, &this->task_) != pdPASS) {
     this->task_ = nullptr;
     ESP_LOGW(TAG, "No writer task; writing from the loop");
   }
@@ -52,8 +55,14 @@ void FileQueue::write_loop_() {
     if (this->task_failed_.load())
       continue;
     LockGuard guard(this->file_lock_);
+    bool read_asked = this->pending_.read_asked();
     if (this->pending_.apply(this->file_) < 0) {
       this->task_error_ = "write";
+      this->task_failed_.store(true);
+      continue;
+    }
+    if (read_asked && !this->pending_.serve_read(this->file_)) {
+      this->task_error_ = "read";
       this->task_failed_.store(true);
       continue;
     }
@@ -69,16 +78,6 @@ void FileQueue::write_loop_() {
     }
     this->sync_now_.store(false);
   }
-}
-
-bool FileQueue::wait_for_writer_(uint32_t timeout_ms) {
-  for (uint32_t waited = 0; !this->pending_.idle(); waited += 10) {
-    if (waited >= timeout_ms || this->task_failed_.load())
-      return false;
-    xTaskNotifyGive(this->task_);
-    vTaskDelay(pdMS_TO_TICKS(10));
-  }
-  return true;
 }
 
 void FileQueue::loop() {
@@ -129,16 +128,23 @@ void FileQueue::io_failed_(const char *what) {
   this->mark_failed();
 }
 
+void FileQueue::too_slow_() {
+  this->task_error_ = "keeping up";
+  this->task_failed_.store(true);
+  ESP_LOGE(TAG, "%s: the card fell too far behind; records stay in memory until restart", this->path_);
+  this->reported_ = true;
+  this->mark_failed();
+}
+
 bool FileQueue::push(const void *record) {
   if (!this->is_ready() || this->full())
     return false;
   if (this->task_ != nullptr) {
-    // The writer is far behind only when the card is: wait for room briefly.
-    for (int i = 0; !this->pending_.push(record); i++) {
-      if (i >= 50 || this->task_failed_.load())
-        return false;
-      xTaskNotifyGive(this->task_);
-      vTaskDelay(pdMS_TO_TICKS(10));
+    // No room for the change: the writer is far behind, which happens only
+    // when the card is. Nothing waits for it.
+    if (!this->pending_.push(record)) {
+      this->too_slow_();
+      return false;
     }
     xTaskNotifyGive(this->task_);
     return true;
@@ -153,15 +159,12 @@ bool FileQueue::read(uint32_t index, uint32_t n, void *out) {
   if (!this->is_ready() || index > this->size() || n > this->size() - index)
     return false;
   if (this->task_ != nullptr) {
-    // Only after a long outage (more waiting than the owner keeps in memory).
-    if (!this->wait_for_writer_(2000))
-      return false;
-    LockGuard guard(this->file_lock_);
-    if (this->file_.read(index, n, out))
-      return true;
-    this->task_error_ = "read";
-    this->task_failed_.store(true);
-    return false;
+    // The writer reads it from the card: false until it has (the owner asks
+    // again later), so nothing waits for the card.
+    int got = this->pending_.read(index, n, out);
+    if (got == 0)
+      xTaskNotifyGive(this->task_);
+    return got > 0;
   }
   if (this->file_.read(index, n, out))
     return true;
@@ -173,11 +176,9 @@ bool FileQueue::pop(uint32_t n) {
   if (!this->is_ready())
     return false;
   if (this->task_ != nullptr) {
-    for (int i = 0; !this->pending_.pop(n); i++) {
-      if (i >= 50 || this->task_failed_.load())
-        return false;
-      xTaskNotifyGive(this->task_);
-      vTaskDelay(pdMS_TO_TICKS(10));
+    if (!this->pending_.pop(n)) {
+      this->too_slow_();
+      return false;
     }
     xTaskNotifyGive(this->task_);
     return true;

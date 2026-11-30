@@ -81,6 +81,39 @@ def test_queue_has_room_for_a_few_changes(run):
     assert out == ["qpush ok"] * 3 + ["qpush no", "apply 3", "qpush ok"]
 
 
+def test_reads_never_wait_for_the_card(run):
+    """The loop asks; the writer reads after what was queued before; the loop
+    takes the records on asking again."""
+    run("push:1", "push:2")
+    out = run("qpush:3", "qread:1:2", "qread:1:2", "serve", "qread:1:2", "qread:1:2")
+    assert out[1:] == [
+        "qpush ok",
+        "qread wait",  # asked
+        "qread wait",  # not read yet
+        "serve 1 asked",  # the queued push first, then the read
+        "qread 2 3",
+        "qread wait",  # taken: asking again is a new read
+    ]
+
+
+def test_a_read_asked_before_a_pop_is_stale(run):
+    run("push:1", "push:2", "push:3")
+    out = run("qread:0:1", "serve", "qpop:1", "qread:0:1", "serve", "qread:0:1")
+    # Read before the pop: record 1, but the oldest is 2 by the time it's taken
+    assert out[1:] == [
+        "qread wait",
+        "serve 0 asked",
+        "qpop ok",
+        "qread wait",
+        "serve 1 asked",
+        "qread 2",
+    ]
+
+
+def test_a_read_of_more_than_eight_is_refused(run):
+    assert run("qread:0:9")[1:] == ["qread no"]
+
+
 def test_queue_counts_toward_the_file_being_full(run):
     # Capacity 5, 3 kept from before: the queue refuses a sixth record before
     # the writer sees it.

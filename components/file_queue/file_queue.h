@@ -16,10 +16,11 @@ namespace esphome::file_queue {
 /// A first-in, first-out queue of fixed-size records in one file, kept across
 /// reboots. The owning component sets the record layout at build time and
 /// uses push(), read() and pop(). With a writer task (the default), push() and
-/// pop() only queue the change and a task of its own writes it to the card and
-/// syncs every sync_interval, so the loop never waits for the card; read()
-/// waits for the writer to catch up (owners read only after a long outage).
-/// Without one, each call writes to the card from the loop.
+/// pop() only queue the change, read() only asks for records (false until the
+/// writer has read them: ask again later), and a task of its own, at idle
+/// priority, does the card's work and syncs every sync_interval: the loop
+/// never waits for the card. A card too slow to keep up counts as failed.
+/// Without one, each call works on the card from the loop.
 class FileQueue final : public Component {
  public:
   void setup() override;
@@ -48,7 +49,8 @@ class FileQueue final : public Component {
 
   /// Add a record of the registered size at the end.
   bool push(const void *record);
-  /// Copy n records, from the index-th oldest, into out.
+  /// Copy n records (at most 8), from the index-th oldest, into out. With the
+  /// writer task, false until it has read them: call again later.
   bool read(uint32_t index, uint32_t n, void *out);
   /// Remove the n oldest records.
   bool pop(uint32_t n);
@@ -57,8 +59,8 @@ class FileQueue final : public Component {
   void io_failed_(const char *what);
   static void writer_task_(void *self);
   void write_loop_();
-  /// Wait (a bounded time) for the writer to apply every queued change.
-  bool wait_for_writer_(uint32_t timeout_ms);
+  /// The writer fell too far behind: fail, so the owner carries on in memory.
+  void too_slow_();
 
   ringfile::RingFile file_;
   const char *path_{""};
@@ -71,7 +73,7 @@ class FileQueue final : public Component {
   // With a writer task: the changes waiting for it, and the file shared with it.
   bool use_task_{true};
   ringfile::PendingOps pending_;
-  Mutex file_lock_;  // held by the writer while it writes, and by read()
+  Mutex file_lock_;  // held by the writer while it works on the file
   TaskHandle_t task_{nullptr};
   std::atomic<bool> task_failed_{false};
   std::atomic<bool> sync_now_{false};
