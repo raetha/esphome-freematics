@@ -22,7 +22,10 @@
 #   3. ATZ, then automatic operator selection again (AT+COPS=0, written to the
 #      module's memory), then powers the SIM and the module off (AT+CFUN=0,
 #      AT+CPOWD=1), so the next start reads the SIM afresh.
-#   4. Logs a summary, before and after, every minute.
+#   4. Starts the module again, turns its radio off at once (AT+CFUN=4), reads
+#      the files once more (a module that wrote its own copy back as it
+#      powered down would show here), and powers it off.
+#   5. Logs a summary, before, after and after the restart, every minute.
 #
 # Data: none (the radio stays off). It writes to the SIM: the three location
 # files, which the module itself rewrites at every registration.
@@ -30,7 +33,7 @@
 # How to run it: where there's no coverage, so the module can't register
 # again before the test (the owner's house is such a place). Paste this over
 # the car's config (same name and secrets), install, wait for "SIM reset
-# done" in the log (about a minute), then paste the normal config back and
+# done" in the log (about two minutes), then paste the normal config back and
 # install it there. Then the test: a drive in good coverage, with the card log
 # on, timing "Not connected yet since the last power-on" to "Cellular: PPP
 # up" (bench test 7h, docs/bench-tests.md).
@@ -137,14 +140,16 @@ interval:
     then:
       - lambda: |-
           // Phases: 0 start the module, 1 read, 2 reset, 3 read back, 4 tidy and
-          // power off, 5 done (the summary every minute).
+          // power off, 5 start it again, 6 read once more and power off, 7 done
+          // (the summary every minute).
           static int phase = 0;
           static size_t step = 0;
           static uint32_t next = 0;  // don't act before this
           static int tries = 0;
           static int saving = -1;    // the file whose read answer arrives next
-          static std::string before[4], after[4];
+          static std::string before[4], after[4], again[4];
           static bool wrote_ok[3] = {false, false, false};
+          static bool kept[3] = {false, false, false};
           static uint32_t last_summary = 0;
 
           const uint32_t now = millis();
@@ -172,22 +177,23 @@ interval:
               "AT+CRSM=214,28643,0,0,18,\"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE01\""};
           // A read's answer has arrived since the last tick: keep it
           if (saving >= 0) {
-            (phase == 1 ? before : after)[saving] = id(last_crsm);
+            (phase == 1 ? before : phase == 3 ? after : again)[saving] = id(last_crsm);
             saving = -1;
           }
 
           switch (phase) {
-            case 0: {  // start: AT first (it may be on), a 200 ms press every fourth try
+            case 0:
+            case 5: {  // start: AT first (it may be on), a 200 ms press every fourth try
               if (id(answered)) {
                 ESP_LOGI("sim", "The module answered after %d tries", tries);
-                phase = 1;
+                phase = phase == 0 ? 1 : 6;
                 step = 0;
                 next = now + 2000;
                 return;
               }
               if (tries >= 40) {
                 ESP_LOGW("sim", "No answer from the module; unplug the dongle, plug it back and try again");
-                phase = 5;
+                phase = 7;
                 return;
               }
               tries++;
@@ -275,8 +281,46 @@ interval:
                 next = now + 4000;
                 return;
               }
-              ESP_LOGI("sim", "SIM reset done: install the normal config now, here, and then drive to coverage");
+              // The module may write its own copy of the files back as it
+              // powers down: start it again and read them once more.
+              ESP_LOGI("sim", "Module off; starting it again to check the files stayed reset");
               phase = 5;
+              step = 0;
+              tries = 0;
+              id(answered) = false;
+              next = now + 5000;
+              return;
+            }
+            case 6: {  // radio off at once (no search), read the files, power off
+              if (step == 0) {
+                send("AT+CFUN=4");
+                step = 1;
+                next = now + 6000;
+                return;
+              }
+              if (step < 5) {
+                int i = step - 1;
+                id(last_crsm).clear();
+                send(READS[i]);
+                saving = i;
+                step++;
+                next = now + 2500;
+                return;
+              }
+              if (step == 5) {
+                for (int i = 0; i < 3; i++)
+                  kept[i] = again[i].find(NEVER[i]) != std::string::npos;
+                send("AT+CPOWD=1");
+                step = 6;
+                next = now + 4000;
+                return;
+              }
+              bool all = kept[0] && kept[1] && kept[2];
+              if (all)
+                ESP_LOGI("sim", "SIM reset done: install the normal config now, here, and then drive to coverage");
+              else
+                ESP_LOGW("sim", "The SIM's files didn't all stay reset after a restart (see the summary): the test won't show a new SIM's first registration");
+              phase = 7;
               return;
             }
             default: {  // done: the summary, every minute
@@ -289,6 +333,8 @@ interval:
                 ESP_LOGI("sim", "  before: %s", before[i].empty() ? "(no answer)" : before[i].c_str());
                 ESP_LOGI("sim", "  after:  %s%s", after[i].empty() ? "(no answer)" : after[i].c_str(),
                          i < 3 ? (wrote_ok[i] ? "  (reset)" : "  (NOT reset: see the write's answer above)") : "");
+                ESP_LOGI("sim", "  after a restart: %s%s", again[i].empty() ? "(no answer)" : again[i].c_str(),
+                         i < 3 ? (kept[i] ? "  (still reset)" : "  (NOT reset)") : "");
               }
               ESP_LOGI("sim", "Put the normal config back now (log on the SD card: /sdcard/sim-reset.log)");
               return;

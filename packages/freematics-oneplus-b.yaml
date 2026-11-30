@@ -129,9 +129,9 @@ modem:
           - script.execute: modem_watchdog
     # The module's first answer after the ESP32 restarted while the module may
     # have kept power (an update, a crash, a reboot: the board can't cut it),
-    # and any answer after three syncs without a connection, restart it: on
-    # 2026-11-20 the SIM7070 refused to start PPP again ("Failed to enter
-    # PPP") after a drop until it was restarted.
+    # and any answer after three syncs without a connection, restart it: a
+    # SIM7070 can refuse to start PPP again ("Failed to enter PPP") until it's
+    # restarted.
     # It answers again about 10 s later. Not after a power-on or a wake from
     # deep sleep (standby powers it down first): our press has just started
     # it, and restarting it while it's still reading its SIM left it
@@ -193,10 +193,10 @@ modem:
   on_disconnect:
     - logger.log: { format: "Cellular: PPP down", level: INFO }
     # Lost coverage needs no restart: the module finds the network again by
-    # itself and the modem component dials again. A module that can't (on
-    # 2026-11-20 the component looped on "Failed to enter PPP" until the
-    # module was restarted) is restarted after three more answers without a
-    # connection, or by the watchdog after modem_restart_after.
+    # itself and the modem component dials again. A module that can't (the
+    # component loops on "Failed to enter PPP") is restarted after three more
+    # answers without a connection, or by the watchdog after
+    # modem_restart_after.
     - globals.set: { id: modem_syncs, value: "0" }
     - if:
         condition:

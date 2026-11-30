@@ -198,8 +198,8 @@ After a power-on the firmware gives the SIM up to 20 minutes for its first regis
 
 Whether the normal firmware, now LTE-M only by default, registers a never-registered SIM by itself (the G3 SIMs registered only under `bench-sim-setup.yaml`, LTE-M only). [examples/bench-sim-reset.yaml](https://github.com/raetha/esphome-freematics/blob/dev/examples/bench-sim-reset.yaml) makes a SIM look as if it had never registered: it clears the three files where the SIM keeps its last network (2G, packet and LTE location) to their "never updated" values, then powers the module off. The module may still remember recent cells on its own, so this is close to a new SIM, not the same.
 
-1. At home (no coverage, so the module can't register again before the test), dongle on USB or in the car: paste `bench-sim-reset.yaml` over the config (set `name:` to the dongle's), install, and wait for "SIM reset done" (about a minute). The summary shows each file before and after; all three should say "(reset)".
-2. Paste the normal config back and install it there.
+1. At home (no coverage, so the module can't register again before the test), dongle on USB or in the car: paste `bench-sim-reset.yaml` over the config (set `name:` to the dongle's), install, and wait for "SIM reset done" (about two minutes). The summary shows each file before, after the reset and after a restart of the module; all three should say "(reset)" and "(still reset)".
+2. Paste the normal config back and install it there, then unplug the dongle and plug it back in: a new SIM always comes with a power-on, which is what gives it the firmware's new-SIM wait.
 3. Drive somewhere with good coverage, the card log on.
 
 **Look for in the card log:** "Cellular: setting network modes CNMP 38, CMNB 1" once after the install, then the time from "Not connected yet since the last power-on" to "Cellular: PPP up" (about a minute on the bench), and the CSQ in the "Modem not attached yet" lines meanwhile: 99 means no cell found yet. Then the same for the other dongle if the first one registered quickly.

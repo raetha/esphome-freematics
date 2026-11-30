@@ -14,6 +14,19 @@ Quality, security and housekeeping reviews. Repeat when the owner asks for a ful
 8. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
 9. **Record it:** a dated section below, and changelog lines for anything users notice.
 
+## 2026-11-30: full review (before the owner's next tests)
+
+The whole project on `dev` (`4f6fb21`), after three days of cellular work for the new Hologram G3 SIMs.
+
+- **Pull requests and dependencies:** none open; only `dev` and `main` on the remote. ESPHome 2026.11.1, pytest, ruff and clang-tidy are the latest; PyYAML stays at 6.0.3 (ESPHome 2026.11.1 still pins it) and clang-format at 23.1.3 (ESPHome's CI). Actions at their latest tags, pins checked against the tags. `pip-audit` finds nothing. ESPHome's `dev` has nothing new in `modem` since the last review; #23166 is still open at the maintainer's `d0fc4a3e`.
+- **Security:** CodeQL 2.27.6 (Python, C++, Actions security-and-quality suites): nothing in Python or the workflows; in C++ the same findings as on 11-27, plus a "short global name" for a local variable (`due`, a build-less analysis misreading it). Workflows, repository settings (squash only, branch deletion, the active ruleset on `main`, `dev`'s protection) as `repo-workflow` asks.
+- **Correctness:** host tests, ruff, the markdown, release and example-settings checks pass; every example validates, and the car and bench configs touched compile; CI green on `4f6fb21`, test build `0.1.0-dev.68` published.
+- **Fixed:** `bench-sim-reset.yaml` now starts the module again after the reset and reads the three files once more, since a module may write its own copy back as it powers down, which would have made bench test 7h test a SIM that only looked reset; and bench test 7h now asks for a power-on after installing the normal config (an update over Wi-Fi isn't a power-on, so it wouldn't have given the SIM the new-SIM wait).
+- **Docs:** the changelog had a dropped connection both restarting the module (the cellular entry) and not (its own entry): one entry now, as first-release notes; the SIM set-up bench test's default modes corrected to the board package's in the changelog and bench tests; the plan's G3 open question closed and its status brought to 11-30; two dated comments in the board package rewritten to say why.
+- **Checked and fine:** the board package's cellular logic against the drive logs (the modes reach a module restarted on its first answer, which answers again within 4 s; the new-SIM wait, the stuck restart and the watchdog agree with what the changelog says), standby's and Wi-Fi first's use of the new-SIM wait, the examples' settings lists, the licence notice.
+- **Not reviewed again in depth:** the components, unchanged since 11-27 apart from the restart dating in `trip_tracker` (reviewed with that change).
+- **Noted, not changed:** each sleep logs `AT 'AT+CPOWD=1' -> TIMEOUT` at WARN: the module answers "NORMAL POWER DOWN" instead of OK, so ESPHome's modem component reports a timeout although the module did power down.
+
 ## 2026-11-27: full review (before an alpha release)
 
 The whole project on `dev` after the first week in both cars, with the Home Assistant integration reviewed alongside (raetha/ha-freematics, its own `docs/audits.md`).
