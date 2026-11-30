@@ -26,6 +26,13 @@ The whole project on `dev` (`4f6fb21`), after three days of cellular work for th
 - **Checked and fine:** the board package's cellular logic against the drive logs (the modes reach a module restarted on its first answer, which answers again within 4 s; the new-SIM wait, the stuck restart and the watchdog agree with what the changelog says), standby's and Wi-Fi first's use of the new-SIM wait, the examples' settings lists, the licence notice.
 - **Not reviewed again in depth:** the components, unchanged since 11-27 apart from the restart dating in `trip_tracker` (reviewed with that change).
 - **Noted, not changed:** each sleep logs `AT 'AT+CPOWD=1' -> TIMEOUT` at WARN: the module answers "NORMAL POWER DOWN" instead of OK, so ESPHome's modem component reports a timeout although the module did power down.
+- **Completed later the same day** (the first pass skipped these steps and called itself full; it wasn't):
+  - **Performance:** the simulation re-run (`tests/cpp/sim_cli.cpp`) gives exactly the figures `docs/configurations.md` quotes: 12.3 KB an hour of driving (9.9 and 8.4 KB at 120 and 300 s sends), 3.3, 1.6 and 0.8 KB for 8 parked hours at 15, 30 and 60-minute heartbeats. The car logs of 11-24 to 11-29 show this project's components over ESPHome's 50 ms loop budget only rarely: `preferences` at about 60 ms on a flash write (ESPHome's own), `tracker_uplink` once at 101 ms sending a backlog of several packets in one loop, `icm426xx` twice (65 and 147 ms) with "Unexpected FIFO header 0xFF" and an I2C timeout, both while the card log was being downloaded over HTTP.
+  - **Components:** the changes since 11-27 re-read (`trip_tracker`'s stop dating and what it saves, the dump_config redactions): a trip's start saves its fix time, so a saved trip always has a last fast fix; nothing found.
+  - **Upstream:** ESPHome 2026.11.1 is still the newest release; nothing new in `modem` on `dev`.
+  - **Translations:** not applicable: ESPHome has no translation system for a device's entity names.
+  - **repo-workflow:** checked against the current skill: default branch `main`, changelog and tags, CI (permissions, pins, `persist-credentials`, the gate, release, sync-dev, test-build numbering through `release.py dev-version`), Dependabot, FUNDING, CONTRIBUTING, the issue form, links in the README and changelog (full `main` URLs), licence. No differences.
+  - **Proposed, not done:** move the cellular supervision in the board package (the new-SIM wait, the stuck restart, the watchdog, the modes) from YAML lambdas into a component with host-tested logic, as `trip_tracker` is; it has changed most often lately and has no tests of its own. After 0.1.0, for the owner to decide.
 
 ## 2026-11-27: full review (before an alpha release)
 
