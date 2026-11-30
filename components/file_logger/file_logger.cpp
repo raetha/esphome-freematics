@@ -225,6 +225,13 @@ bool FileLogger::send_file(httpd_req_t *req, bool old) {
   snprintf(path, sizeof(path), old ? "%s.1" : "%s", this->path_);
   // What's waiting goes to the file first (by the next write, within a moment).
   this->sync_now_.store(true);
+  // The web server's task outranks the main loop and reads the card by busy
+  // polling: at its own priority a download starves the loop for whole
+  // chunks, long enough for a sensor's reads to time out. Below the loop, the
+  // download takes only the time the loop leaves (slower, never in its way).
+  TaskHandle_t self = xTaskGetCurrentTaskHandle();
+  UBaseType_t priority = uxTaskPriorityGet(self);
+  vTaskPrioritySet(self, tskIDLE_PRIORITY);
   {
     LockGuard guard(this->file_lock_);
     FILE *f = fopen(path, "r");
@@ -246,6 +253,7 @@ bool FileLogger::send_file(httpd_req_t *req, bool old) {
       ESP_LOGI(TAG, "Sent %s over HTTP (%u bytes%s)", path, (unsigned) total, ok ? "" : ", cut short");
     }
   }
+  vTaskPrioritySet(self, priority);
   this->sending_.store(false);
   return true;
 }
