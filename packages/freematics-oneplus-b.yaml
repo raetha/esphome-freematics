@@ -141,9 +141,7 @@ modem:
         id(modem_restarted) = true;
         id(modem_syncs)++;
         bool stuck = id(modem_syncs) > 3 && !id(modem_patience);
-        if (stuck && id(modem_dropped))
-          ESP_LOGW("cellular", "The connection dropped and the module couldn't reconnect: restarting it");
-        else if (stuck)
+        if (stuck)
           ESP_LOGW("cellular", "No connection after %u tries: restarting the module", (unsigned) (id(modem_syncs) - 1));
         id(modem_first_sync) = first;
         esp_reset_reason_t reason = esp_reset_reason();
@@ -191,17 +189,15 @@ modem:
               global_preferences->sync();
     - script.stop: modem_watchdog
     - globals.set: { id: modem_syncs, value: "0" }
-    - globals.set: { id: modem_dropped, value: "false" }
     - script.execute: network_beep
   on_disconnect:
     - logger.log: { format: "Cellular: PPP down", level: INFO }
-    # The modem component reconnects on its own; if that fails too (on
-    # 2026-11-20 it looped on "Failed to enter PPP" until the module was
-    # restarted), the next answer restarts the module. A module restart
-    # re-registers with the network, which on spotty coverage would follow
-    # every drop.
-    - globals.set: { id: modem_syncs, value: "2" }
-    - globals.set: { id: modem_dropped, value: "true" }
+    # Lost coverage needs no restart: the module finds the network again by
+    # itself and the modem component dials again. A module that can't (on
+    # 2026-11-20 the component looped on "Failed to enter PPP" until the
+    # module was restarted) is restarted after three more answers without a
+    # connection, or by the watchdog after modem_restart_after.
+    - globals.set: { id: modem_syncs, value: "0" }
     - if:
         condition:
           lambda: return ${modem_sim_workarounds};
@@ -271,15 +267,16 @@ script:
                   - modem.send_at: "AT+CFUN=1,1"
             - script.execute: modem_watchdog
   # Once a start: the network modes and LTE-M bands configured, sent only when
-  # they differ from those last sent (a bench config may have narrowed them).
-  # They work with the radio on.
+  # they differ from those last sent. The "2:" in the hash had every module
+  # get them once more after the bench runs of 2026-11-29, which narrowed
+  # them without this package knowing. They work with the radio on.
   - id: modem_modes
     mode: single
     then:
       - delay: 8s   # past the restart or the AT+CFUN=1
       - if:
           condition:
-            lambda: return ${modem_network_modes} && id(modem_modes_applied) != fnv1_hash("${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
+            lambda: return ${modem_network_modes} && id(modem_modes_applied) != fnv1_hash("2:${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
           then:
             - logger.log: { format: "Cellular: setting network modes CNMP ${modem_cnmp}, CMNB ${modem_cmnb}, LTE-M bands ${modem_catm_bands}", level: INFO }
             - modem.send_at: "AT+CNMP=${modem_cnmp}"
@@ -289,7 +286,7 @@ script:
             - modem.send_at: "AT+CBANDCFG=\"CAT-M\",${modem_catm_bands}"
             - delay: 1s
             - lambda: |-
-                id(modem_modes_applied) = fnv1_hash("${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
+                id(modem_modes_applied) = fnv1_hash("2:${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
                 global_preferences->sync();
   # How long a start or wake waits for the SIM's first registration
   - id: modem_patience_timer
@@ -403,9 +400,6 @@ globals:
     restore_value: true
     initial_value: "0"
   - id: modem_patience           # waiting for that first registration now (at most modem_new_sim_wait a start)
-    type: bool
-    initial_value: "false"
-  - id: modem_dropped            # the connection dropped and hasn't come back
     type: bool
     initial_value: "false"
 
