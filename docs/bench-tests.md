@@ -4,7 +4,7 @@ One thing per test, in order: each one either passes or narrows down the next. F
 
 Results so far are in [plan.md](plan.md) → Log.
 
-**Still to do before 0.1.0:** test 7f (the second modem fix, by Claude Code); a drive in each car on the current `dev` (update the integration first): every trip in Traccar or Home Assistant, "Woke: …, the car is on" and the "Asleep … checks read …" line in the card's log, and on Emily's dongle a drive that ends with the USB power cut, whose stop should land a few minutes after parking, not at the next drive. Then tell Claude the release is ready.
+**Still to do before 0.1.0:** test 7f (the second modem fix, by Claude Code); test 7h (a new SIM's first registration, with a SIM made to look new); a drive in each car on the current `dev` (update the integration first): every trip in Traccar or Home Assistant, "Woke: …, the car is on" and the "Asleep … checks read …" line in the card's log, and on Emily's dongle a drive that ends with the USB power cut, whose stop should land a few minutes after parking, not at the next drive. Then tell Claude the release is ready.
 
 The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
@@ -190,9 +190,21 @@ Not part of any configuration. With the car parked and on (or ignition on), past
 
 ## 7g. A new SIM that won't register (only if the firmware's own wait fails)
 
-After a power-on the firmware gives the SIM up to 20 minutes for its first registration (`modem_new_sim_wait`), with no module restarts or sleep and LTE on beside Wi-Fi meanwhile; whether that's enough for a brand-new SIM is untested (the G3 SIMs never registered under the firmware before it, and registered at once under this bench config). If a SIM doesn't register within a drive in good coverage: paste [examples/bench-sim-setup.yaml](https://github.com/raetha/esphome-freematics/blob/dev/examples/bench-sim-setup.yaml) over the config, install, and leave the car outside for up to 75 minutes. It reads the module and SIM (ICCID, IMSI, mode, bands, forbidden networks), sets the network modes and LTE-M bands you choose (by default the SIM7070G's own: LTE and 2G, LTE-M and NB-IoT, every band; `cell_mode`, `catm_mode` and `catm_bands` narrow it), clears the SIM's forbidden-network list, waits 20 minutes, then scans, tries AT&T, T-Mobile and Verizon by hand, then wider modes, and once registered restarts the module to time the next registration. Every command and answer is logged (`>>>` sent, `<<<` received), to `/sdcard/sim-setup.log` too, with a summary every minute at the end. The settings it ends with stay in the module; ESPHome's modem component doesn't change them.
+After a power-on the firmware gives the SIM up to 20 minutes for its first registration (`modem_new_sim_wait`), with no module restarts or sleep and LTE on beside Wi-Fi meanwhile; whether that's enough for a brand-new SIM is untested (the G3 SIMs never registered under the firmware before it, and registered at once under this bench config). If a SIM doesn't register within a drive in good coverage: paste [examples/bench-sim-setup.yaml](https://github.com/raetha/esphome-freematics/blob/dev/examples/bench-sim-setup.yaml) over the config, install, and leave the car outside for up to 75 minutes. It reads the module and SIM (ICCID, IMSI, mode, bands, forbidden networks), sets the network modes and LTE-M bands you choose (by default the board package's: LTE-M only, every LTE-M band; `cell_mode`, `catm_mode` and `catm_bands` change it), clears the SIM's forbidden-network list, waits 20 minutes, then scans, tries AT&T, T-Mobile and Verizon by hand, then wider modes, and once registered restarts the module to time the next registration. Every command and answer is logged (`>>>` sent, `<<<` received), to `/sdcard/sim-setup.log` too, with a summary every minute at the end. The settings it ends with stay in the module until the normal config's next start sets the configured ones.
 
 **Send back:** the log (the summary at least, and the first minute: the module and SIM details). The ICCID and IMSI are in it: blank them before posting it anywhere public. Then paste the normal config back.
+
+## 7h. A new SIM's first registration, without a new SIM
+
+Whether the normal firmware, now LTE-M only by default, registers a never-registered SIM by itself (the G3 SIMs registered only under `bench-sim-setup.yaml`, LTE-M only). [examples/bench-sim-reset.yaml](https://github.com/raetha/esphome-freematics/blob/dev/examples/bench-sim-reset.yaml) makes a SIM look as if it had never registered: it clears the three files where the SIM keeps its last network (2G, packet and LTE location) to their "never updated" values, then powers the module off. The module may still remember recent cells on its own, so this is close to a new SIM, not the same.
+
+1. At home (no coverage, so the module can't register again before the test), dongle on USB or in the car: paste `bench-sim-reset.yaml` over the config (set `name:` to the dongle's), install, and wait for "SIM reset done" (about a minute). The summary shows each file before and after; all three should say "(reset)".
+2. Paste the normal config back and install it there.
+3. Drive somewhere with good coverage, the card log on.
+
+**Look for in the card log:** "Cellular: setting network modes CNMP 38, CMNB 1" once after the install, then the time from "Not connected yet since the last power-on" to "Cellular: PPP up" (about a minute on the bench), and the CSQ in the "Modem not attached yet" lines meanwhile: 99 means no cell found yet. Then the same for the other dongle if the first one registered quickly.
+
+**Send back:** the bench config's log (or its summary) and the drive's card log.
 
 ## 8. The stock firmware, for comparison (optional)
 

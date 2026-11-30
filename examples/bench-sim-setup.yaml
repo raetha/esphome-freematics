@@ -18,8 +18,8 @@
 #      often; "ERROR" if the firmware has none), signal, registration.
 #   2. Clears the SIM's forbidden-network list (Hologram's advice for SIMs
 #      that won't register), sets the network modes and LTE-M bands below
-#      (by default the SIM7070G's own: LTE and 2G, LTE-M and NB-IoT, every
-#      band; set cell_mode "38", catm_mode "1" and the US bands to narrow it),
+#      (by default the board package's: LTE-M only, every LTE-M band; the
+#      US bands narrow it further),
 #      the APN and automatic operator selection, and turns the radio on.
 #   3. Waits up to auto_wait_min minutes for registration, logging the state every 20 s.
 #   4. If none: scans for networks (AT+COPS=?, up to 3 min), then tries AT&T,
@@ -45,8 +45,8 @@
 substitutions:
   name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs; install by USB, or over the air from an entry with this name)
   cell_apn: hologram
-  cell_mode: "51"                 # AT+CNMP: 51 LTE and 2G (the module's default), 38 LTE only, 2 automatic
-  catm_mode: "3"                  # AT+CMNB: 3 LTE-M and NB-IoT (the module's default), 1 LTE-M only
+  cell_mode: "38"                 # AT+CNMP: 38 LTE only (the board package's default), 51 LTE and 2G (the module's default), 2 automatic
+  catm_mode: "1"                  # AT+CMNB: 1 LTE-M only (the board package's default), 3 LTE-M and NB-IoT (the module's default)
   catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands; every one the SIM7070G has (its default); US only: "2,4,5,12,13,66"
   auto_wait_min: "20"             # minutes to wait for automatic registration (steps 3 and 5)
   manual_wait_min: "8"            # minutes each operator gets in step 4

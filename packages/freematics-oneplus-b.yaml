@@ -19,8 +19,8 @@ substitutions:
   beep_on_boot: "true"          # a 200 ms beep when the firmware has started
   beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
   modem_network_modes: "true"   # set the module's network modes and LTE-M bands below when it starts (only when they changed); "false": leave the module's own
-  modem_cnmp: "51"              # AT+CNMP: 51 LTE and 2G (the SIM7070G's default), 38 LTE only, 2 automatic
-  modem_cmnb: "3"               # AT+CMNB: 3 LTE-M and NB-IoT (the SIM7070G's default), 1 LTE-M only, 2 NB-IoT only
+  modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
+  modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
   modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
   modem_restart_on_boot: "true" # restart the module the first time it answers after an ESP32 restart it may have stayed on through (not after a power-on or a wake)
   modem_pwrkey_press: 200ms     # the Freematics library's press
@@ -129,9 +129,9 @@ modem:
           - script.execute: modem_watchdog
     # The module's first answer after the ESP32 restarted while the module may
     # have kept power (an update, a crash, a reboot: the board can't cut it),
-    # and any answer after three syncs without a connection (a dropped
-    # connection counts as three), restart it: after a drop the SIM7070
-    # refuses to start PPP again ("Failed to enter PPP") until it's restarted.
+    # and any answer after three syncs without a connection, restart it: on
+    # 2026-11-20 the SIM7070 refused to start PPP again ("Failed to enter
+    # PPP") after a drop until it was restarted.
     # It answers again about 10 s later. Not after a power-on or a wake from
     # deep sleep (standby powers it down first): our press has just started
     # it, and restarting it while it's still reading its SIM left it
@@ -267,9 +267,10 @@ script:
                   - modem.send_at: "AT+CFUN=1,1"
             - script.execute: modem_watchdog
   # Once a start: the network modes and LTE-M bands configured, sent only when
-  # they differ from those last sent. The "2:" in the hash had every module
-  # get them once more after the bench runs of 2026-11-29, which narrowed
-  # them without this package knowing. They work with the radio on.
+  # they differ from those last sent (the hash in flash). LTE-M only by
+  # default: with every mode (2G, LTE-M, NB-IoT) a never-registered roaming
+  # SIM searched for 50 minutes without finding a cell, and with LTE-M alone
+  # it registered in about a minute. They work with the radio on.
   - id: modem_modes
     mode: single
     then:

@@ -1,0 +1,296 @@
+# One-time bench config: makes the SIM look as if it had never registered,
+# so the normal firmware's first registration of a new SIM can be tested
+# without buying one. It clears the three files where the SIM keeps the
+# network it last registered on (EF_LOCI for 2G, EF_PSLOCI for packet data,
+# EF_EPSLOCI for LTE) to their "never updated" values, so the next start has
+# no last network or area to go back to and searches from scratch, as a new
+# SIM does. ESPHome's modem component isn't used: every command and answer is
+# logged (">>>" sent, "<<<" received), to the SD card too.
+#
+# What it can't reset: the SIM7070G may keep its own memory of recent cells
+# and frequencies, and no documented command clears it, so the search may
+# still be quicker than a new SIM's. ATZ is sent too, but it only restores
+# the module's saved command settings (echo, result codes), not anything
+# about networks.
+#
+# In order (each step's answers logged):
+#   1. Starts the module (PWRKEY) and reads the SIM (ICCID, IMSI), the
+#      module's modes and bands, and the three files and the forbidden-network
+#      list as they are.
+#   2. Deregisters (AT+COPS=2), turns the radio off with the SIM still on
+#      (AT+CFUN=4), writes the three files, and reads them back.
+#   3. ATZ, then automatic operator selection again (AT+COPS=0, written to the
+#      module's memory), then powers the SIM and the module off (AT+CFUN=0,
+#      AT+CPOWD=1), so the next start reads the SIM afresh.
+#   4. Logs a summary, before and after, every minute.
+#
+# Data: none (the radio stays off). It writes to the SIM: the three location
+# files, which the module itself rewrites at every registration.
+#
+# How to run it: where there's no coverage, so the module can't register
+# again before the test (the owner's house is such a place). Paste this over
+# the car's config (same name and secrets), install, wait for "SIM reset
+# done" in the log (about a minute), then paste the normal config back and
+# install it there. Then the test: a drive in good coverage, with the card log
+# on, timing "Not connected yet since the last power-on" to "Cellular: PPP
+# up" (bench test 7h, docs/bench-tests.md).
+# Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
+
+substitutions:
+  name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs; install by USB, or over the air from an entry with this name)
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source: github://raetha/esphome-freematics@dev
+    refresh: 0s
+    components: [sd_card, file_logger]
+
+spi:
+  id: sd_bus
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+sd_card:
+  id: sd
+  spi_id: sd_bus
+  cs_pin: GPIO5
+
+file_logger:
+  path: /sdcard/sim-reset.log
+  level: DEBUG
+  max_size: 1MB
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+  power_save_mode: none           # keeps the log connection steady
+  reboot_timeout: 0s
+
+api:
+  encryption:
+    key: !secret freematics_api_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:
+
+output:
+  - platform: gpio
+    id: pwrkey
+    pin: GPIO27
+
+globals:
+  - id: answered                  # the module has said OK once
+    type: bool
+    initial_value: "false"
+  - id: last_crsm                 # the last +CRSM answer (a SIM file's contents)
+    type: std::string
+  - id: last_cereg
+    type: std::string
+
+uart:
+  - id: cell
+    rx_pin: GPIO35
+    tx_pin: GPIO2
+    baud_rate: 115200
+    rx_buffer_size: 2048
+    debug:
+      direction: RX
+      dummy_receiver: true
+      after:
+        delimiter: "\n"
+        timeout: 200ms
+      sequence:
+        - lambda: |-
+            std::string s(bytes.begin(), bytes.end());
+            while (!s.empty() && (s.back() == '\r' || s.back() == '\n'))
+              s.pop_back();
+            while (!s.empty() && (s.front() == '\r' || s.front() == '\n'))
+              s.erase(0, 1);
+            if (s.empty())
+              return;
+            ESP_LOGI("sim", "<<< %s", s.c_str());
+            if (!id(answered) && s.find("OK") != std::string::npos)
+              id(answered) = true;
+            if (s.find("+CRSM:") != std::string::npos)
+              id(last_crsm) = s;
+            if (s.find("+CEREG:") != std::string::npos)
+              id(last_cereg) = s;
+
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // Phases: 0 start the module, 1 read, 2 reset, 3 read back, 4 tidy and
+          // power off, 5 done (the summary every minute).
+          static int phase = 0;
+          static size_t step = 0;
+          static uint32_t next = 0;  // don't act before this
+          static int tries = 0;
+          static int saving = -1;    // the file whose read answer arrives next
+          static std::string before[4], after[4];
+          static bool wrote_ok[3] = {false, false, false};
+          static uint32_t last_summary = 0;
+
+          const uint32_t now = millis();
+          if ((int32_t) (now - next) < 0)
+            return;
+          auto send = [](const char *cmd) {
+            ESP_LOGI("sim", ">>> %s", cmd);
+            id(cell).write_str(cmd);
+            id(cell).write_str("\r");
+          };
+          // The SIM's location files and the forbidden-network list: file id,
+          // length, name, and the "never registered" contents (24.008 and
+          // 24.301: no temporary identity, the deleted area code FFFE, update
+          // status 1, "not updated").
+          static const char *const READS[4] = {
+              "AT+CRSM=176,28542,0,0,11", "AT+CRSM=176,28531,0,0,14", "AT+CRSM=176,28643,0,0,18",
+              "AT+CRSM=176,28539,0,0,12"};
+          static const char *const NAMES[4] = {"EF_LOCI (2G)", "EF_PSLOCI (packet)", "EF_EPSLOCI (LTE)",
+                                               "EF_FPLMN (forbidden)"};
+          static const char *const NEVER[3] = {"FFFFFFFFFFFFFFFFFEFF01", "FFFFFFFFFFFFFFFFFFFFFFFEFF01",
+                                               "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE01"};
+          static const char *const WRITES[3] = {
+              "AT+CRSM=214,28542,0,0,11,\"FFFFFFFFFFFFFFFFFEFF01\"",
+              "AT+CRSM=214,28531,0,0,14,\"FFFFFFFFFFFFFFFFFFFFFFFEFF01\"",
+              "AT+CRSM=214,28643,0,0,18,\"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE01\""};
+          // A read's answer has arrived since the last tick: keep it
+          if (saving >= 0) {
+            (phase == 1 ? before : after)[saving] = id(last_crsm);
+            saving = -1;
+          }
+
+          switch (phase) {
+            case 0: {  // start: AT first (it may be on), a 200 ms press every fourth try
+              if (id(answered)) {
+                ESP_LOGI("sim", "The module answered after %d tries", tries);
+                phase = 1;
+                step = 0;
+                next = now + 2000;
+                return;
+              }
+              if (tries >= 40) {
+                ESP_LOGW("sim", "No answer from the module; unplug the dongle, plug it back and try again");
+                phase = 5;
+                return;
+              }
+              tries++;
+              if (tries % 4 == 2) {
+                ESP_LOGI("sim", "Pressing PWRKEY (try %d)", tries);
+                id(pwrkey).turn_on();
+                delay(200);
+                id(pwrkey).turn_off();
+                next = now + 3000;
+                return;
+              }
+              send("AT");
+              next = now + 3000;
+              return;
+            }
+            case 1: {  // what the module and SIM know now
+              static const char *const READ[] = {"ATE1",       "ATI",        "AT+CGMR",      "AT+CFUN=4",
+                                                 "AT+CPIN?",   "AT+CCID",    "AT+CIMI",      "AT+CNMP?",
+                                                 "AT+CMNB?",   "AT+CBANDCFG?", "AT+COPS?",   "AT+CEREG?"};
+              const size_t n = sizeof(READ) / sizeof(READ[0]);
+              if (step < n) {
+                const char *cmd = READ[step++];
+                send(cmd);  // CFUN=4: the SIM on, the radio off
+                next = now + (strcmp(cmd, "AT+CFUN=4") == 0 ? 6000 : 2500);
+                return;
+              }
+              if (step < n + 4) {
+                int i = step - n;
+                id(last_crsm).clear();
+                send(READS[i]);
+                saving = i;
+                step++;
+                next = now + 2500;
+                return;
+              }
+              ESP_LOGI("sim", "Read done; resetting the SIM's location files");
+              phase = 2;
+              step = 0;
+              return;
+            }
+            case 2: {  // deregister, radio off, write
+              if (step == 0) {
+                send("AT+COPS=2");
+                step = 1;
+                next = now + 5000;
+                return;
+              }
+              if (step == 1) {
+                send("AT+CFUN=4");
+                step = 2;
+                next = now + 4000;
+                return;
+              }
+              if (step < 5) {
+                int i = step - 2;
+                id(last_crsm).clear();
+                send(WRITES[i]);
+                step++;
+                next = now + 3000;
+                return;
+              }
+              phase = 3;
+              step = 0;
+              return;
+            }
+            case 3: {  // read them back
+              if (step < 4) {
+                id(last_crsm).clear();
+                send(READS[step]);
+                saving = step;
+                step++;
+                next = now + 2500;
+                return;
+              }
+              for (int i = 0; i < 3; i++)
+                wrote_ok[i] = after[i].find(NEVER[i]) != std::string::npos;
+              phase = 4;
+              step = 0;
+              return;
+            }
+            case 4: {  // tidy, then the SIM and the module off
+              static const char *const TIDY[] = {"ATZ", "AT+COPS=0", "AT+CFUN=0", "AT+CPOWD=1"};
+              if (step < sizeof(TIDY) / sizeof(TIDY[0])) {
+                send(TIDY[step++]);
+                next = now + 4000;
+                return;
+              }
+              ESP_LOGI("sim", "SIM reset done: install the normal config now, here, and then drive to coverage");
+              phase = 5;
+              return;
+            }
+            default: {  // done: the summary, every minute
+              if (last_summary != 0 && now - last_summary < 60000)
+                return;
+              last_summary = now;
+              ESP_LOGI("sim", "===== SIM reset summary =====");
+              for (int i = 0; i < 4; i++) {
+                ESP_LOGI("sim", "%s", NAMES[i]);
+                ESP_LOGI("sim", "  before: %s", before[i].empty() ? "(no answer)" : before[i].c_str());
+                ESP_LOGI("sim", "  after:  %s%s", after[i].empty() ? "(no answer)" : after[i].c_str(),
+                         i < 3 ? (wrote_ok[i] ? "  (reset)" : "  (NOT reset: see the write's answer above)") : "");
+              }
+              ESP_LOGI("sim", "Put the normal config back now (log on the SD card: /sdcard/sim-reset.log)");
+              return;
+            }
+          }
