@@ -18,7 +18,6 @@ substitutions:
   modem_tx_pin: GPIO2           # ...and GPIO33
   beep_on_boot: "true"          # a 200 ms beep when the firmware has started
   beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
-  modem_network_modes: "true"   # set the module's network modes and LTE-M bands below when it starts (only when they changed); "false": leave the module's own
   modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
   modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
   modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
@@ -28,9 +27,9 @@ substitutions:
   modem_wifi_wait: 10s          # at start, wait this long for Wi-Fi before starting the module (at home it isn't started at all)
   modem_boot_wait: 8s           # after a press, before ESPHome's modem component starts talking to the module
   modem_pwrkey_wait: 10s        # then this long for it to answer before the next try
-  modem_sim_workarounds: "true" # "false": no AT+CFUN=1 after each sync and no modem_restart_after restarts, to test ESPHome's modem component handling the SIM itself
+  modem_full_functionality: "true" # AT+CFUN=1 after each sync, which brings back a SIM the modem component's AT+CFUN=4 left off; "false": to test the modem component handling the SIM itself
   modem_test_lose_sim: "false"  # testing only: "true" restarts the module right after starting it, which can leave its SIM unread
-  modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a SIM it failed to read stays unread)
+  modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a SIM it failed to read stays unread); 0s: never
   modem_new_sim_wait: 20min     # after a power-on (the only way to change the SIM) until the first connection: the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
   modem_reboot_timeout: 0s      # restart the device when LTE stays down this long; 0s: never (LTE is off at home on Wi-Fi)
   gnss_poll_interval: 2s        # reading the GNSS is local: costs no data
@@ -55,20 +54,6 @@ esphome:
   on_boot:
     - priority: -100
       then:
-        # Unplugged and plugged back in (the only way to change the SIM), or
-        # never connected since this firmware arrived: the SIM's first
-        # registration can take far longer than later ones, so give it time.
-        - lambda: |-
-            if (esp_reset_reason() == ESP_RST_POWERON)
-              id(modem_new_sim) = true;
-            id(modem_patience) = id(modem_new_sim);
-            if (id(modem_patience))
-              ESP_LOGI("cellular", "Not connected yet since the last power-on (a new SIM?): giving the first registration up to ${modem_new_sim_wait}");
-        - if:
-            condition:
-              lambda: return id(modem_patience);
-            then:
-              - script.execute: modem_patience_timer
         - script.execute: modem_power_on
         - if:
             condition:
@@ -120,89 +105,52 @@ modem:
   enable_on_boot: false               # powered on by modem_power_on
   reboot_timeout: ${modem_reboot_timeout}
   update_interval: 120s
-  on_sync:
-    - globals.set: { id: modem_synced, value: "true" }
-    - if:
-        condition:
-          lambda: return ${modem_sim_workarounds};
-        then:
-          - script.execute: modem_watchdog
-    # The module's first answer after the ESP32 restarted while the module may
-    # have kept power (an update, a crash, a reboot: the board can't cut it),
-    # and any answer after three syncs without a connection, restart it: a
-    # SIM7070 can refuse to start PPP again ("Failed to enter PPP") until it's
-    # restarted.
-    # It answers again about 10 s later. Not after a power-on or a wake from
-    # deep sleep (standby powers it down first): our press has just started
-    # it, and restarting it while it's still reading its SIM left it
-    # reporting the SIM as not inserted until the next restart.
-    - lambda: |-
-        bool first = !id(modem_restarted);
-        id(modem_restarted) = true;
-        id(modem_syncs)++;
-        bool stuck = id(modem_syncs) > 3 && !id(modem_patience);
-        if (stuck)
-          ESP_LOGW("cellular", "No connection after %u tries: restarting the module", (unsigned) (id(modem_syncs) - 1));
-        id(modem_first_sync) = first;
-        esp_reset_reason_t reason = esp_reset_reason();
-        bool fresh = reason == ESP_RST_POWERON || reason == ESP_RST_DEEPSLEEP;
-        id(modem_restart_now) = (first && (!fresh || ${modem_test_lose_sim}) && ${modem_restart_on_boot}) || stuck;
-        if (id(modem_restart_now))
-          id(modem_syncs) = 0;
-    - if:
-        condition:
-          lambda: return id(modem_first_sync);
-        then:
-          # Fix the module's serial speed (it stores it itself), so bytes it
-          # hears while it starts can never set a wrong one.
-          - modem.send_at: "AT+IPR=115200"
-          - delay: 1s
-    - if:
-        condition:
-          lambda: return id(modem_restart_now);
-        then:
-          - logger.log: { format: "Cellular: restarting the module (AT+CFUN=1,1)", level: INFO }
-          - modem.send_at: "AT+CFUN=1,1"
-        else:
-          # The modem component powers the SIM down (AT+CFUN=0) to write the
-          # APN, then sends AT+CFUN=4, which on the SIM7070 leaves the SIM off
-          # ("+CME ERROR: SIM failure" until a power cycle). Full
-          # functionality brings it back within a second.
-          - if:
-              condition:
-                lambda: return ${modem_sim_workarounds};
-              then:
-                - delay: 1s
-                - modem.send_at: "AT+CFUN=1"
-    - script.execute: modem_modes
   on_connect:
     - logger.log: { format: "Cellular: PPP up", level: INFO }
-    - if:
-        condition:
-          lambda: return id(modem_new_sim);
-        then:
-          - logger.log: { format: "Cellular: first connection since the last power-on; the usual restarts, Wi-Fi first and standby apply again", level: INFO }
-          - script.stop: modem_patience_timer
-          - lambda: |-
-              id(modem_new_sim) = false;
-              id(modem_patience) = false;
-              global_preferences->sync();
-    - script.stop: modem_watchdog
-    - globals.set: { id: modem_syncs, value: "0" }
     - script.execute: network_beep
   on_disconnect:
     - logger.log: { format: "Cellular: PPP down", level: INFO }
-    # Lost coverage needs no restart: the module finds the network again by
-    # itself and the modem component dials again. A module that can't (the
-    # component loops on "Failed to enter PPP") is restarted after three more
-    # answers without a connection, or by the watchdog after
-    # modem_restart_after.
-    - globals.set: { id: modem_syncs, value: "0" }
-    - if:
-        condition:
-          lambda: return ${modem_sim_workarounds};
-        then:
-          - script.execute: modem_watchdog
+
+# When to restart the module and when to leave it searching, and the
+# settings it's sent (components/modem_supervisor):
+# - The module's first answer after the ESP32 restarted while the module may
+#   have kept power (an update, a crash, a reboot: the board can't cut it) is
+#   met with a restart: a SIM7070 can refuse to start PPP again ("Failed to
+#   enter PPP") until it's restarted. Not after a power-on or a wake from deep
+#   sleep (standby powers it down first): our press has just started it, and
+#   restarting it while it still reads its SIM left it reporting the SIM as
+#   not inserted until the next restart.
+# - A dropped connection doesn't restart it: the module finds the network
+#   again by itself and the modem component dials again. One that can't is
+#   restarted after three answers without a connection, or modem_restart_after.
+# - After a power-on, until the first connection, modem_new_sim_wait with no
+#   restarts: a SIM's first registration can take far longer than later ones.
+#   packages/wifi-first.yaml and packages/standby.yaml hold off meanwhile too.
+# - The modem component powers the SIM down (AT+CFUN=0) to write the APN,
+#   then sends AT+CFUN=4, which on the SIM7070 leaves the SIM off ("+CME
+#   ERROR: SIM failure" until a power cycle): AT+CFUN=1 after each answer
+#   brings it back within a second.
+# - Settings: the serial speed fixed at the first answer (the module stores
+#   it, so bytes it hears while starting can never set a wrong one), and the
+#   network modes and LTE-M bands, sent when they changed since last time.
+#   LTE-M only by default: with every mode (2G, LTE-M, NB-IoT) a
+#   never-registered roaming SIM searched for 50 minutes without finding a
+#   cell, and with LTE-M alone it registered in about a minute.
+modem_supervisor:
+  id: cell_supervisor
+  modem_id: cell
+  restart_on_boot: ${modem_restart_on_boot}
+  restart_on_power_on: ${modem_test_lose_sim}
+  restart_after: ${modem_restart_after}
+  restart_after_syncs: 3
+  first_registration_wait: ${modem_new_sim_wait}
+  restore_full_functionality: ${modem_full_functionality}
+  first_answer_commands:
+    - "AT+IPR=115200"
+  settings:
+    - "AT+CNMP=${modem_cnmp}"
+    - "AT+CMNB=${modem_cmnb}"
+    - "AT+CBANDCFG=\"CAT-M\",${modem_catm_bands}"
 
 output:
   - platform: gpio
@@ -236,68 +184,6 @@ binary_sensor:
       internal: true
 
 script:
-  # A safety net: a module that has answered but not connected for
-  # modem_restart_after is restarted, and again each period after (nothing
-  # is sent while it isn't connected). A SIM7070 that reports its SIM as not
-  # inserted never reads it again, and the modem component keeps asking
-  # without the module answering anew, so the restart on_sync makes never
-  # comes (a whole drive went by like this).
-  - id: modem_watchdog
-    mode: restart
-    then:
-      - delay: ${modem_restart_after}
-      - if:
-          condition:
-            lambda: return id(cell).is_enabled() && !id(cell).is_connected();
-          then:
-            - if:
-                # Waiting for a SIM's first registration: a restart starts the
-                # search over. (The modem component's warning can't tell a SIM
-                # still unread from one read long ago: on this board it reports
-                # "SIM not ready" at every start, before the AT+CFUN=1 below,
-                # and clears it only once PPP is up.)
-                condition:
-                  lambda: return id(modem_patience);
-                then:
-                  - logger.log: { format: "Cellular: still searching for the SIM's first registration; not restarting the module", level: INFO }
-                else:
-                  - logger.log:
-                      level: WARN
-                      format: "Cellular: no connection after ${modem_restart_after}; restarting the module (AT+CFUN=1,1)"
-                  - modem.send_at: "AT+CFUN=1,1"
-            - script.execute: modem_watchdog
-  # Once a start: the network modes and LTE-M bands configured, sent only when
-  # they differ from those last sent (the hash in flash). LTE-M only by
-  # default: with every mode (2G, LTE-M, NB-IoT) a never-registered roaming
-  # SIM searched for 50 minutes without finding a cell, and with LTE-M alone
-  # it registered in about a minute. They work with the radio on.
-  - id: modem_modes
-    mode: single
-    then:
-      - delay: 8s   # past the restart or the AT+CFUN=1
-      - if:
-          condition:
-            lambda: return ${modem_network_modes} && id(modem_modes_applied) != fnv1_hash("2:${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
-          then:
-            - logger.log: { format: "Cellular: setting network modes CNMP ${modem_cnmp}, CMNB ${modem_cmnb}, LTE-M bands ${modem_catm_bands}", level: INFO }
-            - modem.send_at: "AT+CNMP=${modem_cnmp}"
-            - delay: 1s
-            - modem.send_at: "AT+CMNB=${modem_cmnb}"
-            - delay: 1s
-            - modem.send_at: "AT+CBANDCFG=\"CAT-M\",${modem_catm_bands}"
-            - delay: 1s
-            - lambda: |-
-                id(modem_modes_applied) = fnv1_hash("2:${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
-                global_preferences->sync();
-  # How long a start or wake waits for the SIM's first registration
-  - id: modem_patience_timer
-    mode: restart
-    then:
-      - delay: ${modem_new_sim_wait}
-      - lambda: id(modem_patience) = false;
-      - logger.log:
-          level: WARN
-          format: "Cellular: no first registration after ${modem_new_sim_wait}; back to the usual restarts, Wi-Fi first and standby until the next start or wake"
   # A short beep when Wi-Fi or cellular comes up, at most once in 10 minutes
   # (a network that keeps dropping the device would beep every minute).
   - id: network_beep
@@ -346,7 +232,7 @@ script:
           then:
             - if:
                 condition:
-                  lambda: return !id(modem_synced) && !id(lte_blocked);
+                  lambda: return !id(cell_supervisor).answered() && !id(lte_blocked);
                 then:
                   - if:
                       condition:
@@ -371,36 +257,10 @@ script:
                   - delay: ${modem_pwrkey_wait}
 
 globals:
-  - id: modem_syncs              # module answers since the last connection
-    type: uint8_t
-    initial_value: "0"
-  - id: modem_first_sync
-    type: bool
-    initial_value: "false"
-  - id: modem_restart_now
-    type: bool
-    initial_value: "false"
   - id: last_network_beep        # millis() of the last network beep; 0: none yet
     type: uint32_t
     initial_value: "0"
   - id: lte_blocked              # set by packages/wifi-first.yaml while Wi-Fi is up
-    type: bool
-    initial_value: "false"
-  - id: modem_restarted          # the module has been restarted since the ESP32 started
-    type: bool
-    initial_value: "false"
-  - id: modem_synced
-    type: bool
-    initial_value: "false"
-  - id: modem_new_sim            # not connected since the last power-on (or since this firmware arrived)
-    type: bool
-    restore_value: true          # through restarts and sleep, until the first connection
-    initial_value: "true"
-  - id: modem_modes_applied      # which network modes the module was last given (a hash; 0: none)
-    type: uint32_t
-    restore_value: true
-    initial_value: "0"
-  - id: modem_patience           # waiting for that first registration now (at most modem_new_sim_wait a start)
     type: bool
     initial_value: "false"
 

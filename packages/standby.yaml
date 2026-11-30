@@ -217,7 +217,7 @@ interval:
               if (id(enter_standby).is_running() || id(stay_awake).state || id(ota_running))
                 return false;
               // The SIM's first registration: stay up while the module searches.
-              if (id(modem_patience)) {
+              if (id(cell_supervisor).waiting_first_registration()) {
                 if (id(parked_s) == ${standby_after})
                   ESP_LOGI("standby", "Not sleeping yet: waiting for the SIM's first registration");
                 return false;
@@ -275,7 +275,7 @@ script:
       - delay: 1s                 # the ATLP reply
       - if:
           condition:
-            lambda: return id(modem_synced);
+            lambda: return id(cell_supervisor).answered();
           then:
             # Out of PPP and CMUX first, then the module's own power-down.
             - modem.disable:

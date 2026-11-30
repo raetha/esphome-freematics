@@ -1,0 +1,49 @@
+# ESPHome-style component test: every option of modem_supervisor, compiled for
+# an ESP32 with ESP-IDF. CI builds it alongside the examples.
+esphome:
+  name: test-modem-supervisor
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [modem_supervisor]
+
+modem:
+  id: cell
+  model: SIM7070
+  apn: internet
+  rx_pin: GPIO16
+  tx_pin: GPIO17
+  enable_on_boot: false
+
+modem_supervisor:
+  id: supervisor
+  modem_id: cell
+  restart_command: "AT+CFUN=1,1"
+  restart_on_boot: true
+  restart_on_power_on: false
+  restart_after: 15min
+  restart_after_syncs: 3
+  first_registration_wait: 20min
+  restore_full_functionality: true
+  first_answer_commands:
+    - "AT+IPR=115200"
+  settings:
+    - "AT+CNMP=38"
+    - "AT+CMNB=1"
+  settings_delay: 8s
+
+interval:
+  - interval: 60s
+    then:
+      - lambda: |-
+          ESP_LOGI("test", "waiting %d, new SIM %d, answered %d", id(supervisor).waiting_first_registration(),
+                   id(supervisor).new_sim(), id(supervisor).answered());

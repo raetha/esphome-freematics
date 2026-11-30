@@ -2,6 +2,22 @@
 
 Cellular data is the scarcest resource in this project: every design choice is weighed by the bytes it puts on LTE. Which configuration costs what: [configurations.md](configurations.md). This page covers Wi-Fi and LTE for all of them, and the Home Assistant configuration's tunnel and data use.
 
+## The cellular module: restarts, a new SIM, settings
+
+ESPHome's `modem` component connects and reconnects; `components/modem_supervisor` (in the board package) decides when the module needs more than that, and nothing in it names this dongle:
+
+| Option | Board package setting | What it does |
+| --- | --- | --- |
+| `restart_on_boot` | `modem_restart_on_boot` | Restart the module (`restart_command`, 3GPP's `AT+CFUN=1,1`) at its first answer after the ESP32 restarted while the module may have kept power (an update, a crash). Not after a power-on or a wake from deep sleep: the module has just started, and a SIM7070 restarted while it reads its SIM reports it missing until the next restart. |
+| `restart_after_syncs` | 3 | Restart a module that answers this many times in a row without connecting (a SIM7070 can refuse PPP until it's restarted). A dropped connection restarts nothing: the module finds the network again by itself when coverage returns, so a dead zone costs no restart and no re-registration. |
+| `restart_after` | `modem_restart_after` (15 min) | A safety net: restart a module that has answered but not connected this long, and again each period after. |
+| `first_registration_wait` | `modem_new_sim_wait` (20 min) | After a power-on (the only way to change the SIM), until the first connection, no restarts at all: a SIM's first registration can take far longer than later ones, and a restart starts the search over. `wifi-first.yaml` keeps LTE on beside Wi-Fi and `standby.yaml` doesn't sleep meanwhile. It counts again at each start or wake until the SIM has connected once (kept in flash). |
+| `restore_full_functionality` | `modem_full_functionality` | `AT+CFUN=1` after each answer: the modem component writes the APN with the SIM powered down and then sends `AT+CFUN=4`, which on the SIM7070 leaves the SIM off until a power cycle. |
+| `first_answer_commands` | `AT+IPR=115200` | Sent at the module's first answer: its serial speed fixed, so bytes it hears while starting can never set a wrong one. |
+| `settings` | `modem_cnmp`, `modem_cmnb`, `modem_catm_bands` | Sent 8 s after an answer, and only when they changed since they were last sent (a hash in flash): LTE-M only on every LTE-M band by default. With every mode (2G, LTE-M, NB-IoT) a never-registered roaming SIM found no cell in whole drives; with LTE-M alone it registered in about a minute. |
+
+None of it costs cellular data: AT commands stay between the ESP32 and the module. The logic (`supervisor.h`) is plain C++, tested on the host (`tests/test_modem_supervisor.py`); its log lines come from `modem_supervisor`.
+
 ## Wi-Fi first, LTE otherwise
 
 `packages/wifi-first.yaml` does what the telelogger does: ESPHome keeps looking for the configured Wi-Fi networks, and when one connects, LTE is switched off (`modem.disable`); when Wi-Fi drops for `lte_back_after` (30 s), LTE comes back (`modem.enable`). So nothing goes over LTE while a known network is in range, and the modem isn't attached there either.

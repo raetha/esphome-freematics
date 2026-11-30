@@ -41,12 +41,12 @@ wifi:
         id(wifi_retry_s) = 60;
     - if:
         condition:
-          lambda: return !${lte_on_wifi} && id(modem_patience);
+          lambda: return !${lte_on_wifi} && id(cell_supervisor).waiting_first_registration();
         then:
           - logger.log: { format: "Wi-Fi up: LTE stays on until the SIM's first registration", level: INFO }
     - if:
         condition:
-          lambda: return !${lte_on_wifi} && !id(modem_patience);
+          lambda: return !${lte_on_wifi} && !id(cell_supervisor).waiting_first_registration();
         then:
           - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
           - globals.set: { id: lte_blocked, value: "true" }
@@ -71,7 +71,7 @@ wifi:
           - globals.set: { id: lte_blocked, value: "false" }
           - if:
               condition:
-                lambda: return id(modem_synced);
+                lambda: return id(cell_supervisor).answered();
               then:
                 - modem.enable:
               else:
@@ -112,7 +112,7 @@ interval:
           condition:
             and:
               - wifi.connected:
-              - lambda: return !${lte_on_wifi} && !id(lte_blocked) && !id(modem_patience);
+              - lambda: return !${lte_on_wifi} && !id(lte_blocked) && !id(cell_supervisor).waiting_first_registration();
               - not:
                   script.is_running: modem_power_on
           then:
@@ -192,6 +192,6 @@ esphome:
             condition:
               and:
                 - wifi.connected:
-                - lambda: return !${lte_on_wifi} && !id(modem_patience);
+                - lambda: return !${lte_on_wifi} && !id(cell_supervisor).waiting_first_registration();
             then:
               - modem.disable:

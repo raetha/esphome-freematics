@@ -20,7 +20,7 @@ ota:
 external_components:
   - source: github://raetha/esphome-freematics@dev
     refresh: 0s
-    components: [freematics_link, tracker_uplink, sd_card, file_queue, file_logger]
+    components: [freematics_link, icm426xx, trip_tracker, modem_supervisor, tracker_uplink, sd_card, file_queue, file_logger]
 ```
 
 Under `packages: freematics: files:`, add these lines (commented out for now; later tests switch them on):
@@ -86,7 +86,7 @@ Then two starts, with the logs open over Wi-Fi in Device Builder ("Wirelessly"; 
 1. Cold: unplug the dongle for 10 seconds and plug it back in.
 2. Warm: install the same config again over Wi-Fi.
 
-**Look for:** "Cellular: pressing PWRKEY", the modem component starting 8 s later, "restarting the module (AT+CFUN=1,1)" at its first answer only after an update or a restart that kept the module on (not after plugging in or a wake), a second sync about 10 s later in that case, then `Cellular: PPP up`, after both starts. "holding PWRKEY 2.5 s" means the module didn't answer and is being switched off and on again. Traffic still goes over Wi-Fi (it's preferred whenever both are up), so this uses almost no cellular data.
+**Look for:** "Cellular: pressing PWRKEY", the modem component starting 8 s later, "Restarting the module (first answer since a restart it may have stayed on through)" at its first answer only after an update or a restart that kept the module on (not after plugging in or a wake), a second sync about 10 s later in that case, then `Cellular: PPP up`, after both starts. "holding PWRKEY 2.5 s" means the module didn't answer and is being switched off and on again. Traffic still goes over Wi-Fi (it's preferred whenever both are up), so this uses almost no cellular data.
 
 **Send back:** both logs. Then remove the line.
 
@@ -202,7 +202,7 @@ Whether the normal firmware, now LTE-M only by default, registers a never-regist
 2. Paste the normal config back and install it there, then unplug the dongle and plug it back in: a new SIM always comes with a power-on, which is what gives it the firmware's new-SIM wait.
 3. Drive somewhere with good coverage, the card log on.
 
-**Look for in the card log:** "Cellular: setting network modes CNMP 38, CMNB 1" once after the install, then the time from "Not connected yet since the last power-on" to "Cellular: PPP up" (about a minute on the bench), and the CSQ in the "Modem not attached yet" lines meanwhile: 99 means no cell found yet. Then the same for the other dongle if the first one registered quickly.
+**Look for in the card log:** "Sending the module's settings" once after the install (then `AT+CNMP=38`, `AT+CMNB=1` and `AT+CBANDCFG` answered `OK`), then the time from "Not connected yet since the last power-on" to "Cellular: PPP up" (about a minute on the bench), and the CSQ in the "Modem not attached yet" lines meanwhile: 99 means no cell found yet. Then the same for the other dongle if the first one registered quickly.
 
 **Send back:** the bench config's log (or its summary) and the drive's card log.
 

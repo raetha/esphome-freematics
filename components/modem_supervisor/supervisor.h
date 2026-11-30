@@ -1,0 +1,153 @@
+#pragma once
+
+// When to restart a cellular module driven by ESPHome's modem component, and
+// when to leave it searching. Plain C++, no ESPHome: tested on the host
+// (tests/cpp/supervisor_cli.cpp). Times are milliseconds from any monotonic
+// clock that may wrap.
+
+#include <cstdint>
+
+namespace modemsup {
+
+struct Config {
+  /// Restart a module that has answered but not connected this long, and
+  /// again each period after; 0: never.
+  uint32_t restart_after_ms{15 * 60 * 1000};
+  /// Restart a module after this many answers in a row without a connection;
+  /// 0: never.
+  uint8_t restart_after_syncs{3};
+  /// After a power-on, until the first connection, this long with no
+  /// restarts: a SIM's first registration can take minutes, and a restart
+  /// starts its search over; 0: no wait.
+  uint32_t first_registration_ms{20 * 60 * 1000};
+  /// Restart the module the first time it answers after the microcontroller
+  /// restarted while the module may have kept power (an update, a crash).
+  bool restart_on_boot{true};
+  /// Testing only: restart it then after a power-on or wake too.
+  bool restart_on_power_on{false};
+};
+
+/// How the microcontroller started.
+enum class Start : uint8_t {
+  POWER_ON,  // power was cut: the module started afresh with it
+  WAKE,      // from deep sleep, which powers the module down first
+  RESTART,   // anything else: the module may have stayed on
+};
+
+/// What to do when the module has answered (the modem component synced).
+struct SyncPlan {
+  bool first_answer{false};  // its first answer since the start
+  bool restart{false};       // restart it now
+  bool stuck{false};         // because it answered too often without connecting
+  uint8_t tries{0};          // answers without a connection before this one, when stuck
+};
+
+/// What the periodic check found.
+struct CheckResult {
+  bool restart{false};       // the watchdog ran out: restart the module
+  bool kept_waiting{false};  // the watchdog ran out while a first registration is awaited: no restart
+  bool wait_over{false};     // the first registration wasn't made in time: usual restarts from now
+};
+
+class Supervisor {
+ public:
+  explicit Supervisor(const Config &config = Config{}) : config_(config) {}
+
+  const Config &config() const { return this->config_; }
+
+  /// At start. new_sim_saved: no connection since the last power-on (kept in
+  /// flash). Returns whether a first registration is awaited now.
+  bool start(uint32_t now, Start how, bool new_sim_saved) {
+    this->how_ = how;
+    this->new_sim_ = how == Start::POWER_ON || new_sim_saved;
+    this->waiting_ = this->new_sim_ && this->config_.first_registration_ms > 0;
+    this->wait_started_ = now;
+    return this->waiting_;
+  }
+
+  /// The module answered.
+  SyncPlan on_sync(uint32_t now) {
+    SyncPlan plan;
+    plan.first_answer = !this->answered_;
+    this->answered_ = true;
+    if (this->syncs_ < UINT8_MAX)
+      this->syncs_++;
+    plan.stuck =
+        this->config_.restart_after_syncs > 0 && this->syncs_ > this->config_.restart_after_syncs && !this->waiting_;
+    if (plan.stuck)
+      plan.tries = static_cast<uint8_t>(this->syncs_ - 1);
+    bool kept_power = this->how_ == Start::RESTART || this->config_.restart_on_power_on;
+    plan.restart = (plan.first_answer && kept_power && this->config_.restart_on_boot) || plan.stuck;
+    if (plan.restart)
+      this->syncs_ = 0;
+    this->arm_(now);
+    return plan;
+  }
+
+  /// Connected. Returns whether the SIM stopped counting as new (save it).
+  bool on_connect() {
+    this->syncs_ = 0;
+    this->watch_ = false;
+    this->waiting_ = false;
+    if (!this->new_sim_)
+      return false;
+    this->new_sim_ = false;
+    return true;
+  }
+
+  /// The connection dropped. No restart for that: the module finds the network
+  /// again by itself; one that can't is restarted by the count or the watchdog.
+  void on_disconnect(uint32_t now) {
+    this->syncs_ = 0;
+    this->arm_(now);
+  }
+
+  /// Call often (every second or so). enabled/connected: the modem component's
+  /// state now.
+  CheckResult check(uint32_t now, bool enabled, bool connected) {
+    CheckResult result;
+    if (this->waiting_ && now - this->wait_started_ >= this->config_.first_registration_ms) {
+      this->waiting_ = false;
+      result.wait_over = true;
+    }
+    if (this->watch_ && now - this->watch_started_ >= this->config_.restart_after_ms) {
+      if (enabled && !connected) {
+        if (this->waiting_) {
+          result.kept_waiting = true;
+        } else {
+          result.restart = true;
+        }
+      }
+      this->watch_started_ = now;  // and again each period after
+    }
+    return result;
+  }
+
+  /// A first registration is awaited: no restarts, and nothing else should cut
+  /// the module's search short (sleep, switching it off for Wi-Fi).
+  bool waiting() const { return this->waiting_; }
+  /// No connection since the last power-on.
+  bool new_sim() const { return this->new_sim_; }
+  /// The module has answered since the start.
+  bool answered() const { return this->answered_; }
+
+ protected:
+  void arm_(uint32_t now) {
+    if (this->config_.restart_after_ms == 0)
+      return;
+    this->watch_ = true;
+    this->watch_started_ = now;
+  }
+
+  Config config_;
+  Start how_{Start::POWER_ON};
+  bool new_sim_{false};
+  bool waiting_{false};
+  bool answered_{false};
+  bool watch_{false};
+  uint8_t syncs_{0};
+  uint32_t wait_started_{0};
+  uint32_t watch_started_{0};
+};
+
+}  // namespace modemsup
