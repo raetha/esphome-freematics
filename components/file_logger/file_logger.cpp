@@ -47,11 +47,22 @@ void FileLogger::setup() {
       if (!network::is_connected())
         return;
       this->web_server_->init();
+      // ESP-IDF's HTTP server task runs at priority 5, above the main loop's
+      // 1, and reads the card by busy polling: a download starved the loop
+      // for whole chunks, long enough for a sensor's reads to time out. At
+      // idle priority it serves only in the time the loop and the other
+      // tasks leave: downloads get slower, nothing else waits for them. This
+      // is the task of ESPHome's shared web server, so anything else served
+      // by it (rarely on a tracker) runs at that priority too.
+      TaskHandle_t server = xTaskGetHandle("httpd");
+      if (server != nullptr)
+        vTaskPrioritySet(server, tskIDLE_PRIORITY);
       this->cancel_interval("http");
     });
   }
 #endif
-  // Below the main loop's priority, on either core: it only drains the buffer.
+  // At the main loop's priority (they take turns while both have work), on
+  // either core: it only drains the buffer.
   if (xTaskCreate(writer_task_, "file_logger", 4096, this, 1, &this->task_) != pdPASS)
     this->mark_failed(LOG_STR("Couldn't start the writer task"));
 }
@@ -225,13 +236,6 @@ bool FileLogger::send_file(httpd_req_t *req, bool old) {
   snprintf(path, sizeof(path), old ? "%s.1" : "%s", this->path_);
   // What's waiting goes to the file first (by the next write, within a moment).
   this->sync_now_.store(true);
-  // The web server's task outranks the main loop and reads the card by busy
-  // polling: at its own priority a download starves the loop for whole
-  // chunks, long enough for a sensor's reads to time out. Below the loop, the
-  // download takes only the time the loop leaves (slower, never in its way).
-  TaskHandle_t self = xTaskGetCurrentTaskHandle();
-  UBaseType_t priority = uxTaskPriorityGet(self);
-  vTaskPrioritySet(self, tskIDLE_PRIORITY);
   {
     LockGuard guard(this->file_lock_);
     FILE *f = fopen(path, "r");
@@ -253,7 +257,6 @@ bool FileLogger::send_file(httpd_req_t *req, bool old) {
       ESP_LOGI(TAG, "Sent %s over HTTP (%u bytes%s)", path, (unsigned) total, ok ? "" : ", cut short");
     }
   }
-  vTaskPrioritySet(self, priority);
   this->sending_.store(false);
   return true;
 }
