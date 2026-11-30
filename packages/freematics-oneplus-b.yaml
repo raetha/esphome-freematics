@@ -18,7 +18,7 @@ substitutions:
   modem_tx_pin: GPIO2           # ...and GPIO33
   beep_on_boot: "true"          # a 200 ms beep when the firmware has started
   beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
-  modem_network_modes: "true"   # set the module's network modes and LTE-M bands below when it starts (only when they changed), and LTE-M only while a SIM waits for its first registration; "false": leave the module's own
+  modem_network_modes: "true"   # set the module's network modes and LTE-M bands below when it starts (only when they changed); "false": leave the module's own
   modem_cnmp: "51"              # AT+CNMP: 51 LTE and 2G (the SIM7070G's default), 38 LTE only, 2 automatic
   modem_cmnb: "3"               # AT+CMNB: 3 LTE-M and NB-IoT (the SIM7070G's default), 1 LTE-M only, 2 NB-IoT only
   modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
@@ -31,7 +31,7 @@ substitutions:
   modem_sim_workarounds: "true" # "false": no AT+CFUN=1 after each sync and no modem_restart_after restarts, to test ESPHome's modem component handling the SIM itself
   modem_test_lose_sim: "false"  # testing only: "true" restarts the module right after starting it, which can leave its SIM unread
   modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a SIM it failed to read stays unread)
-  modem_new_sim_wait: 20min     # until a SIM first connects here (a new SIM or a new device, told by its ICCID; after a power-on until the ICCID is read): the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
+  modem_new_sim_wait: 20min     # after a power-on (the only way to change the SIM) until the first connection: the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
   modem_reboot_timeout: 0s      # restart the device when LTE stays down this long; 0s: never (LTE is off at home on Wi-Fi)
   gnss_poll_interval: 2s        # reading the GNSS is local: costs no data
   sntp_interval: 12h            # SNTP is the fallback clock; each sync is about 300 bytes over LTE (GPS time is free)
@@ -93,34 +93,6 @@ logger:
   baud_rate: 115200
   logs:
     freematics_link: ${coproc_log_level}
-  # The modem component logs the reply to an AT command (at INFO) but can't
-  # hand it to a lambda: the SIM's ICCID is read from that line (a hash of
-  # its digits), to tell a new SIM from a power cut. With logger_level WARN
-  # the line never comes, and a power-on counts as a possible new SIM.
-  on_message:
-    - level: INFO
-      then:
-        - lambda: |-
-            if (id(modem_sim_now) != 0 || strcmp(tag, "modem") != 0)
-              return;
-            const char *p = strstr(message, "'AT+CCID' -> OK:");
-            if (p == nullptr)
-              return;
-            uint32_t h = 2166136261u;
-            int n = 0;
-            for (p += 16; *p != '\0'; p++) {
-              if (*p >= '0' && *p <= '9') {
-                h = (h ^ (uint8_t) *p) * 16777619u;
-                n++;
-              } else if (n >= 18) {
-                break;
-              } else {
-                h = 2166136261u;
-                n = 0;
-              }
-            }
-            if (n >= 18)
-              id(modem_sim_now) = h;
 
 # Both set the same system clock. GPS time is free and checked every minute once
 # there's a fix; SNTP covers the time before the first fix, at boot and then
@@ -169,7 +141,9 @@ modem:
         id(modem_restarted) = true;
         id(modem_syncs)++;
         bool stuck = id(modem_syncs) > 3 && !id(modem_patience);
-        if (stuck)
+        if (stuck && id(modem_dropped))
+          ESP_LOGW("cellular", "The connection dropped and the module couldn't reconnect: restarting it");
+        else if (stuck)
           ESP_LOGW("cellular", "No connection after %u tries: restarting the module", (unsigned) (id(modem_syncs) - 1));
         id(modem_first_sync) = first;
         esp_reset_reason_t reason = esp_reset_reason();
@@ -202,7 +176,7 @@ modem:
               then:
                 - delay: 1s
                 - modem.send_at: "AT+CFUN=1"
-    - script.execute: modem_sim_check
+    - script.execute: modem_modes
   on_connect:
     - logger.log: { format: "Cellular: PPP up", level: INFO }
     - if:
@@ -215,18 +189,19 @@ modem:
               id(modem_new_sim) = false;
               id(modem_patience) = false;
               global_preferences->sync();
-    - lambda: |-
-        // This SIM has connected here: a power-on with it in is no new SIM.
-        if (id(modem_sim_now) != 0 && id(modem_sim_now) != id(modem_sim_known)) {
-          id(modem_sim_known) = id(modem_sim_now);
-          global_preferences->sync();
-        }
     - script.stop: modem_watchdog
     - globals.set: { id: modem_syncs, value: "0" }
+    - globals.set: { id: modem_dropped, value: "false" }
     - script.execute: network_beep
   on_disconnect:
     - logger.log: { format: "Cellular: PPP down", level: INFO }
-    - globals.set: { id: modem_syncs, value: "3" }   # restart the module at its next answer
+    # The modem component reconnects on its own; if that fails too (on
+    # 2026-11-20 it looped on "Failed to enter PPP" until the module was
+    # restarted), the next answer restarts the module. A module restart
+    # re-registers with the network, which on spotty coverage would follow
+    # every drop.
+    - globals.set: { id: modem_syncs, value: "2" }
+    - globals.set: { id: modem_dropped, value: "true" }
     - if:
         condition:
           lambda: return ${modem_sim_workarounds};
@@ -295,65 +270,16 @@ script:
                       format: "Cellular: no connection after ${modem_restart_after}; restarting the module (AT+CFUN=1,1)"
                   - modem.send_at: "AT+CFUN=1,1"
             - script.execute: modem_watchdog
-  # Once a start: which SIM is in (its ICCID), then the network modes. A
-  # power-on can't tell a new SIM from a power cut (a car's engine restarting
-  # can cut the OBD port), so the ICCID decides: one that has connected here
-  # before is no new SIM. The modes: LTE-M only for a SIM's first
-  # registration (two new SIMs found nothing in over an hour of good coverage
-  # scanning everything, and registered in about a minute on LTE-M only);
-  # otherwise the configured ones, sent only when they changed. Both work
-  # with the radio on.
-  - id: modem_sim_check
+  # Once a start: the network modes and LTE-M bands configured, sent only when
+  # they differ from those last sent (a bench config may have narrowed them).
+  # They work with the radio on.
+  - id: modem_modes
     mode: single
     then:
-      - delay: 8s   # past the restart or the AT+CFUN=1: the SIM is read
+      - delay: 8s   # past the restart or the AT+CFUN=1
       - if:
           condition:
-            lambda: return !id(modem_sim_checked);
-          then:
-            - modem.send_at: "AT+CCID"
-            - delay: 3s
-            - lambda: |-
-                id(modem_sim_checked) = true;
-                uint32_t now = id(modem_sim_now);
-                if (now == 0) {
-                  ESP_LOGW("cellular", "Couldn't read the SIM's ICCID: a power-on counts as a possible new SIM");
-                  return;
-                }
-                if (id(modem_sim_known) == 0 && !id(modem_new_sim)) {
-                  // First start with this check, on a device that has connected: its SIM.
-                  id(modem_sim_known) = now;
-                  global_preferences->sync();
-                }
-                if (now == id(modem_sim_known)) {
-                  if (id(modem_new_sim))
-                    ESP_LOGI("cellular", "SIM: the one that has connected here before; the usual restarts, Wi-Fi first and standby apply");
-                  id(modem_new_sim) = false;
-                  id(modem_patience) = false;
-                  id(modem_patience_timer).stop();
-                } else {
-                  ESP_LOGI("cellular", "SIM: one that hasn't connected here yet; giving its first registration up to ${modem_new_sim_wait}");
-                  if (!id(modem_patience))
-                    id(modem_patience_timer).execute();
-                  id(modem_new_sim) = true;
-                  id(modem_patience) = true;
-                }
-                global_preferences->sync();
-      - if:
-          condition:
-            lambda: return ${modem_network_modes} && id(modem_new_sim) && id(modem_modes_applied) != 1;
-          then:
-            - logger.log: { format: "Cellular: LTE-M only for the SIM's first registration", level: INFO }
-            - modem.send_at: "AT+CNMP=38"
-            - delay: 1s
-            - modem.send_at: "AT+CMNB=1"
-            - delay: 1s
-            - lambda: |-
-                id(modem_modes_applied) = 1;
-                global_preferences->sync();
-      - if:
-          condition:
-            lambda: return ${modem_network_modes} && !id(modem_new_sim) && id(modem_modes_applied) != fnv1_hash("${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
+            lambda: return ${modem_network_modes} && id(modem_modes_applied) != fnv1_hash("${modem_cnmp},${modem_cmnb},${modem_catm_bands}");
           then:
             - logger.log: { format: "Cellular: setting network modes CNMP ${modem_cnmp}, CMNB ${modem_cmnb}, LTE-M bands ${modem_catm_bands}", level: INFO }
             - modem.send_at: "AT+CNMP=${modem_cnmp}"
@@ -472,21 +398,14 @@ globals:
     type: bool
     restore_value: true          # through restarts and sleep, until the first connection
     initial_value: "true"
-  - id: modem_sim_known          # the SIM that last connected here (a hash of its ICCID; 0: none yet)
-    type: uint32_t
-    restore_value: true
-    initial_value: "0"
-  - id: modem_sim_now            # the SIM in now (a hash of its ICCID; 0: not read yet)
-    type: uint32_t
-    initial_value: "0"
-  - id: modem_sim_checked        # the SIM was asked for its ICCID this start
-    type: bool
-    initial_value: "false"
-  - id: modem_modes_applied      # which network modes the module was last given (a hash; 0: none; 1: LTE-M only, for a new SIM)
+  - id: modem_modes_applied      # which network modes the module was last given (a hash; 0: none)
     type: uint32_t
     restore_value: true
     initial_value: "0"
   - id: modem_patience           # waiting for that first registration now (at most modem_new_sim_wait a start)
+    type: bool
+    initial_value: "false"
+  - id: modem_dropped            # the connection dropped and hasn't come back
     type: bool
     initial_value: "false"
 
