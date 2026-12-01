@@ -49,7 +49,7 @@ Not part of any configuration. With the car parked and on (or ignition on), past
 
 ## 5. ESPHome's modem pressing the power key itself (before the pull request)
 
-The power key option built on the owner's ESPHome fork ([docs/esphome-requests/01-power-key.md](https://github.com/raetha/esphome-freematics/blob/dev/docs/esphome-requests/01-power-key.md)): ESPHome's own modem component presses PWRKEY, instead of the board package's script. The defaults under test are the SIM7070's from SIMCom's guide: a 1 s press (the board package uses 200 ms), a 2 s hold to switch off, 5 s before anything is sent (the board package waits 8 s). At home, with no coverage, it uses no data.
+The power key option built on the owner's ESPHome fork ([docs/esphome-requests/01-power-key.md](https://github.com/raetha/esphome-freematics/blob/dev/docs/esphome-requests/01-power-key.md)): ESPHome's own modem component presses PWRKEY, instead of the board package's script. The defaults under test are the SIM7070's from SIMCom's guide: a 1 s press (the board package uses 200 ms), a 2 s hold to switch off, 5 s before anything is sent (the board package waits 8 s). At home, with no coverage, it uses no data. It builds from the fork's `modem-power-key-bench` branch: the pull request's modem component (ESPHome's `dev`, so with #23163 and #23166) plus one bench-only commit that lets it build on ESPHome 2026.11.1, whose logging helper needs an argument `dev`'s doesn't.
 
 Paste this over the config of the test dongle (set `name:` to the dongle's), install, then unplug the dongle and plug it back in, so the module starts switched off:
 
@@ -67,7 +67,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://raetha/esphome@modem-power-key
+  - source: github://raetha/esphome@modem-power-key-bench
     components: [modem]
     refresh: 0s
 

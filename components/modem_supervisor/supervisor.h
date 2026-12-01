@@ -103,9 +103,13 @@ class Supervisor {
   }
 
   /// Call often (every second or so). enabled/connected: the modem component's
-  /// state now.
+  /// state now. A modem switched off (for Wi-Fi, for sleep) starts its count of
+  /// answers without a connection again: its next answer is a new attempt, not
+  /// a failed one.
   CheckResult check(uint32_t now, bool enabled, bool connected) {
     CheckResult result;
+    if (!enabled)
+      this->syncs_ = 0;
     if (this->waiting_ && now - this->wait_started_ >= this->config_.first_registration_ms) {
       this->waiting_ = false;
       result.wait_over = true;

@@ -143,7 +143,9 @@ modem_supervisor:
   restart_on_boot: ${modem_restart_on_boot}
   restart_on_power_on: ${modem_test_lose_sim}
   restart_after: ${modem_restart_after}
-  restart_after_syncs: 3
+  # After a dropped connection a SIM7070 refused every PPP start until it was restarted (13 of 13 drops on 2026-11-30
+  # and 12-01), and PPP is only tried once the module has found a network, so a dead zone counts nothing
+  restart_after_syncs: 1
   first_registration_wait: ${modem_new_sim_wait}
   restore_full_functionality: ${modem_full_functionality}
   first_answer_commands:

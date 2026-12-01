@@ -103,6 +103,33 @@ def test_a_drop_restarts_nothing_and_starts_the_count_again(run):
     assert all(o.get("restart", 0) == 0 for o in out)
 
 
+def test_one_answer_without_a_connection_restarts_it_when_set_to_one(run):
+    """The board package's setting: a restart after the first refused PPP start."""
+    out = run(
+        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        "start 0 wake 0",
+        "sync 1000",
+        "sync 2000",
+        "sync 3000",
+    )
+    assert [o["restart"] for o in out[2:]] == [0, 1, 0]
+
+
+def test_a_modem_switched_off_starts_the_count_again(run):
+    """Wi-Fi coming and going switches the modem off and on: no failed attempt."""
+    out = run(
+        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        "start 0 wake 0",
+        "sync 1000",
+        "check 2000 0 0",
+        "sync 3000",
+        "check 4000 0 0",
+        "sync 5000",
+        "sync 6000",
+    )
+    assert [o.get("restart") for o in out if "first" in o] == [0, 0, 0, 1]
+
+
 def test_the_watchdog_restarts_a_module_that_answers_but_never_connects(run):
     out = run(
         DEFAULTS,
