@@ -51,14 +51,46 @@ Not part of any configuration. With the car parked and on (or ignition on), past
 
 The power key option built on the owner's ESPHome fork ([docs/esphome-requests/01-power-key.md](https://github.com/raetha/esphome-freematics/blob/dev/docs/esphome-requests/01-power-key.md)): ESPHome's own modem component presses PWRKEY, instead of the board package's script. The defaults under test are the SIM7070's from SIMCom's guide: a 1 s press (the board package uses 200 ms), a 2 s hold to switch off, 5 s before anything is sent (the board package waits 8 s). At home, with no coverage, it uses no data. It builds from the fork's `modem-power-key-bench` branch: the pull request's modem component (ESPHome's `dev`, so with #23163 and #23166) plus one bench-only commit that lets it build on ESPHome 2026.11.1, whose logging helper needs an argument `dev`'s doesn't.
 
-Paste this over the config of the test dongle (set `name:` to the dongle's), install, then unplug the dongle and plug it back in, so the module starts switched off:
+The config runs the test by itself; the dongle doesn't need adding to Home Assistant, only Device Builder's log view (over Wi-Fi). Each step starts with a "Bench step …" log line:
+
+1. 30 s after a power-on, the modem starts with the module switched off: expect "Pressing the power key (1000 ms); waiting 5000 ms for the modem to boot" once, then the module answering and its SIM checks. If it instead stays silent until "holding the power key 2000 ms to switch it off", the 5 s wait was too short for this module.
+2. 3 minutes later it restarts the ESP32. The module keeps its power, so it should answer with no press at all.
+3. 90 s after that it switches the module off (`AT+CPOWD=1`, answered `NORMAL POWER DOWN`): expect a press after the next probe pass, then the module answering again.
+
+Then "Bench test done". Two runs:
+
+- **Run 1:** paste the config over the test dongle's (set `name:` to the dongle's), install, open its logs in Device Builder, then unplug the dongle and plug it back in (the test starts only after a power-on). Wait for "Bench test done", about 8 minutes, and save the log.
+- **Run 2,** the hold that switches a hung module off: set `bench_switch_on_time: 50ms`, install, unplug and plug it back in, and save the log once step 1 has ended. A 50 ms press doesn't start this module, so step 1 should show two presses with no answer (the second 10 s after its probe pass, the third 20 s after), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering. Steps 2 and 3 can run on or be cut short.
+
+**Send back:** both logs. Then paste the normal config back.
 
 ```yaml
+# Bench test 5: ESPHome's modem pressing the power key itself. Install, then unplug the dongle and plug it back in:
+# it runs every step by itself and logs "Bench step ..." before each one. Watch the logs in ESPHome Device Builder.
 substitutions:
   name: freematics-test
+  # 1s: the SIM7070's own press. 50ms (the second run): too short to start it, so the third press's 2 s hold does
+  bench_switch_on_time: 1s
 
 esphome:
   name: ${name}
+  on_boot:
+    priority: -100
+    then:
+      - if:
+          condition:
+            lambda: return esp_reset_reason() == ESP_RST_POWERON;
+          then:
+            - script.execute: bench_after_power_on
+          else:
+            - if:
+                condition:
+                  lambda: return id(bench_step) == 1;
+                then:
+                  - script.execute: bench_after_restart
+                else:
+                  - logger.log: "Bench: not started by a power-on; unplug the dongle and plug it back in to run the test"
+                  - modem.enable: cell
 
 esp32:
   board: esp32dev
@@ -68,8 +100,8 @@ esp32:
 
 external_components:
   - source: github://raetha/esphome@modem-power-key-bench
-    components: [modem]
     refresh: 0s
+    components: [modem]
 
 logger:
   level: DEBUG
@@ -80,6 +112,7 @@ wifi:
       password: !secret wifi_password
   power_save_mode: none
 
+# For Device Builder's log view; the dongle doesn't need adding to Home Assistant
 api:
   encryption:
     key: !secret freematics_api_key
@@ -94,24 +127,49 @@ modem:
   apn: hologram
   rx_pin: GPIO35
   tx_pin: GPIO2
-  power_key: GPIO27
+  power_key:
+    pin: GPIO27
+    switch_on_time: ${bench_switch_on_time}
   reboot_timeout: 0s
+  # Started by the bench script, 30 s after boot, so the log view has connected by then
+  enable_on_boot: false
 
-button:
-  - platform: restart
-    name: Restart the ESP32
-  - platform: template
-    name: Switch the module off
-    on_press:
-      - modem.send_at: "AT+CPOWD=1"
+globals:
+  - id: bench_step
+    type: int
+    restore_value: true
+    initial_value: "0"
+
+script:
+  - id: bench_after_power_on
+    then:
+      - lambda: |-
+          id(bench_step) = 0;
+          global_preferences->sync();
+      - delay: 30s
+      - logger.log: "Bench step 1 of 3: the module starts switched off; expect a power key press, then its answer"
+      - modem.enable: cell
+      - delay: 180s
+      - logger.log: "Bench step 2 of 3: restarting the ESP32; the module stays on, so expect no press"
+      - lambda: |-
+          id(bench_step) = 1;
+          global_preferences->sync();
+          App.safe_reboot();
+  - id: bench_after_restart
+    then:
+      - lambda: |-
+          id(bench_step) = 2;
+          global_preferences->sync();
+      - delay: 30s
+      - modem.enable: cell
+      - delay: 60s
+      - logger.log: "Bench step 3 of 3: switching the module off (AT+CPOWD=1); expect a press, then its answer"
+      - modem.send_at:
+          id: cell
+          command: "AT+CPOWD=1"
+      - delay: 180s
+      - logger.log: "Bench test done: send the log from the install to here"
 ```
-
-1. After the power-on: "Pressing the power key (1000 ms); waiting 5000 ms for the modem to boot" once, then the module answering ("Modem responded at baud …" or a sync) and the SIM checks. Note the time from the press to the first answer. If instead it stays silent until "Modem still not responding; holding the power key 2000 ms to switch it off", the 5 s wait was too short for this module: say so.
-2. Press "Restart the ESP32": the module stays on, so it should answer with no press at all.
-3. Press "Switch the module off": it says `NORMAL POWER DOWN`, the modem component loses it, and after a probe pass it presses the key once and the module answers again.
-4. The hold that switches a hung module off: add `switch_on_time: 50ms` under `power_key:` (turn `power_key: GPIO27` into `pin: GPIO27` plus that line), install, and press "Switch the module off". A 50 ms press doesn't start this module, so look for two presses with no answer (10 s, then 20 s apart), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering.
-
-**Send back:** the log from installing through step 4. Then paste the normal config back.
 
 ## Done
 
