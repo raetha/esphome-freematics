@@ -17,7 +17,8 @@ The times default per model from the hardware design guides; `GENERIC` and `SIM7
 | BG96 | 500 ms | 1 s | 5 s | BG96 V1.4: ≥ 500 ms / ≥ 650 ms, ≥ 4.9 s |
 | SIM800 | 1.2 s | 2 s | 5 s | SIM800 V1.10: ≥ 1.2 s / ≥ 1.5 s |
 | SIM7000 | 1 s | 2 s | 5 s | SIM7000 V1.04: ≥ 1 s / ≥ 1.2 s, ≥ 4.5 s |
-| SIM7070, SIM7080 | 1 s | 2 s | 5 s | SIM7080G V1.03: ≥ 1 s / ≥ 1.2 s, ≥ 2.5 s (the SIM7070 takes the SIM7080's, as the earlier version of #6721 did) |
+| SIM7070 | 1 s | 2 s | 5 s | SIM7070 V1.03: ≥ 1 s / ≥ 1.2 s, ≥ 1.8 s |
+| SIM7080 | 1 s | 2 s | 5 s | SIM7080G V1.03: ≥ 1 s / ≥ 1.2 s, ≥ 2.5 s |
 | SIM7600 | 500 ms | 3 s | 15 s | SIM7600 V1.06: 500 ms typical / 2.5 to 5 s, 11 to 12 s |
 
 `boot_time` is at least 5 s: a SIM7070G that received the recovery bytes while it was still booting stayed silent until it was switched off.
@@ -41,7 +42,7 @@ Prior art: #6721 had `power_pin` and `status_pin` until they were taken out on 2
 
 **Related issue or feature (if applicable):**
 
-- esphome/feature-requests#<discussion number>
+- n/a
 
 **Pull request in [esphome.io](https://github.com/esphome/esphome.io) with documentation (if applicable):**
 

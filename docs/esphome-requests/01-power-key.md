@@ -57,7 +57,8 @@ A board whose module starts switched off works with `power_key: GPIOxx` alone, w
 | BG96 | ≥ 500 ms | ≥ 650 ms | ≥ 4.9 s | BG96 Hardware Design V1.4 | 500 ms, 1 s, 5 s |
 | SIM800 | ≥ 1.2 s | ≥ 1.5 s (over 33 s switches it on again) | not given | SIM800 Hardware Design V1.10 | 1.2 s, 2 s, 5 s |
 | SIM7000 | ≥ 1 s | ≥ 1.2 s | ≥ 4.5 s | SIM7000 Hardware Design V1.04 | 1 s, 2 s, 5 s |
-| SIM7070, SIM7080 | ≥ 1 s | ≥ 1.2 s (12 s or more resets it) | ≥ 2.5 s | SIM7080G Hardware Design V1.03 | 1 s, 2 s, 5 s |
+| SIM7070 | ≥ 1 s | ≥ 1.2 s (12.6 s resets it) | ≥ 1.8 s | SIM7070 Hardware Design V1.03 | 1 s, 2 s, 5 s |
+| SIM7080 | ≥ 1 s | ≥ 1.2 s | ≥ 2.5 s | SIM7080G Hardware Design V1.03 | 1 s, 2 s, 5 s |
 | SIM7600 | ≥ 100 ms (500 ms typical) | 2.5 s to 5 s | 11 to 12 s | SIM7600 Series Hardware Design V1.06 | 500 ms, 3 s, 15 s |
 | SIM7670 | not found for the SIM7670G | | | | required |
 
