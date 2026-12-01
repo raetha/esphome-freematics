@@ -13,12 +13,18 @@ struct Config {
   /// Restart a module that has answered but not connected this long, and
   /// again each period after; 0: never.
   uint32_t restart_after_ms{15 * 60 * 1000};
-  /// Restart a module after this many answers in a row without a connection;
-  /// 0: never.
+  /// Restart a module after this many more answers without a connection since
+  /// it last connected, started or was switched off; 0: never. ESPHome's modem
+  /// component resyncs only after a failed connection attempt, which it makes
+  /// only once the module is registered, so this never restarts a module that
+  /// is searching (a dead zone, a new SIM): the first-registration wait doesn't
+  /// hold it. Each such restart that brings no connection doubles the count for
+  /// the next one, up to 16 times, so a fault a restart can't fix isn't
+  /// restarted every few seconds.
   uint8_t restart_after_syncs{3};
   /// After a power-on, until the first connection, this long with no
-  /// restarts: a SIM's first registration can take minutes, and a restart
-  /// starts its search over; 0: no wait.
+  /// watchdog restarts (restart_after_ms): a SIM's first registration can take
+  /// minutes, and a restart starts its search over; 0: no wait.
   uint32_t first_registration_ms{20 * 60 * 1000};
   /// Restart the module the first time it answers after the microcontroller
   /// restarted while the module may have kept power (an update, a crash).
@@ -72,10 +78,14 @@ class Supervisor {
     this->answered_ = true;
     if (this->syncs_ < UINT8_MAX)
       this->syncs_++;
-    plan.stuck =
-        this->config_.restart_after_syncs > 0 && this->syncs_ > this->config_.restart_after_syncs && !this->waiting_;
-    if (plan.stuck)
+    uint32_t threshold = static_cast<uint32_t>(this->config_.restart_after_syncs)
+                         << (this->stuck_restarts_ < MAX_BACKOFF ? this->stuck_restarts_ : MAX_BACKOFF);
+    plan.stuck = this->config_.restart_after_syncs > 0 && this->syncs_ > threshold;
+    if (plan.stuck) {
       plan.tries = static_cast<uint8_t>(this->syncs_ - 1);
+      if (this->stuck_restarts_ < UINT8_MAX)
+        this->stuck_restarts_++;
+    }
     bool kept_power = this->how_ == Start::RESTART || this->config_.restart_on_power_on;
     plan.restart = (plan.first_answer && kept_power && this->config_.restart_on_boot) || plan.stuck;
     if (plan.restart)
@@ -87,6 +97,7 @@ class Supervisor {
   /// Connected. Returns whether the SIM stopped counting as new (save it).
   bool on_connect() {
     this->syncs_ = 0;
+    this->stuck_restarts_ = 0;
     this->watch_ = false;
     this->waiting_ = false;
     if (!this->new_sim_)
@@ -120,6 +131,8 @@ class Supervisor {
           result.kept_waiting = true;
         } else {
           result.restart = true;
+          // Its next answer follows this restart, not a failed attempt
+          this->syncs_ = 0;
         }
       }
       this->watch_started_ = now;  // and again each period after
@@ -127,7 +140,7 @@ class Supervisor {
     return result;
   }
 
-  /// A first registration is awaited: no restarts, and nothing else should cut
+  /// A first registration is awaited: no watchdog restarts, and nothing should cut
   /// the module's search short (sleep, switching it off for Wi-Fi).
   bool waiting() const { return this->waiting_; }
   /// No connection since the last power-on.
@@ -143,6 +156,9 @@ class Supervisor {
     this->watch_started_ = now;
   }
 
+  // The count's doubling stops here: 16 times restart_after_syncs
+  static constexpr uint8_t MAX_BACKOFF = 4;
+
   Config config_;
   Start how_{Start::POWER_ON};
   bool new_sim_{false};
@@ -150,6 +166,7 @@ class Supervisor {
   bool answered_{false};
   bool watch_{false};
   uint8_t syncs_{0};
+  uint8_t stuck_restarts_{0};  // restarts for answers without a connection since the last connection
   uint32_t wait_started_{0};
   uint32_t watch_started_{0};
 };

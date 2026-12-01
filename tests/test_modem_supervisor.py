@@ -176,21 +176,73 @@ def test_a_new_sim_gets_its_wait_after_a_power_on(run):
         "start 0 power_on 0",
         "sync 1000",
         "sync 2000",
-        "sync 3000",
-        "sync 4000",
-        "sync 5000",
-        # Each answer starts the watchdog's period again: the last at 5 s
-        f"check {5000 + 15 * MIN} 1 0",
+        # Each answer starts the watchdog's period again: the last at 2 s
+        f"check {2000 + 15 * MIN} 1 0",
         f"check {20 * MIN} 1 0",
-        f"check {5000 + 30 * MIN} 1 0",
+        f"check {2000 + 30 * MIN} 1 0",
     )
     assert out[1] == {"waiting": 1, "new_sim": 1}
-    # No restart for answers without a connection, nor from the watchdog...
-    assert all(o["restart"] == 0 for o in out[2:7])
-    assert out[7] == {"restart": 0, "kept": 1, "over": 0, "waiting": 1}
+    # No restart from the watchdog...
+    assert out[4] == {"restart": 0, "kept": 1, "over": 0, "waiting": 1}
     # ...until the wait is over: the usual restarts from then on
-    assert out[8] == {"restart": 0, "kept": 0, "over": 1, "waiting": 0}
-    assert out[9]["restart"] == 1
+    assert out[5] == {"restart": 0, "kept": 0, "over": 1, "waiting": 0}
+    assert out[6]["restart"] == 1
+
+
+def test_a_refused_connection_restarts_it_during_the_wait(run):
+    """The modem component tries to connect only once the SIM has registered.
+
+    So answers after failed attempts mean the first registration is done: on
+    2026-12-01 a SIM7070 refused PPP for minutes after a power-on while the
+    wait held its restart.
+    """
+    out = run(
+        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        "start 0 power_on 0",
+        "sync 1000",
+        "sync 2000",
+    )
+    assert out[1] == {"waiting": 1, "new_sim": 1}
+    assert out[3] == {"first": 0, "restart": 1, "stuck": 1, "tries": 1}
+
+
+def test_restarts_that_bring_no_connection_back_off(run):
+    syncs = [f"sync {1000 * i}" for i in range(1, 40)]
+    out = run(f"config {15 * MIN} 1 {20 * MIN} 1 0", "start 0 wake 0", *syncs)
+    restarts = [i for i, o in enumerate(out[2:], start=1) if o["restart"]]
+    # After 1 more answer, then 2, 4, 8, 16, and 16 from then on
+    assert restarts == [2, 5, 10, 19, 36]
+
+
+def test_a_connection_ends_the_back_off(run):
+    out = run(
+        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        "start 0 wake 0",
+        "sync 1000",
+        "sync 2000",
+        "connect",
+        "disconnect 3000",
+        "sync 4000",
+        "sync 5000",
+    )
+    assert out[3]["restart"] == 1
+    assert out[7]["restart"] == 1
+
+
+def test_the_watchdogs_restart_starts_the_count_again(run):
+    """Its next answer follows the restart.
+
+    Restarting it again then could leave the SIM unread.
+    """
+    out = run(
+        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        "start 0 wake 0",
+        "sync 1000",
+        f"check {1000 + 15 * MIN} 1 0",
+        f"sync {2000 + 15 * MIN}",
+    )
+    assert out[3]["restart"] == 1
+    assert out[4]["restart"] == 0
 
 
 def test_the_first_connection_ends_the_wait_for_good(run):
