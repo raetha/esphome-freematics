@@ -42,6 +42,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- Drafts of feature requests and a bug report for ESPHome's modem component, and the first pull request (the power key), in `docs/esphome-requests/`.
 - `docs/bench-tests.md` lists only the hardware tests still to do; the finished ones are summed up at its end.
 - The examples list the settings an optional package requires (`sd_log_password`, `ha_webhook_url`) among the commented-out settings, with an example value.
 - Documented the board's lack of a clock chip and ESP-IDF's steadier sleep clock option, set aside for now.

@@ -4,7 +4,7 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; download it over Wi-Fi with `sd-logs-download.yaml`). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release.
+**Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release. Test 5 any time, before the power key pull request goes to ESPHome.
 
 ## 1. A drive in each car on the current `dev`
 
@@ -46,6 +46,72 @@ Not part of any configuration. With the car parked and on (or ignition on), past
 **Look for:** the co-processor's answers to `ATCSM1` (`OK` or `?`) and `ATSP6`, then any lines starting `<<<` while listening, and "done, N lines received while listening". Any dash message on the car during or after the test.
 
 **Send back:** the whole log, and whether the car showed anything. Then paste the normal config back.
+
+## 5. ESPHome's modem pressing the power key itself (before the pull request)
+
+The power key option built on the owner's ESPHome fork ([docs/esphome-requests/01-power-key.md](https://github.com/raetha/esphome-freematics/blob/dev/docs/esphome-requests/01-power-key.md)): ESPHome's own modem component presses PWRKEY, instead of the board package's script. The defaults under test are the SIM7070's from SIMCom's guide: a 1 s press (the board package uses 200 ms), a 2 s hold to switch off, 5 s before anything is sent (the board package waits 8 s). At home, with no coverage, it uses no data.
+
+Paste this over the config of the test dongle (set `name:` to the dongle's), install, then unplug the dongle and plug it back in, so the module starts switched off:
+
+```yaml
+substitutions:
+  name: freematics-test
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: github://raetha/esphome@modem-power-key
+    components: [modem]
+    refresh: 0s
+
+logger:
+  level: DEBUG
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+  power_save_mode: none
+
+api:
+  encryption:
+    key: !secret freematics_api_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+modem:
+  id: cell
+  model: SIM7070
+  apn: hologram
+  rx_pin: GPIO35
+  tx_pin: GPIO2
+  power_key: GPIO27
+  reboot_timeout: 0s
+
+button:
+  - platform: restart
+    name: Restart the ESP32
+  - platform: template
+    name: Switch the module off
+    on_press:
+      - modem.send_at: "AT+CPOWD=1"
+```
+
+1. After the power-on: "Pressing the power key (1000 ms); waiting 5000 ms for the modem to boot" once, then the module answering ("Modem responded at baud …" or a sync) and the SIM checks. Note the time from the press to the first answer. If instead it stays silent until "Modem still not responding; holding the power key 2000 ms to switch it off", the 5 s wait was too short for this module: say so.
+2. Press "Restart the ESP32": the module stays on, so it should answer with no press at all.
+3. Press "Switch the module off": it says `NORMAL POWER DOWN`, the modem component loses it, and after a probe pass it presses the key once and the module answers again.
+4. The hold that switches a hung module off: add `switch_on_time: 50ms` under `power_key:` (turn `power_key: GPIO27` into `pin: GPIO27` plus that line), install, and press "Switch the module off". A 50 ms press doesn't start this module, so look for two presses with no answer (10 s, then 20 s apart), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering.
+
+**Send back:** the log from installing through step 4. Then paste the normal config back.
 
 ## Done
 
