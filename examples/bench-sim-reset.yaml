@@ -36,7 +36,7 @@
 # done" in the log (about two minutes), then paste the normal config back and
 # install it there. Then the test: a drive in good coverage, with the card log
 # on, timing "Not connected yet since the last power-on" to "Cellular: PPP
-# up" (bench test 7h, docs/bench-tests.md).
+# up" (docs/bench-tests.md, test 2).
 # Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
 
 substitutions:
