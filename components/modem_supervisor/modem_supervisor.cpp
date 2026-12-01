@@ -19,11 +19,9 @@ static constexpr uint32_t COMMAND_GAP_MS = 1000;
 
 void ModemSupervisor::setup() {
   this->new_sim_pref_ = global_preferences->make_preference<bool>(fnv1_hash("modem_supervisor_new_sim"));
-  this->settings_pref_ = global_preferences->make_preference<uint32_t>(fnv1_hash("modem_supervisor_settings"));
   // Never connected since this firmware arrived counts as a new SIM too.
   bool new_sim = true;
   this->new_sim_pref_.load(&new_sim);
-  this->settings_pref_.load(&this->settings_applied_);
 
   esp_reset_reason_t reason = esp_reset_reason();
   modemsup::Start how = reason == ESP_RST_POWERON     ? modemsup::Start::POWER_ON
@@ -72,15 +70,6 @@ void ModemSupervisor::loop() {
              this->logic_.config().restart_after_ms / 60000);
     this->restart_("watchdog");
   }
-  if (this->settings_due_ != 0 && static_cast<int32_t>(now - this->settings_due_) >= 0) {
-    this->settings_due_ = 0;
-    if (this->settings_applied_ != this->settings_hash_) {
-      ESP_LOGI(TAG, "Sending the module's settings (changed since they were last sent)");
-      for (const char *command : this->settings_)
-        this->enqueue_(command, now);
-      this->settings_queued_ = true;
-    }
-  }
   this->send_next_(now);
 }
 
@@ -105,10 +94,17 @@ void ModemSupervisor::on_state_(modem::ModemState state) {
         // it back within a second.
         this->enqueue_("AT+CFUN=1", now + COMMAND_GAP_MS);
       }
-      // Settings once a start, past a restart or the AT+CFUN=1, when they
-      // changed since they were last sent
-      if (!this->settings_.empty() && !this->settings_queued_ && this->settings_applied_ != this->settings_hash_)
-        this->settings_due_ = (now + this->settings_delay_) | 1;
+      // The settings once every start, whatever the module was last sent:
+      // it keeps them, but something else may have changed them since (a
+      // bench config, a replaced module). At the first answer its search has
+      // barely begun; past a restart, once it answers again.
+      if (!this->settings_.empty() && !this->settings_sent_ && !this->settings_queued_) {
+        ESP_LOGI(TAG, "Sending the module's settings");
+        uint32_t at = plan.restart ? now + this->settings_delay_ : now;
+        for (const char *command : this->settings_)
+          this->enqueue_(command, at);
+        this->settings_queued_ = true;
+      }
       break;
     }
     case modem::ModemState::MODEM_STATE_CONNECTED:
@@ -157,9 +153,7 @@ void ModemSupervisor::send_next_(uint32_t now) {
   this->queue_len_--;
   if (this->queue_len_ == 0 && this->settings_queued_) {
     this->settings_queued_ = false;
-    this->settings_applied_ = this->settings_hash_;
-    this->settings_pref_.save(&this->settings_applied_);
-    global_preferences->sync();
+    this->settings_sent_ = true;
   }
 }
 

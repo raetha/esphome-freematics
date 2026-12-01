@@ -1,12 +1,11 @@
 """Keeps a cellular module on ESPHome's modem component working: restarts one
 that answers but never connects, leaves a SIM's first registration alone, and
-sends the module the settings it needs, once, when they change."""
+sends the module the settings it needs at every start."""
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import modem
 from esphome.const import CONF_ID
-from esphome.helpers import fnv1_hash
 
 DOMAIN = "modem_supervisor"
 CODEOWNERS = ["@raetha"]
@@ -92,8 +91,4 @@ async def to_code(config):
         cg.add(var.add_first_answer_command(command))
     for command in config[CONF_SETTINGS]:
         cg.add(var.add_setting(command))
-    if config[CONF_SETTINGS]:
-        # Which settings the module was last sent: a hash in flash, so a
-        # change (and only a change) sends them again
-        cg.add(var.set_settings_hash(fnv1_hash("\n".join(config[CONF_SETTINGS])) | 1))
     cg.add(var.set_settings_delay(config[CONF_SETTINGS_DELAY].total_milliseconds))

@@ -132,7 +132,8 @@ modem:
 #   brings it back within a second.
 # - Settings: the serial speed fixed at the first answer (the module stores
 #   it, so bytes it hears while starting can never set a wrong one), and the
-#   network modes and LTE-M bands, sent when they changed since last time.
+#   network modes and LTE-M bands, sent at every start (the module keeps
+#   them, but a bench config or a replaced module may have changed them).
 #   LTE-M only by default: with every mode (2G, LTE-M, NB-IoT) a
 #   never-registered roaming SIM searched for 50 minutes without finding a
 #   cell, and with LTE-M alone it registered in about a minute.

@@ -13,7 +13,7 @@ First bring each car's config up to date: in Device Builder, add `modem_supervis
 **Look for:**
 
 - Every trip in Traccar or Home Assistant, with its start and stop where they happened.
-- In the card's log, the cellular module: its first answer, "Sending the module's settings" once after the update (then `AT+CNMP=38`, `AT+CMNB=1` and `AT+CBANDCFG` answered `OK`), "Not connected yet since the last power-on" once after the update (the new-SIM flag is new too), then `Cellular: PPP up`; no repeating "dropped; the previous one is not sent yet".
+- In the card's log, the cellular module: its first answer, "Sending the module's settings" at each start (then `AT+CNMP=38`, `AT+CMNB=1` and `AT+CBANDCFG` answered `OK`), "Not connected yet since the last power-on" once after the update (the new-SIM flag is new too), then `Cellular: PPP up`; no repeating "dropped; the previous one is not sent yet".
 - Sleep and waking: "Woke: …, the car is on" and the "Asleep … checks read …" line.
 - The GNSS restart, not seen in a log yet: awake somewhere without a fix (a garage, or the bench indoors) for over 10 minutes, "No GNSS fix for 10 min: switching the GNSS off and on again", and outdoors the fix coming back.
 - The SD card: no `file_queue` or `file_logger` errors; after a stretch without coverage, the records it kept going out once the connection is back.

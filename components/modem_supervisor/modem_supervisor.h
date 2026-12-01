@@ -15,7 +15,7 @@ namespace esphome::modem_supervisor {
 
 /// Keeps a cellular module driven by ESPHome's modem component working: restarts
 /// it when it answers but never connects, leaves a SIM's first registration
-/// alone, and sends the module settings it needs, once, when they change.
+/// alone, and sends the module the settings it needs at every start.
 class ModemSupervisor final : public Component {
  public:
   void set_modem(modem::ModemComponent *modem) { this->modem_ = modem; }
@@ -24,7 +24,6 @@ class ModemSupervisor final : public Component {
   void set_restore_full_functionality(bool on) { this->restore_full_functionality_ = on; }
   void add_first_answer_command(const char *command) { this->first_answer_commands_.push_back(command); }
   void add_setting(const char *command) { this->settings_.push_back(command); }
-  void set_settings_hash(uint32_t hash) { this->settings_hash_ = hash; }
   void set_settings_delay(uint32_t ms) { this->settings_delay_ = ms; }
 
   void setup() override;
@@ -60,13 +59,10 @@ class ModemSupervisor final : public Component {
   bool restore_full_functionality_{true};
   std::vector<const char *> first_answer_commands_;
   std::vector<const char *> settings_;
-  uint32_t settings_hash_{0};
-  uint32_t settings_delay_{8000};
-  uint32_t settings_applied_{0};
-  uint32_t settings_due_{0};  // when to send the settings (0: not now)
+  uint32_t settings_delay_{8000};  // after a restart, for the module to answer again
   bool settings_queued_{false};
+  bool settings_sent_{false};  // this start
   ESPPreferenceObject new_sim_pref_;
-  ESPPreferenceObject settings_pref_;
   // AT commands to send, one at a time (the modem component takes one command
   // at a time), at least a second apart
   std::array<Pending, QUEUE> queue_{};
