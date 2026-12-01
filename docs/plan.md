@@ -56,8 +56,38 @@ Decided 2026-11-22 (the owner): nothing moves while the dongles are being tested
 | `sd_card`, `file_queue`, `file_logger` | The generic repository, then ESPHome (it has no SD card support) | Documentation of their own, in ESPHome's format |
 | `icm426xx` | The generic repository, then ESPHome (it has no ICM-426xx support) | What ESPHome's other motion sensors offer (`icm20689`, `bmi270`, `lsm6ds`): acceleration and gyroscope per axis as sensors, the gyroscope at all; SPI as well as I2C. Other family members (ICM-42605, ICM-42688) only once someone tests them: until then their WHO_AM_I is refused, which says so. Full support of every chip feature isn't the aim. |
 | `trip_tracker`, `tracker_uplink` | A tracking repository, perhaps with the Home Assistant integration; not ESPHome itself as they stand | Names that don't depend on this project: the Home Assistant integration and its batch format are called Freematics today, which suits this dongle and not another tracker |
-| `modem_supervisor` | The generic repository, then ESPHome: what it does belongs in the `modem` component itself (a restart for a module that answers but never connects, patience for a SIM's first registration, AT+CFUN=1 after the APN is written, settings sent when they change) | Proven in the cars; then proposed upstream piece by piece, beside esphome/esphome#23166 |
+| `modem_supervisor` | Not moved: its pieces go to ESPHome's `modem` component one by one, and it shrinks as they ship (below, "Upstream ESPHome") | Proven in the cars |
 | `freematics_link` | Stays here | It speaks the Freematics co-processor's own commands |
+
+## Upstream ESPHome
+
+### Merged
+
+- esphome/esphome#23238 (CFUN=1 when the APN can't be set at CFUN=0): in 2026.11.1.
+- esphome/esphome#23163 (the SIM powered up with CFUN=1 when it stays unready at CFUN=4) and #23166 (a module whose SIM stays unready restarted with `AT+CFUN=1,1` after 60 s, the wait doubling up to 32 min, never while a PIN is in play): merged into ESPHome's `dev` by 2026-12-01; the owner expects both in 2026.11.2. When it's out, check its release notes: if either is missing, the minimum below is the first release with both.
+
+### When they ship
+
+One change on `dev`, bench-booted on the test dongle, then a drive in each car:
+
+1. **The minimum ESPHome version becomes that release**, everywhere it's stated: `esphome: min_version:` in the board package (Device Builder then refuses an older ESPHome with a clear message, instead of building firmware whose SIM can stay off), the README's "What you need", `docs/development.md`, and the ESPHome pin in `requirements-dev.txt` that CI builds with.
+2. **`restore_full_functionality` leaves `modem_supervisor`**, and `modem_full_functionality` the board package and the examples: #23163 brings the SIM up in the modem component itself. No compatibility shim (nothing released yet).
+3. **`modem_restart_after` is reconsidered.** Its reason, a SIM the module failed to read, is #23166's job now, and `restart_after_syncs` covers a module that answers but won't connect. Recommendation: remove it unless the drive logs show a module that has its SIM, answers, and still never connects without three resyncs.
+4. **`modem_test_lose_sim` tests #23166 on this board:** expect "SIM not ready after 60 s; restarting the modem (AT+CFUN=1,1)", then a connection. Also check that #23166 never restarts the module during a first registration: it acts only on a SIM that isn't ready, and a SIM still searching for a network is ready.
+
+### What could go next
+
+Not before the drives on the current `dev` and a few weeks in the cars after the first release (the owner, 2026-12-01). Each piece is its own small pull request into ESPHome's `modem` from the owner's fork (raetha/esphome), with the bench test that proves it, like #23163 and #23166. As each ships and the minimum version passes it, its option leaves `modem_supervisor`; the component goes once it's empty.
+
+| Piece | Here now | Upstream form | Before proposing |
+| --- | --- | --- | --- |
+| Power key | The board package presses PWRKEY (200 ms) until the module answers, switching it off first every third try | A power key pin on `modem`: press, wait for an answer, press again, with each model's pulse | The most useful piece for others: most SIMCom boards need it, and `modem` has nothing. Look for an open request or pull request first. |
+| Restart after an ESP32 restart that kept the module on | `restart_on_boot` | At the first answer, a restart when the ESP32's reset reason isn't power-on or a wake from deep sleep | Never after a power-on: restarted while it reads its SIM, a SIM7070 reports the SIM missing until its next restart. |
+| Restart after repeated failures to connect | `restart_after_syncs` (a SIM7070 refusing PPP: "Failed to enter PPP") | `modem` escalating to `AT+CFUN=1,1` after a few failed attempts in a row, with #23166's backoff | Drive logs showing which failure it is, and that the restart is what fixes it. |
+| Patience for a SIM's first registration | `first_registration_wait`, a new-SIM flag in flash after each power-on | `modem` holding its own restarts and `reboot_timeout` while a SIM registers for the first time, keyed on the SIM's ICCID changing rather than a power-on | Bench test 2. `reboot_timeout` (10 min by default) would reboot the ESP32 in the middle of a 20-minute first search; the board package sets it to 0. The holds in `wifi-first.yaml` and `standby.yaml` stay here. |
+| Settings at each start | `first_answer_commands` (`AT+IPR`), `settings` (modes and bands) | Probably none: `modem`'s `init_at` sends commands at every sync and `baud_rate` sets `AT+IPR` | A bench test that sending the modes and bands at every resync doesn't restart the module's search; if it doesn't, use `init_at` and drop both options. |
+| An AT reply in a lambda | Not possible: `send_at` can't return the module's answer | A trigger with the reply | Low priority: it would let bench configs read answers instead of the log. |
+| Network type for the SIM7070 | None | `modem`'s network type sensor supporting the SIM7070's `AT+CPSI?` | Low priority. |
 
 ## Phases
 
@@ -88,6 +118,7 @@ Decided 2026-11-22 (the owner): nothing moves while the dongles are being tested
 
 ## Log
 
+- 2026-12-01 (night): esphome/esphome#23166 merged, after #23163; the owner expects both in ESPHome 2026.11.2. "Upstream ESPHome" above says what changes here when they ship (the minimum version raised to that release, `restore_full_functionality` removed, `modem_restart_after` reconsidered) and what else could go to the `modem` component after more testing, piece by piece, so `modem_supervisor` shrinks instead of moving to the generic repository.
 - 2026-12-01: The module's settings (network modes, LTE-M bands) are sent at every start instead of only when they changed (a hash in flash): the owner pointed out that the hash records what this firmware sent, not what the module has, so a bench config, a replaced module or one reset to its defaults would have kept other settings with nothing to correct them. They're sent at the first answer, when the module's search has barely begun, or 8 s after a restart; a few local commands per start, no data.
 - 2026-11-30 (late night): Bench test 2, step 1, on the test dongle at home: `bench-sim-reset.yaml` reset all three location files, and they stayed reset across a module power-down and restart (the module wrote nothing back). Before the reset the SIM's 2G and LTE files both named AT&T (310-410), status "updated": this SIM had registered there before. Its modes were already LTE-M only, every LTE-M band, its forbidden-network list empty. Also seen: Wi-Fi dropped right at the PWRKEY press ("Unspecified", on USB power), then every 35 s with the module off and nothing else running, then "Auth Expired" on every access point: not this config's doing. UniFi's log for the next drop: the access point last heard the dongle at -92 dBm while the dongle heard it at -53 to -62 dBm, so the access point barely hears the dongle (a weak transmit or antenna on the dongle's side, ESPHome already at its default 20 dBm), and a minimum-RSSI setting on the network would drop it the same way every time; the same as 11-20's "Auth Expired" 30 s after each connect, and perhaps the dongles needing a power cycle to rejoin. Then `dev` (`31cb97d`) back on it (Eli's dongle; the bench config's default name showed it as freematics-test) after a power-on: `modem_supervisor` logged the new-SIM wait, sent `AT+IPR` and `AT+CFUN=1` at the first answer, no restart after the power-on and none while waiting, no settings (sent by an earlier `dev` install: the module already had LTE-M only); Wi-Fi first kept LTE on beside Wi-Fi as it should. The access point dropped Wi-Fi again 33 s and 2.5 min after connecting ("Not Authenticated", then "Auth Expired" everywhere). Next: a drive.
 - 2026-11-30 (night): Bench test 7f passed for esphome/esphome#23166 (the owner ran it with Claude Code and posted the results on the pull request). `docs/bench-tests.md` now holds only what's left (the owner: the finished tests made it hard to see what remained): a drive in each car on the current `dev`, the new-SIM test (was 7h), its fallback (was 7g) and listening to the OBD port (was 7c, after 0.1.0); the finished ones are a list at its end, their steps in its history. 7d's impact, temperature and motion showed in the cars' logs; its GNSS restart hasn't yet, so it's in the drive test.
