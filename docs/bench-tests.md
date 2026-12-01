@@ -51,7 +51,7 @@ Not part of any configuration. With the car parked and on (or ignition on), past
 
 The power key option built on the owner's ESPHome fork ([docs/esphome-requests/01-power-key.md](https://github.com/raetha/esphome-freematics/blob/dev/docs/esphome-requests/01-power-key.md)): ESPHome's own modem component presses PWRKEY, instead of the board package's script. The defaults under test are the SIM7070's from SIMCom's guide: a 1 s press (the board package uses 200 ms), a 2 s hold to switch off, 5 s before anything is sent (the board package waits 8 s). At home, with no coverage, it uses no data. It builds from the fork's `modem-power-key-bench` branch: the pull request's modem component (ESPHome's `dev`, so with #23163 and #23166) plus one bench-only commit that lets it build on ESPHome 2026.11.1, whose logging helper needs an argument `dev`'s doesn't.
 
-The config runs the test by itself; the dongle doesn't need adding to Home Assistant, only Device Builder's log view (over Wi-Fi). Each step starts with a "Bench step …" log line:
+The config runs the test by itself and logs each boot to the microSD card from early on (the logger starts before Wi-Fi and the modem): `power-key-1s.log` for the first run, `power-key-50ms.log` for the second. Nothing needs Wi-Fi or Home Assistant. Each step starts with a "Bench step …" log line:
 
 1. 30 s after a power-on, the modem starts with the module switched off: expect "Pressing the power key (1000 ms); waiting 5000 ms for the modem to boot" once, then the module answering and its SIM checks. If it instead stays silent until "holding the power key 2000 ms to switch it off", the 5 s wait was too short for this module.
 2. 3 minutes later it restarts the ESP32. The module keeps its power, so it should answer with no press at all.
@@ -59,14 +59,15 @@ The config runs the test by itself; the dongle doesn't need adding to Home Assis
 
 Then "Bench test done". Two runs:
 
-- **Run 1:** paste the config over the test dongle's (set `name:` to the dongle's), install, open its logs in Device Builder, then unplug the dongle and plug it back in (the test starts only after a power-on). Wait for "Bench test done", about 8 minutes, and save the log.
-- **Run 2,** the hold that switches a hung module off: set `bench_switch_on_time: 50ms`, install, unplug and plug it back in, and save the log once step 1 has ended. A 50 ms press doesn't start this module, so step 1 should show two presses with no answer (the second 10 s after its probe pass, the third 20 s after), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering. Steps 2 and 3 can run on or be cut short.
+- **Run 1:** paste the config over the test dongle's (set `name:` to the dongle's), install, then unplug the dongle and plug it back in (the test starts only after a power-on), and leave it powered for 10 minutes.
+- **Run 2,** the hold that switches a hung module off: set `bench_switch_on_time: 50ms`, install, unplug and plug it back in, and leave it powered for 5 minutes. A 50 ms press doesn't start this module, so step 1 should show two presses with no answer (the second 10 s after its probe pass, the third 20 s after), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering. Steps 2 and 3 can run on or be cut short.
 
-**Send back:** both logs. Then paste the normal config back.
+**Send back:** `power-key-1s.log` and `power-key-50ms.log` from the card. Then paste the normal config back.
 
 ```yaml
 # Bench test 5: ESPHome's modem pressing the power key itself. Install, then unplug the dongle and plug it back in:
-# it runs every step by itself and logs "Bench step ..." before each one. Watch the logs in ESPHome Device Builder.
+# it runs every step by itself and logs "Bench step ..." before each one, to the microSD card from early in each boot
+# (power-key-1s.log, or power-key-50ms.log for the second run).
 substitutions:
   name: freematics-test
   # 1s: the SIM7070's own press. 50ms (the second run): too short to start it, so the third press's 2 s hold does
@@ -102,6 +103,25 @@ external_components:
   - source: github://raetha/esphome@modem-power-key-bench
     refresh: 0s
     components: [modem]
+  - source: github://raetha/esphome-freematics@dev
+    refresh: 0s
+    components: [sd_card, file_logger]
+
+spi:
+  id: sd_bus
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+sd_card:
+  id: sd
+  spi_id: sd_bus
+  cs_pin: GPIO5
+
+file_logger:
+  path: /sdcard/power-key-${bench_switch_on_time}.log
+  level: DEBUG
+  max_size: 1MB
 
 logger:
   level: DEBUG
@@ -112,7 +132,7 @@ wifi:
       password: !secret wifi_password
   power_save_mode: none
 
-# For Device Builder's log view; the dongle doesn't need adding to Home Assistant
+# Optional: Device Builder's log view, when the dongle is on Wi-Fi; nothing here needs Home Assistant
 api:
   encryption:
     key: !secret freematics_api_key
@@ -131,7 +151,7 @@ modem:
     pin: GPIO27
     switch_on_time: ${bench_switch_on_time}
   reboot_timeout: 0s
-  # Started by the bench script, 30 s after boot, so the log view has connected by then
+  # Started by the bench script, 30 s after boot
   enable_on_boot: false
 
 globals:
