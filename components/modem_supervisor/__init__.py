@@ -18,7 +18,6 @@ CONF_RESTART_ON_POWER_ON = "restart_on_power_on"
 CONF_RESTART_AFTER = "restart_after"
 CONF_RESTART_AFTER_SYNCS = "restart_after_syncs"
 CONF_FIRST_REGISTRATION_WAIT = "first_registration_wait"
-CONF_RESTORE_FULL_FUNCTIONALITY = "restore_full_functionality"
 CONF_FIRST_ANSWER_COMMANDS = "first_answer_commands"
 CONF_SETTINGS = "settings"
 CONF_SETTINGS_DELAY = "settings_delay"
@@ -50,7 +49,6 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_RESTART_AFTER, default="15min"): _off_or_time,
         cv.Optional(CONF_RESTART_AFTER_SYNCS, default=3): cv.int_range(min=0, max=50),
         cv.Optional(CONF_FIRST_REGISTRATION_WAIT, default="20min"): _off_or_time,
-        cv.Optional(CONF_RESTORE_FULL_FUNCTIONALITY, default=True): cv.boolean,
         cv.Optional(CONF_FIRST_ANSWER_COMMANDS, default=[]): cv.ensure_list(
             _at_command
         ),
@@ -86,7 +84,6 @@ async def to_code(config):
         )
     )
     cg.add(var.set_restart_command(config[CONF_RESTART_COMMAND]))
-    cg.add(var.set_restore_full_functionality(config[CONF_RESTORE_FULL_FUNCTIONALITY]))
     for command in config[CONF_FIRST_ANSWER_COMMANDS]:
         cg.add(var.add_first_answer_command(command))
     for command in config[CONF_SETTINGS]:

@@ -33,7 +33,6 @@ modem_supervisor:
   restart_after: 15min
   restart_after_syncs: 3
   first_registration_wait: 20min
-  restore_full_functionality: true
   first_answer_commands:
     - "AT+IPR=115200"
   settings:

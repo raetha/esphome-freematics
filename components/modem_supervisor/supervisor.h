@@ -20,7 +20,9 @@ struct Config {
   /// is searching (a dead zone, a new SIM): the first-registration wait doesn't
   /// hold it. Each such restart that brings no connection doubles the count for
   /// the next one, up to 16 times, so a fault a restart can't fix isn't
-  /// restarted every few seconds.
+  /// restarted every few seconds. The modem component's own restart of a
+  /// module whose SIM stays unready is followed by an answer too, counted like
+  /// the others: nothing it makes public tells the two apart.
   uint8_t restart_after_syncs{3};
   /// After a power-on, until the first connection, this long with no
   /// watchdog restarts (restart_after_ms): a SIM's first registration can take

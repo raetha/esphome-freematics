@@ -4,7 +4,7 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; download it over Wi-Fi with `sd-logs-download.yaml`). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release. Test 5 passed on 2026-12-01; its run 2 is left over (below).
+**Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release. Test 5 passed on 2026-12-01; its run 2 is left over (below). Test 6 is quick, at home, whenever the test dongle is free.
 
 ## 1. A drive in each car on the current `dev`
 
@@ -190,6 +190,17 @@ script:
       - delay: 180s
       - logger.log: "Bench test done: send the log from the install to here"
 ```
+
+## 6. ESPHome 2026.11.2 restarting a module whose SIM stays unready
+
+Whether ESPHome's own restart for the SIM (esphome/esphome#23166, in 2026.11.2) and `modem_supervisor` work together on this board. The supervisor can't tell that restart from a refused connection, so the expected log has a second restart right after ESPHome's ([plan.md](plan.md) → "Adopting 2026.11.2", step 4). At home, no coverage needed: it's about the SIM, not the network, and uses no data.
+
+1. On the test dongle, the normal config on the current `dev` built with ESPHome 2026.11.2, `logger_level: DEBUG` and `modem_test_lose_sim: "true"` in the substitutions. Install, then unplug it and plug it back in (the test acts after a power-on).
+2. Leave it 10 minutes, then set `modem_test_lose_sim` back to `"false"` and install again.
+
+**Look for:** "Restarting the module (first answer since a restart it may have stayed on through)" right after the power-on (the test's own restart), then "SIM not ready" warnings; about 60 s later "SIM not ready after 60 s; restarting the modem (AT+CFUN=1,1)", the modem's next sync, and whether "Restarting the module (stuck)" follows about a second later. If it does: whether the SIM comes back ready, or ESPHome restarts it again about 2 minutes later ("SIM not ready after 120 s") with no "stuck" restart after that one, and the SIM ready after it.
+
+**Send back:** the log from the power-on (the card's, or Device Builder's if Wi-Fi is up).
 
 ## Done
 

@@ -48,11 +48,10 @@ void ModemSupervisor::dump_config() {
                 "  Restart after %u answers without a connection (0: never)\n"
                 "  Restart after %" PRIu32 " s without a connection (0: never)\n"
                 "  First registration wait: %" PRIu32 " s\n"
-                "  Full functionality after each sync: %s\n"
                 "  First answer commands: %u, settings: %u",
                 this->restart_command_, YESNO(c.restart_on_boot),
                 c.restart_on_power_on ? " (and after a power-on: testing)" : "", (unsigned) c.restart_after_syncs,
-                c.restart_after_ms / 1000, c.first_registration_ms / 1000, YESNO(this->restore_full_functionality_),
+                c.restart_after_ms / 1000, c.first_registration_ms / 1000,
                 (unsigned) this->first_answer_commands_.size(), (unsigned) this->settings_.size());
 }
 
@@ -87,12 +86,6 @@ void ModemSupervisor::on_state_(modem::ModemState state) {
       }
       if (plan.restart) {
         this->restart_(plan.stuck ? "stuck" : "first answer since a restart it may have stayed on through");
-      } else if (this->restore_full_functionality_) {
-        // The modem component powers the SIM down (AT+CFUN=0) to write the
-        // APN, then sends AT+CFUN=4, which on some modules (the SIM7070)
-        // leaves the SIM off until a power cycle. Full functionality brings
-        // it back within a second.
-        this->enqueue_("AT+CFUN=1", now + COMMAND_GAP_MS);
       }
       // The settings once every start, whatever the module was last sent:
       // it keeps them, but something else may have changed them since (a

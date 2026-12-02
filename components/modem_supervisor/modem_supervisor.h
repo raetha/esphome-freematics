@@ -21,7 +21,6 @@ class ModemSupervisor final : public Component {
   void set_modem(modem::ModemComponent *modem) { this->modem_ = modem; }
   void set_config(const modemsup::Config &config) { this->logic_ = modemsup::Supervisor(config); }
   void set_restart_command(const char *command) { this->restart_command_ = command; }
-  void set_restore_full_functionality(bool on) { this->restore_full_functionality_ = on; }
   void add_first_answer_command(const char *command) { this->first_answer_commands_.push_back(command); }
   void add_setting(const char *command) { this->settings_.push_back(command); }
   void set_settings_delay(uint32_t ms) { this->settings_delay_ = ms; }
@@ -56,7 +55,6 @@ class ModemSupervisor final : public Component {
   modem::ModemComponent *modem_{nullptr};
   modemsup::Supervisor logic_;
   const char *restart_command_{"AT+CFUN=1,1"};
-  bool restore_full_functionality_{true};
   std::vector<const char *> first_answer_commands_;
   std::vector<const char *> settings_;
   uint32_t settings_delay_{8000};  // after a restart, for the module to answer again

@@ -1,4 +1,4 @@
-# Freematics ONE+ Model B board package for ESPHome 2026.11+
+# Freematics ONE+ Model B board package for ESPHome 2026.11.2+
 #
 # What every dongle has, whatever it reports to: pins, the cellular modem and
 # its power key, the co-processor link with the internal GNSS, the motion
@@ -27,9 +27,8 @@ substitutions:
   modem_wifi_wait: 10s          # at start, wait this long for Wi-Fi before starting the module (at home it isn't started at all)
   modem_boot_wait: 8s           # after a press, before ESPHome's modem component starts talking to the module
   modem_pwrkey_wait: 10s        # then this long for it to answer before the next try
-  modem_full_functionality: "true" # AT+CFUN=1 after each sync, which brings back a SIM the modem component's AT+CFUN=4 left off; "false": to test the modem component handling the SIM itself
-  modem_test_lose_sim: "false"  # testing only: "true" restarts the module right after starting it, which can leave its SIM unread
-  modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a SIM it failed to read stays unread); 0s: never
+  modem_test_lose_sim: "false"  # testing only: "true" restarts the module right after starting it, which can leave its SIM unread (ESPHome then restarts it after 60 s)
+  modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a module that keeps searching where it should find a network); 0s: never
   modem_new_sim_wait: 20min     # after a power-on (the only way to change the SIM) until the first connection: the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
   modem_reboot_timeout: 0s      # restart the device when LTE stays down this long; 0s: never (LTE is off at home on Wi-Fi)
   gnss_poll_interval: 2s        # reading the GNSS is local: costs no data
@@ -47,6 +46,7 @@ substitutions:
 
 esphome:
   name: ${name}
+  min_version: 2026.11.2              # the modem component brings the SIM up and restarts a module whose SIM stays unready
   friendly_name: ${friendly_name}
   project:
     name: raetha.esphome-freematics
@@ -121,15 +121,15 @@ modem:
 #   restarting it while it still reads its SIM left it reporting the SIM as
 #   not inserted until the next restart.
 # - A dropped connection doesn't restart it: the module finds the network
-#   again by itself and the modem component dials again. One that can't is
-#   restarted after three answers without a connection, or modem_restart_after.
+#   again by itself and the modem component dials again. One that refuses to
+#   connect is restarted at its next answer, and one that answers but never
+#   connects after modem_restart_after.
 # - After a power-on, until the first connection, modem_new_sim_wait with no
 #   restarts: a SIM's first registration can take far longer than later ones.
 #   packages/wifi-first.yaml and packages/standby.yaml hold off meanwhile too.
-# - The modem component powers the SIM down (AT+CFUN=0) to write the APN,
-#   then sends AT+CFUN=4, which on the SIM7070 leaves the SIM off ("+CME
-#   ERROR: SIM failure" until a power cycle): AT+CFUN=1 after each answer
-#   brings it back within a second.
+# - A SIM the module didn't read is ESPHome's job (2026.11.2): its modem
+#   component powers the SIM up when AT+CFUN=4 leaves it off, and restarts a
+#   module whose SIM stays unready for a minute, then less often.
 # - Settings: the serial speed fixed at the first answer (the module stores
 #   it, so bytes it hears while starting can never set a wrong one), and the
 #   network modes and LTE-M bands, sent at every start (the module keeps
@@ -147,7 +147,6 @@ modem_supervisor:
   # and 12-01), and PPP is only tried once the module has found a network, so a dead zone counts nothing
   restart_after_syncs: 1
   first_registration_wait: ${modem_new_sim_wait}
-  restore_full_functionality: ${modem_full_functionality}
   first_answer_commands:
     - "AT+IPR=115200"
   settings:
