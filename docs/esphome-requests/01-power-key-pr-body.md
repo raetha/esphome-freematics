@@ -55,7 +55,7 @@ Prior art: #6721 had `power_pin` and `status_pin` until they were taken out on 2
 ## Test Environment
 
 - [ ] ESP32
-- [ ] ESP32 IDF
+- [x] ESP32 IDF
 - [ ] ESP8266
 - [ ] RP2040/RP2350
 - [ ] BK72xx
@@ -63,7 +63,12 @@ Prior art: #6721 had `power_pin` and `status_pin` until they were taken out on 2
 - [ ] LN882x
 - [ ] nRF52840
 
-Tested on hardware: <bench results: a Freematics ONE+ Model B (ESP32, SIM7070G, key driven through a transistor on GPIO27): the press after a power-on and the time to the first answer, no press after an ESP32 restart, a press after AT+CPOWD=1, and the switch-off hold after two presses that didn't start the module>
+Tested on a Freematics ONE+ Model B (ESP32, SIM7070G, the key driven through a transistor on GPIO27) with the SIM7070's defaults, logging to its microSD card:
+
+- After a power-on, the modem silent: one press (1000 ms), and the modem answered at the first probe after the 5 s boot wait, 6 s after the press.
+- After an ESP32 restart with the modem left on, and after flashing over USB with the modem on: it answered at once, with no press.
+- After `AT+CPOWD=1` (`NORMAL POWER DOWN`): the next probe pass got no answer, one press, and the modem answered 6 s later.
+- Not exercised on hardware: the switch-off hold every third press. This SIM7070G switched on even with a 50 ms press, so no press went unanswered.
 
 ## Example entry for `config.yaml`:
 
@@ -94,7 +99,7 @@ modem:
 ```
 
 ## Checklist:
-  - [ ] The code change is tested and works locally.
+  - [x] The code change is tested and works locally.
   - [x] Tests have been added to verify that the new code works (under `tests/` folder).
 
 If user exposed functionality or configuration variables are added/changed:

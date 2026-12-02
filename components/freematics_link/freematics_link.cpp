@@ -221,6 +221,14 @@ void FreematicsLink::log_no_reply_() {
   size_t n = std::min<size_t>(this->rx_len_, 16);
   for (size_t i = 0; i < n; i++)
     snprintf(hex + 3 * i, 4, "%02X ", static_cast<uint8_t>(this->rx_[i]));
+  // A second after its reset the co-processor isn't always ready: on both
+  // dongles it answered the first ATI with a couple of stray bytes at every
+  // boot, then the retry properly. Only a second miss is worth a warning.
+  if (this->pending_ == Command::IDENTIFY && this->identify_tries_ == 1) {
+    ESP_LOGD(TAG, "No full reply to the first ATI after the reset (%u bytes, starting %s); asking again",
+             static_cast<unsigned>(this->rx_len_), hex);
+    return;
+  }
   if (this->rx_len_ == 0) {
     ESP_LOGW(TAG, "No reply to %.*s (%" PRIu32 " bytes received since boot)", command_len(this->pending_),
              command_text(this->pending_), this->rx_total_);

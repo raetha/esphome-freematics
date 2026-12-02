@@ -4,7 +4,7 @@ The pull requests for [01-power-key.md](01-power-key.md), ready once bench test 
 
 In this order:
 
-1. Bench test 5. Then in [01-power-key-pr-body.md](01-power-key-pr-body.md): tick ESP32 IDF and "The code change is tested and works locally", and fill in "Tested on hardware" (or send Claude the log and it will).
+1. Bench test 5: passed on 2026-12-01 (results in the body below, its boxes ticked).
 2. Open the code pull request: base `esphome/esphome` `dev`, head `raetha/esphome:modem-power-key`, the title below, the body file pasted whole (its docs line still a placeholder). Note its number, N.
 3. Open the docs pull request: base `esphome/esphome.io` `next`, head `raetha/esphome.io:modem-power-key`, title `[modem] Document the power key`, body [01-power-key-docs-pr-body.md](01-power-key-docs-pr-body.md) with `<N>` replaced. Note its number, M.
 4. Edit the code pull request's body: replace `<esphome.io PR number>` with M.

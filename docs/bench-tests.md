@@ -4,7 +4,7 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; download it over Wi-Fi with `sd-logs-download.yaml`). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release. Test 5 any time, before the power key pull request goes to ESPHome.
+**Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release. Test 5 passed on 2026-12-01; its run 2 is left over (below).
 
 ## 1. A drive in each car on the current `dev`
 
@@ -60,7 +60,7 @@ The config runs the test by itself and logs each boot to the microSD card from e
 Then "Bench test done". Two runs:
 
 - **Run 1:** paste the config over the test dongle's (set `name:` to the dongle's), install, then unplug the dongle and plug it back in (the test starts only after a power-on), and leave it powered for 10 minutes.
-- **Run 2,** the hold that switches a hung module off: set `bench_switch_on_time: 50ms`, install, unplug and plug it back in, and leave it powered for 5 minutes. A 50 ms press doesn't start this module, so step 1 should show two presses with no answer (the second 10 s after its probe pass, the third 20 s after), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering. Steps 2 and 3 can run on or be cut short.
+- **Run 2,** the hold that switches a hung module off. On 2026-12-01 a 50 ms press still started this SIM7070G, so the hold went untested; optional, with `10ms` (the shortest the option takes) instead: set `bench_switch_on_time: 10ms`, install, unplug and plug it back in, and leave it powered for 5 minutes. A 50 ms press doesn't start this module, so step 1 should show two presses with no answer (the second 10 s after its probe pass, the third 20 s after), then "holding the power key 2000 ms to switch it off" (which starts a module that is off), then the module answering. Steps 2 and 3 can run on or be cut short.
 
 **Send back:** `power-key-1s.log` and `power-key-50ms.log` from the card. Then paste the normal config back.
 
