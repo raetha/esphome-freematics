@@ -22,7 +22,7 @@ Both branches sit on ESPHome's newest `dev` and `next` as of 2026-12-01; if eith
 
 ## Checked before opening
 
-On the branch as pushed (commits `74ed853a9`, `66269c567`, `db04cca96` and `0fa0afccd`, the last for esphbot's review, on ESPHome `dev` at `f64066e2f`), with the repository's own tools:
+On the branch as pushed (commits `74ed853a9`, `66269c567`, `db04cca96`, `0fa0afccd` (esphbot's review) and `18f2c80de` (Copilot's), on ESPHome `dev` at `f64066e2f`), with the repository's own tools:
 
 - `pre-commit` on the changed files: ruff, ruff format, pyupgrade, yamllint, clang-format, pylint, ci-custom.
 - `script/ci-custom.py`, `script/build_codeowners.py --check`, `script/build_language_schema.py --check`, `script/ci_check_duplicate_test_ids.py`, `script/ci_check_test_fixture_list_form.py`.
@@ -30,7 +30,7 @@ On the branch as pushed (commits `74ed853a9`, `66269c567`, `db04cca96` and `0fa0
 - `pytest tests/component_tests/modem` (new: the model's times reach the setter, configured times, no setter without `power_key`, defaults fill only what's missing, `GENERIC` and `SIM7670` need all three, the press shorter than the hold, every model's defaults within the schema), plus `tests/component_tests/network`, `wifi` and `tests/unit_tests/test_core.py`.
 - `script/cpp_unit_test.py modem`: 17 tests pass (the component's existing reply parser tests).
 - `script/test_build_components.py -e compile -c modem -t esp32-idf --isolate modem`: the three modem test configs compile (`power_key: GPIO32` added to the base test, a new `test-power-key.esp32-idf.yaml` with `GENERIC`, an inverted pin and all three times).
-- The docs (esphome.io `04d1143`, on `next` at `c69d2a0`): `npm run lint` passes and the page compiles with Astro's MDX compiler; the whole site build needs remote images this session can't reach, so esphome.io's CI is the first full build.
+- The docs (esphome.io `04d1143`, then `7ef9e8f` for the reviews, on `next` at `c69d2a0`): `npm run lint` passes and the page compiles with Astro's MDX compiler; the whole site build needs remote images this session can't reach, so esphome.io's CI is the first full build.
 
 What a reviewer may still ask about, with the answer ready:
 
