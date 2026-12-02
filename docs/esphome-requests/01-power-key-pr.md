@@ -22,7 +22,7 @@ Both branches sit on ESPHome's newest `dev` and `next` as of 2026-12-01; if eith
 
 ## Checked before opening
 
-On the branch as pushed (commits `74ed853a9` and `66269c567`, on ESPHome `dev` at `f64066e2f`), with the repository's own tools:
+On the branch as pushed (commits `74ed853a9`, `66269c567` and `db04cca96`, on ESPHome `dev` at `f64066e2f`), with the repository's own tools:
 
 - `pre-commit` on the changed files: ruff, ruff format, pyupgrade, yamllint, clang-format, pylint, ci-custom.
 - `script/ci-custom.py`, `script/build_codeowners.py --check`, `script/build_language_schema.py --check`, `script/ci_check_duplicate_test_ids.py`, `script/ci_check_test_fixture_list_form.py`.

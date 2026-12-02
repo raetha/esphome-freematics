@@ -6,6 +6,7 @@ Adds an optional `power_key` setting to `modem` for boards whose modem starts sw
 - When a whole probe pass gets no answer, it holds the key for `switch_on_time`, then sends nothing (not even `send_at()`) for `boot_time`, and probes again.
 - Every third press in a row without an answer is preceded by a `switch_off_time` hold, which switches off a modem that is on but hung (it ignores a short press), so the press after it starts the modem afresh. On a modem that is off, that hold starts it instead, which also ends the silence.
 - The first press goes out at once; later ones wait like the probes do (doubling up to a minute). An answer starts the count over.
+- Before the first press, a silent modem is expected (it's switched off), so that probe pass logs at debug instead of the wiring warning and the "Modem not responding" fault; once a press has gone unanswered they apply as before.
 - `switch_on_time` must be shorter than `switch_off_time` (validated), so a press never switches off a modem that is only slow to boot.
 - The pin is active while the key is held: high on boards that drive the key through a transistor, as the docs' `on_boot` example assumes; `inverted: true` where the GPIO drives the key directly. It's an internal pin, since the modem task holds it.
 - `modem.disable` doesn't use the key; it turns the radio off as before.
