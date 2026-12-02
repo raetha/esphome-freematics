@@ -8,7 +8,7 @@ A pull request follows ESPHome's [template](https://github.com/esphome/esphome/b
 
 | # | Request | Kind | Status | Before posting |
 | --- | --- | --- | --- | --- |
-| 01 | [Drive the modem's power key](01-power-key.md) | Feature request and pull request | Built on the owner's forks (`raetha/esphome` and `raetha/esphome.io`, branch `modem-power-key` in each); the steps and pull request texts in [01-power-key-pr.md](01-power-key-pr.md) | A bench test on the dongle with the board package's power key script removed |
+| 01 | [Drive the modem's power key](01-power-key.md) | Feature request and pull request | Opened 2026-12-01: esphome/esphome#23697 (code) and esphome/esphome.io#8336 (docs), from branch `modem-power-key` on the owner's forks; texts in [01-power-key-pr.md](01-power-key-pr.md) | Review; then the board package's own power key script goes once the minimum ESPHome version includes it |
 | 02 | [Restart a module the ESP32 restarted under](02-restart-after-esp-restart.md) | Feature request | Draft | Evidence on ESPHome 2026.12 or later: esphome/esphome#22816 changed how a module left in CMUX or data mode is recovered, so the case may already be handled |
 | 03 | [Restart a module that keeps failing to start PPP](03-restart-after-failed-ppp.md) | Feature request | Draft | The same: the "Failed to enter PPP" loop was seen on 2026.11.0, before #22816 |
 | 04 | [Patience for a new SIM's first registration](04-first-registration.md) | Feature request | Draft | Bench test 2 ([bench-tests.md](../bench-tests.md)) |
