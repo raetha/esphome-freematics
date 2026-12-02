@@ -5,8 +5,8 @@ Adds an optional `power_key` setting to `modem` for boards whose modem starts sw
 - The component probes first, as before, so a modem that is already on (the ESP32 restarted under it) is never pressed.
 - When a whole probe pass gets no answer, it holds the key for `switch_on_time`, then sends nothing (not even `send_at()`) for `boot_time`, and probes again.
 - Every third press in a row without an answer is preceded by a `switch_off_time` hold, which switches off a modem that is on but hung (it ignores a short press), so the press after it starts the modem afresh. On a modem that is off, that hold starts it instead, which also ends the silence.
-- The first press goes out at once; later ones wait like the probes do (doubling up to a minute). An answer starts the count over.
-- Before the first press, a silent modem is expected (it's switched off), so that probe pass logs at debug instead of the wiring warning and the "Modem not responding" fault; once a press has gone unanswered they apply as before.
+- The first press goes out at once; later ones wait like the probes do (doubling up to a minute). An answer, or a new `enable()`, starts the count over.
+- Before the first press, a silent modem is expected (it's switched off), so its probes log at debug, at every baud rate tried, instead of the wiring warning and the "Modem not responding" fault; once a press has gone unanswered they apply as before.
 - `switch_on_time` must be shorter than `switch_off_time` (validated), so a press never switches off a modem that is only slow to boot.
 - The pin is active while the key is held: high on boards that drive the key through a transistor, as the docs' `on_boot` example assumes; `inverted: true` where the GPIO drives the key directly. It's an internal pin, since the modem task holds it.
 - `modem.disable` doesn't use the key; it turns the radio off as before.
@@ -26,7 +26,7 @@ The times default per model from the hardware design guides; `GENERIC` and `SIM7
 
 Also in this change: the wait after the SIM restart (#23166) and the new boot wait share one mechanism, `keep_quiet_()`, in place of `sim_restart_pending_`. The SIM restart's 10 s wait now starts when `AT+CFUN=1,1` has been sent rather than just before, up to a second later.
 
-The holds block the modem task (up to `switch_off_time` + 3 s + `switch_on_time`, 18 s at the schema's limits, 6 s with the SIM7070's defaults); `disable()` takes effect after them. The main loop isn't affected.
+The holds block the modem task (up to `switch_off_time` + 3 s + `switch_on_time`, 18 s at the schema's limits, 6 s with the SIM7070's defaults); `disable()` takes effect after them. During the boot wait after a press, `disable()` takes effect at once: the modem hasn't answered, so its teardown sends nothing (`send_at()` still waits). After the SIM restart (#23166) it still waits out the 10 s, since that teardown would send commands to a restarting modem. The main loop isn't affected.
 
 Prior art: #6721 had `power_pin` and `status_pin` until they were taken out on 2026-03-10, when that pull request was cut down for review. This brings back the power key alone, on the component as merged; a STATUS input could follow separately.
 
