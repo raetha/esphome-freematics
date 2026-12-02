@@ -47,7 +47,7 @@ Prior art: #6721 had `power_pin` and `status_pin` until they were taken out on 2
 
 **Pull request in [esphome.io](https://github.com/esphome/esphome.io) with documentation (if applicable):**
 
-- esphome/esphome.io#<esphome.io PR number>
+- esphome/esphome.io#8336
 
 **Pull request in [developers.esphome.io](https://github.com/esphome/developers.esphome.io) with developer documentation (if applicable):**
 
