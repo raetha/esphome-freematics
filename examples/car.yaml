@@ -1,20 +1,34 @@
-# One car reporting to Home Assistant through the Freematics integration
-# (https://github.com/raetha/ha-freematics): a device tracker and sensors without
-# Traccar, with little cellular data (docs/configurations.md).
+# One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to
+# Traccar, to Home Assistant's Freematics integration
+# (https://github.com/raetha/ha-freematics), or to both (docs/configurations.md
+# compares them).
 #
-# Paste this whole file into a new device in ESPHome Device Builder, change the
-# substitutions below, and install. Everything else comes from GitHub.
-# Secrets it uses (Device Builder -> Secrets): wifi_ssid, wifi_password,
-# freematics_api_key, and the webhook URL the integration shows when you add the
-# dongle in Home Assistant (one secret per dongle, named in ha_webhook_url below).
+# Paste this whole file into a new device in ESPHome Device Builder, set the
+# uncommented substitutions below, and install. Everything else comes from
+# GitHub. Secrets it uses (Device Builder -> Secrets): wifi_ssid, wifi_password,
+# freematics_api_key.
+#
+# Where it reports, under packages: below:
+# - Traccar (on as given): set traccar_host and traccar_device_id.
+# - Home Assistant's integration: uncomment uplink-ha-webhook.yaml, and in its
+#   section below uncomment ha_webhook_url and name the secret that holds the
+#   webhook URL the integration shows when you add the dongle (one per dongle).
+#   For Home Assistant alone, comment out uplink-traccar.yaml (and
+#   sd-traccar.yaml).
+# Beside Traccar, ha_moving_interval: 0s sends Home Assistant only each trip's
+# start and stop.
+#
+# Each package has a section of settings below. An optional package's section
+# says to uncomment the package; its settings that need a value then need
+# uncommenting too.
 
 substitutions:
-  name: freematics-car1
-  friendly_name: Car 1
-  cell_apn: hologram
-  ha_webhook_url: !secret car1_webhook_url   # this dongle's webhook URL, from the Freematics integration
-  # Optional settings, with their defaults: uncomment a line to change it.
-  # The board: cellular module, GPS, beeps, logs
+  # Settings by package. Uncommented lines must be set; uncomment any other to change its default.
+
+  # The device and the board: cellular module, GPS, beeps, logs
+  name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
+  friendly_name: Car 1          # required: its name in Home Assistant and the logs
+  cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
   # modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
   # modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
   # modem_tx_pin: GPIO2           # ...and GPIO33
@@ -54,21 +68,38 @@ substitutions:
   # wifi_power_save: light  # Wi-Fi power saving: light, or none if an access point keeps dropping the device
   # lte_on_wifi: "false"    # "true" for bench tests: LTE stays on beside Wi-Fi, so its logs reach Device Builder
 
-  # Home Assistant integration (uplink-ha-webhook.yaml)
+  # Traccar (uplink-traccar.yaml)
+  traccar_host: traccar.example.com   # required with uplink-traccar.yaml: your Traccar server (a DNS-only name: UDP doesn't pass Cloudflare's proxy); its port 5027 open for UDP
+  traccar_device_id: car1            # required with uplink-traccar.yaml: the device's identifier in Traccar (1 to 32 characters); the "Traccar device ID" entity can change it later
+  # traccar_protocol: teltonika         # or freematics: the stock firmware's text protocol, unacknowledged and about 4 times the data; for checking a server
+  # traccar_port: "5027"                # Traccar's Teltonika port (UDP); 5170 for freematics
+  # traccar_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
+  # traccar_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
+  # traccar_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
+  # traccar_altitude: "true"            # send altitude: 2 bytes per position, about 7% more data while driving
+  # traccar_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
+
+  # Home Assistant's Freematics integration (uplink-ha-webhook.yaml): to use it, uncomment it under packages: below
+  # ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
   # ha_send_interval: 5min            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping)
-  # ha_moving_interval: 10s           # a record at least this often while moving
+  # ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (Traccar can do the live tracking)
+  # ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
   # ha_heartbeat_interval: 15min      # one record this often while parked; 0s: none
   # ha_altitude: "true"               # send altitude (a byte or two per record)
 
-  # SD card: log (sd-logs.yaml)
+  # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
 
-  # SD card: log download (sd-logs-download.yaml)
+  # SD card: Traccar's records (sd-traccar.yaml): to use it, uncomment it under packages: below
+  # traccar_stored_records: "50000"     # 28 bytes each: 50,000 is 1.4 MB, about 140 hours of driving
+  # traccar_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
+
+  # SD card: log download (sd-logs-download.yaml): to use it, uncomment it under packages: below
   # sd_log_password: !secret car1_log_password  # required with sd-logs-download.yaml: 8 characters or more, a secret for each dongle
   # sd_log_username: logs     # the download's username
 
-  # Sleep while parked (standby.yaml)
+  # Sleep while parked (standby.yaml): to use it, uncomment it under packages: below
   # standby_voltage: "13.2"       # V: at or above, the car is on (its 12 V system is charging) while the dongle is awake
   # standby_voltage_rise: "0.5"   # V: asleep, a rise this big above the lowest voltage since sleeping means the car is on
   # standby_min_voltage: "9.0"    # V: below, the dongle is powered over USB, not the OBD port
@@ -80,7 +111,7 @@ substitutions:
   # standby_report_time: "180"    # s: how long a heartbeat wake waits to report before sleeping again
   # standby_stay_awake: 30min     # the "Stay awake" switch turns itself off after this
 
-  # WireGuard tunnel home (wireguard.yaml)
+  # WireGuard tunnel home (wireguard.yaml): to use it, uncomment it under packages: below
   # wireguard_address: !secret car1_wg_address        # required with wireguard.yaml: this dongle's tunnel address, e.g. 10.66.0.11
   # wireguard_private_key: !secret car1_wg_private_key  # required with wireguard.yaml: this dongle's private key
   # wireguard_peer_endpoint: !secret wg_endpoint      # required with wireguard.yaml: the home server's public name or address
@@ -89,7 +120,7 @@ substitutions:
   # wireguard_on_wifi: "true"       # tunnel up on Wi-Fi
   # wireguard_ssids: ""             # only on these Wi-Fi networks, comma-separated ("home,office"); "": any
   # wireguard_on_cellular: "false"  # tunnel up on cellular too (a handshake about every 2 minutes while it carries traffic)
-  # End of the optional settings.
+  # End of the settings.
 
 packages:
   freematics:
@@ -99,20 +130,20 @@ packages:
     files:
       - packages/freematics-oneplus-b.yaml
       - packages/wifi-first.yaml
-      - packages/uplink-ha-webhook.yaml
-      # Optional: the SD card, keeping the log on it
+      # Where it reports: Traccar, Home Assistant's integration, or both
+      - packages/uplink-traccar.yaml
+      # - packages/uplink-ha-webhook.yaml
+      # Optional: the SD card, keeping the log (and Traccar's records) on it
       # - packages/sd-card.yaml
       # - packages/sd-logs.yaml
-      # Optional: download that log over Wi-Fi (set sd_log_password: !secret car1_log_password above)
+      # - packages/sd-traccar.yaml
+      # Optional: download that log over Wi-Fi
       # - packages/sd-logs-download.yaml
       # Optional: sleep while parked, waking when the car is turned on or moved
       # - packages/standby.yaml
       # Optional: a WireGuard tunnel home on chosen Wi-Fi networks (or cellular),
-      # for updates from Device Builder away from home (set the wireguard_*
-      # substitutions above)
+      # for updates from Device Builder away from home
       # - packages/wireguard.yaml
-      # Also reporting to Traccar: add uplink-traccar.yaml here and its
-      # traccar_host and traccar_device_id substitutions above.
 
 external_components:
   - source: github://raetha/esphome-freematics@dev
@@ -132,8 +163,9 @@ ota:
     id: device_ota                    # standby.yaml holds off sleep during an update
     encryption:                       # uses the API key below
 
-# Only so Device Builder can show logs: nothing connects unless a log window is
-# open. Ignore the device if Home Assistant offers to add it.
+# For Device Builder's logs, and for Home Assistant if you add the device there
+# (optional: its Traccar device ID, the Stay awake switch and diagnostics, while
+# it's on Wi-Fi). Nothing connects over LTE: the carrier's NAT keeps it unreachable.
 api:
   encryption:
     key: !secret freematics_api_key   # 32 random bytes, base64 (Device Builder's new-device wizard makes one)

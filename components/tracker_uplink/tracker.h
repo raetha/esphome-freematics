@@ -13,8 +13,8 @@
 namespace trackcodec {
 
 struct SampleConfig {
-  uint32_t moving_interval_s = 10;   // a record at least this often while moving
-  float turn_angle_deg = 30;         // course change that records a fix early
+  uint32_t moving_interval_s = 10;   // a record at least this often while moving; 0: none (turns neither)
+  float turn_angle_deg = 30;         // course change that records a fix early; 0: none
   uint32_t min_turn_interval_s = 3;  // but no closer together than this
   uint32_t heartbeat_s = 900;        // while parked; 0: none (telelogger: 900 s)
 };
@@ -43,10 +43,12 @@ class Sampler {
         return this->recorded_(now, course_deg, Decision::HEARTBEAT);
       return Decision::NONE;
     }
+    if (this->config_.moving_interval_s == 0)
+      return Decision::NONE;  // trip starts, stops and heartbeats only
     uint32_t since = elapsed(now, this->last_record_);
     if (since >= this->config_.moving_interval_s)
       return this->recorded_(now, course_deg, Decision::RECORD);
-    if (fast && since >= this->config_.min_turn_interval_s &&
+    if (fast && this->config_.turn_angle_deg > 0 && since >= this->config_.min_turn_interval_s &&
         angle_between(course_deg, this->last_course_) >= this->config_.turn_angle_deg)
       return this->recorded_(now, course_deg, Decision::RECORD);
     return Decision::NONE;

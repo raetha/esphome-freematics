@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <string>
 
 #include "esphome/core/automation.h"
 #include "esphome/core/component.h"
@@ -60,6 +61,11 @@ class TrackerUplink final : public Component,
   bool delivered_any() const override { return this->records_sent_ > 0; }
   /// Send what's queued at the next chance instead of waiting for send_interval.
   void flush() override { this->flush_requested_ = true; }
+
+  /// The device's identifier on its server, changed at run time (a text
+  /// entity); "" goes back to the configured one. Not logged: it's all a
+  /// server needs to take positions as this device.
+  bool set_device_id(const std::string &id);
 
   uint32_t records_sent() const { return this->records_sent_; }
   uint32_t bytes_sent() const { return this->transport_->bytes_sent(); }

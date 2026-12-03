@@ -25,6 +25,19 @@ void TrackerUplink::setup() {
   this->transport_->set_identity(this->parent_->model(), this->parent_->firmware());
 }
 
+bool TrackerUplink::set_device_id(const std::string &id) {
+  if (!this->transport_->set_device_id(id.c_str())) {
+    ESP_LOGW(TAG, "Device ID not changed: 1 to 32 printable ASCII characters, or empty for the configured one");
+    return false;
+  }
+  if (id.empty()) {
+    ESP_LOGD(TAG, "%s device ID: the configured one", this->transport_->server());
+  } else {
+    ESP_LOGI(TAG, "%s device ID: set at run time, %u characters", this->transport_->server(), (unsigned) id.size());
+  }
+  return true;
+}
+
 void TrackerUplink::dump_config() {
   const auto &c = this->sampler_.config();
   ESP_LOGCONFIG(TAG,

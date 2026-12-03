@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
@@ -49,6 +50,19 @@ bool UdpTransport::send_bytes_(const uint8_t *data, size_t len) {
   return true;
 }
 
+bool UdpTransport::set_device_id(const char *id) {
+  const char *use = id[0] != '\0' ? id : this->default_id_;
+  size_t len = std::strlen(use);
+  if (len == 0 || len > MAX_ID)
+    return false;
+  for (size_t i = 0; i < len; i++) {
+    if (use[i] < 0x20 || use[i] > 0x7E)
+      return false;
+  }
+  std::memcpy(this->device_id_, use, len + 1);
+  return true;
+}
+
 size_t UdpTransport::take_(const RecordQueue &records, size_t max) {
   size_t count = std::min({records.size(), max, this->batch_max_});
   records.copy(0, count, this->batch_.get());
@@ -64,7 +78,7 @@ void TeltonikaTransport::dump_config() {
       "  Server: %s:%u\n"
       "  Device ID: set, %u characters (not logged: it's all a server needs to take positions as this device)\n"
       "  Acknowledgement timeout: %" PRIu32 " s",
-      this->host_.c_str(), this->port_, (unsigned) this->device_id_.size(), this->ack_timeout_ / 1000);
+      this->host_.c_str(), this->port_, (unsigned) std::strlen(this->device_id_), this->ack_timeout_ / 1000);
 }
 
 size_t TeltonikaTransport::send(const RecordQueue &records, size_t max) {
@@ -72,7 +86,7 @@ size_t TeltonikaTransport::send(const RecordQueue &records, size_t max) {
   size_t len = 0;
   while (count > 0 &&
          (len = ::trackcodec::encode_packet(this->buf_, sizeof(this->buf_), this->packet_id_, this->location_packet_id_,
-                                            this->device_id_.c_str(), this->batch_.get(), count)) == 0)
+                                            this->device_id_, this->batch_.get(), count)) == 0)
     count--;
   if (len == 0) {
     ESP_LOGE(TAG, "Could not encode a packet (device ID too long?)");
@@ -153,7 +167,16 @@ void FreematicsTransport::dump_config() {
       "  Server: %s:%u\n"
       "  Device ID: set, %u characters (not logged: it's all a server needs to take positions as this device)\n"
       "  Login answered: %s",
-      this->host_.c_str(), this->port_, (unsigned) this->device_id_.size(), YESNO(this->login_answered_));
+      this->host_.c_str(), this->port_, (unsigned) std::strlen(this->device_id_), YESNO(this->login_answered_));
+}
+
+bool FreematicsTransport::set_device_id(const char *id) {
+  if (!UdpTransport::set_device_id(id))
+    return false;
+  // A new identifier logs in again, so the server shows it's listening for it.
+  this->login_answered_ = false;
+  this->last_login_ = 0;
+  return true;
 }
 
 void FreematicsTransport::receive() {
@@ -176,7 +199,7 @@ size_t FreematicsTransport::send(const RecordQueue &records, size_t max) {
   // A login until Traccar answers one (then every hour), to show it's listening.
   if (!this->login_answered_ ? now - this->last_login_ >= 60000 || this->last_login_ == 0
                              : now - this->last_login_ >= 3600000) {
-    size_t len = ::trackcodec::encode_freematics_login(out, sizeof(this->buf_), this->device_id_.c_str(), now);
+    size_t len = ::trackcodec::encode_freematics_login(out, sizeof(this->buf_), this->device_id_, now);
     if (len != 0 && this->send_bytes_(this->buf_, len)) {
       ESP_LOGD(TAG, "Sent a login (%u bytes)", (unsigned) len);
     }
@@ -184,7 +207,7 @@ size_t FreematicsTransport::send(const RecordQueue &records, size_t max) {
   }
   size_t count = this->take_(records, max);
   size_t len = 0;
-  while (count > 0 && (len = ::trackcodec::encode_freematics(out, sizeof(this->buf_), this->device_id_.c_str(),
+  while (count > 0 && (len = ::trackcodec::encode_freematics(out, sizeof(this->buf_), this->device_id_,
                                                              this->batch_.get(), count)) == 0)
     count--;
   if (len == 0) {

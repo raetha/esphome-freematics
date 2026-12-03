@@ -13,6 +13,9 @@
 # Substitutions a device config must set: name, friendly_name, cell_apn.
 
 substitutions:
+  # name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
+  # friendly_name: Car 1          # required: its name in Home Assistant and the logs
+  # cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
   modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
   modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
   modem_tx_pin: GPIO2           # ...and GPIO33

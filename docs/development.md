@@ -32,10 +32,10 @@ clang-tidy --quiet tests/cpp/tidy.cpp --header-filter='components/.*' -- -std=gn
 python3 scripts/markdown.py --check $(git ls-files '*.md')
 python3 scripts/release.py check
 python3 scripts/example_settings.py --check   # the examples list every package substitution (run without --check to rewrite them)
-python3 scripts/localize.py examples/car-traccar.yaml build/local   # the example, using this checkout
+python3 scripts/localize.py examples/car.yaml build/local   # the example, using this checkout
 cp examples/secrets.example.yaml build/local/secrets.yaml   # build/ is git-ignored
-esphome config build/local/car-traccar.yaml
-esphome compile build/local/car-traccar.yaml              # first run downloads ESP-IDF (~1 GB)
+esphome config build/local/car.yaml
+esphome compile build/local/car.yaml              # first run downloads ESP-IDF (~1 GB)
 ```
 
 Claude sessions can compile too: the owner let Espressif's and PlatformIO's download hosts through the session proxy. Lambdas are C++, so YAML with lambdas isn't done until a compile passes.

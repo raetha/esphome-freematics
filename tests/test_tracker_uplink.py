@@ -206,6 +206,39 @@ def test_trip(cli):
     ]
 
 
+def test_no_records_on_turns(cli):
+    events = [
+        ("fix", 0, 30, 90),  # start
+        ("fix", 5, 40, 180),  # a turn
+        ("fix", 10, 40, 180),  # interval
+    ]
+    assert track(cli, events, turn=0) == ["START", "NONE", "RECORD"]
+
+
+def test_trip_starts_and_stops_only(cli):
+    """No moving interval: a trip is its start and its stop, turns included."""
+    events = [
+        ("fix", 0, 0, 0),  # parked: first heartbeat
+        ("fix", 10, 30, 90),  # start
+        ("fix", 20, 40, 92),
+        ("fix", 24, 40, 180),  # a turn
+        ("fix", 600, 40, 180),
+        ("fix", 610, 0, 180),
+        ("fix", 790, 0, 180),  # 180 s since the last fast fix: stop
+        ("fix", 1690, 0, 180),  # 900 s parked: heartbeat
+    ]
+    assert track(cli, events, interval=0) == [
+        "HEARTBEAT",
+        "START",
+        "NONE",
+        "NONE",
+        "NONE",
+        "NONE",
+        "STOP",
+        "HEARTBEAT",
+    ]
+
+
 # About 11 m per 0.0001 degree of latitude.
 PARKED = (52.0, 13.0)
 

@@ -60,7 +60,10 @@ BASE_SCHEMA = cv.Schema(
         cv.Optional(CONF_BATCH_MAX, default=40): cv.int_range(min=1, max=80),
         cv.Optional(CONF_FILE_QUEUE_ID): cv.use_id(FileQueue),
         cv.Optional(CONF_MOVING_INTERVAL, default="10s"): _seconds,
-        cv.Optional(CONF_TURN_ANGLE, default=30.0): cv.float_range(min=5, max=180),
+        # 0: no records on turns
+        cv.Optional(CONF_TURN_ANGLE, default=30.0): cv.Any(
+            cv.float_range(min=0, max=0), cv.float_range(min=5, max=180)
+        ),
         cv.Optional(CONF_MIN_TURN_INTERVAL, default="3s"): _seconds,
         cv.Optional(CONF_HEARTBEAT_INTERVAL, default="15min"): _seconds,
         # Altitude: a byte or two per located record

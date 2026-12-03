@@ -67,7 +67,7 @@ async def _udp_transport(config):
     var = cg.new_Pvariable(config[TRANSPORT_ID])
     cg.add(var.set_host(config[CONF_HOST]))
     cg.add(var.set_port(config[CONF_PORT]))
-    cg.add(var.set_device_id(config[CONF_DEVICE_ID]))
+    cg.add(var.set_default_device_id(config[CONF_DEVICE_ID]))
     return var
 
 

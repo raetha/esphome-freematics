@@ -8,13 +8,20 @@
 # Substitutions a device config must set: traccar_host, traccar_device_id
 # (the Traccar device's identifier; a device that used the Freematics protocol
 # can keep its identifier).
+#
+# A "Traccar device ID" text entity (Home Assistant, through the native API)
+# changes the identifier without building the firmware again, and keeps it
+# through restarts and sleep; cleared, the device goes back to
+# traccar_device_id.
 
 substitutions:
+  # traccar_host: traccar.example.com   # required with uplink-traccar.yaml: your Traccar server (a DNS-only name: UDP doesn't pass Cloudflare's proxy); its port 5027 open for UDP
+  # traccar_device_id: car1            # required with uplink-traccar.yaml: the device's identifier in Traccar (1 to 32 characters); the "Traccar device ID" entity can change it later
   traccar_protocol: teltonika         # or freematics: the stock firmware's text protocol, unacknowledged and about 4 times the data; for checking a server
   traccar_port: "5027"                # Traccar's Teltonika port (UDP); 5170 for freematics
   traccar_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
-  traccar_moving_interval: 10s        # a fix at least this often while moving
-  traccar_turn_angle: "30"            # degrees: a turn this sharp records a fix early
+  traccar_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
+  traccar_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
   traccar_altitude: "true"            # send altitude: 2 bytes per position, about 7% more data while driving
   traccar_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
 
@@ -29,3 +36,18 @@ tracker_uplink:
     turn_angle: ${traccar_turn_angle}
     altitude: ${traccar_altitude}
     heartbeat_interval: ${traccar_heartbeat_interval}
+
+text:
+  - platform: template
+    id: traccar_device_id_entity
+    name: Traccar device ID
+    icon: mdi:identifier
+    entity_category: config
+    mode: password                    # kept out of the logs, like traccar_device_id
+    max_length: 32
+    pattern: "[ -~]{0,32}"            # printable ASCII; empty: traccar_device_id
+    optimistic: true
+    restore_value: true               # kept in flash, written only when it changes
+    initial_value: ""
+    on_value:
+      - lambda: id(traccar).set_device_id(x);

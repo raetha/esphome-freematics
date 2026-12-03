@@ -20,7 +20,12 @@ class UdpTransport : public Transport {
  public:
   void set_host(const std::string &host) { this->host_ = host; }
   void set_port(uint16_t port) { this->port_ = port; }
-  void set_device_id(const std::string &id) { this->device_id_ = id; }
+  /// The identifier from the configuration (a string that lives as long as the program).
+  void set_default_device_id(const char *id) {
+    this->default_id_ = id;
+    this->set_device_id("");
+  }
+  bool set_device_id(const char *id) override;
   const char *server() const override { return "Traccar"; }
   bool setup(size_t batch_max) override;
   bool ready() override;
@@ -32,7 +37,9 @@ class UdpTransport : public Transport {
 
   std::string host_;
   uint16_t port_{0};
-  std::string device_id_;
+  static constexpr size_t MAX_ID = 32;
+  const char *default_id_{""};
+  char device_id_[MAX_ID + 1]{};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   socket::Ipv4Resolve resolver_;
   std::unique_ptr<socket::UDPSocket> socket_;
   uint32_t resolve_retry_at_{0};
@@ -72,6 +79,7 @@ class TeltonikaTransport final : public UdpTransport {
 class FreematicsTransport final : public UdpTransport {
  public:
   bool acknowledged() const override { return false; }
+  bool set_device_id(const char *id) override;
   void dump_config() override;
   size_t send(const RecordQueue &records, size_t max) override;
   SendResult poll(uint32_t now) override { return SendResult::ACKED; }

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Write every optional setting into the example configs, commented out.
+"""Write the example configs' substitutions, one section per package.
 
 Each example lists, under its substitutions, every substitution the packages it
-can load define, with the package's default and comment, so users see what
-they can change without reading the packages. A setting a package requires has
-no default: the package writes it as a comment with an example value, and it's
-listed as it is. The block sits between two
-marker lines; this script rewrites it from the packages.
+can load define, grouped by package, with the package's default and comment,
+so users see what they can change without reading the packages. A setting a
+package requires has no default: the package writes it as a comment with an
+example value. In the example it's set (uncommented) when the example loads the
+package, and left commented, with the package to uncomment named in the
+section's heading, when the package is one of its optional ones. The block sits
+between two marker lines; this script rewrites it from the packages. Lines the
+example sets above the block are its own and are left out of the block.
 
     scripts/example_settings.py            rewrite the examples
     scripts/example_settings.py --check    fail if an example is out of date
@@ -19,17 +22,24 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BEGIN = "  # Optional settings, with their defaults: uncomment a line to change it."
-END = "  # End of the optional settings."
+BEGIN = (
+    "  # Settings by package. Uncommented lines must be set;"
+    " uncomment any other to change its default."
+)
+END = "  # End of the settings."
 
 # A heading for each package's group of settings.
 TITLES = {
-    "freematics-oneplus-b.yaml": "The board: cellular module, GPS, beeps, logs",
+    "freematics-oneplus-b.yaml": (
+        "The device and the board: cellular module, GPS, beeps, logs"
+    ),
     "wifi-first.yaml": "Wi-Fi first",
-    "uplink-traccar.yaml": "Traccar",
-    "uplink-home-assistant.yaml": "Home Assistant",
-    "uplink-ha-webhook.yaml": "Home Assistant integration (uplink-ha-webhook.yaml)",
-    "sd-traccar.yaml": "SD card: records (sd-traccar.yaml)",
+    "uplink-traccar.yaml": "Traccar (uplink-traccar.yaml)",
+    "uplink-home-assistant.yaml": "Home Assistant over the native API",
+    "uplink-ha-webhook.yaml": (
+        "Home Assistant's Freematics integration (uplink-ha-webhook.yaml)"
+    ),
+    "sd-traccar.yaml": "SD card: Traccar's records (sd-traccar.yaml)",
     "sd-logs.yaml": "SD card: log (sd-logs.yaml)",
     "sd-logs-download.yaml": "SD card: log download (sd-logs-download.yaml)",
     "wireguard.yaml": "WireGuard tunnel home (wireguard.yaml)",
@@ -51,9 +61,12 @@ def package_settings(path: Path) -> list[str]:
     return lines
 
 
-def packages_of(example: str) -> list[str]:
-    """The package files an example loads, its commented-out optional ones included."""
-    return re.findall(r"^\s*#?\s*- packages/([\w.-]+\.yaml)", example, re.MULTILINE)
+def packages_of(example: str) -> list[tuple[str, bool]]:
+    """The package files an example lists, its commented-out optional ones
+    included, each with whether it's loaded."""
+    pattern = r"^\s*(#?)\s*- packages/([\w.-]+\.yaml)\s*$"
+    found = re.findall(pattern, example, re.MULTILINE)
+    return [(name, not hashed) for hashed, name in found]
 
 
 def _key(commented: str) -> str:
@@ -61,22 +74,39 @@ def _key(commented: str) -> str:
     return commented.lstrip("# ").split(":", 1)[0]
 
 
+def _own(example: str) -> str:
+    """The example's substitutions above the block: what it sets itself."""
+    lines = example.splitlines()
+    own = []
+    for line in lines[lines.index("substitutions:") + 1 :]:
+        if line == BEGIN or (line and not line.startswith(" ")):
+            break
+        own.append(line)
+    return "\n".join(own)
+
+
 def block(example: str) -> list[str]:
+    own = _own(example)
     out = [BEGIN]
-    for name in packages_of(example):
+    for name, loaded in packages_of(example):
         settings = package_settings(ROOT / "packages" / name)
         if not settings:
             continue
-        if len(out) > 1:
-            out.append("")
-        out.append(f"  # {TITLES.get(name, name)}")
+        out.append("")
+        title = TITLES.get(name, name)
+        if not loaded:
+            title += ": to use it, uncomment it under packages: below"
+        out.append(f"  # {title}")
         for line in settings:
             text = line.strip()
+            if re.search(rf"^  {re.escape(_key(text))}:", own, re.MULTILINE):
+                continue  # the example sets it itself
             if not text.startswith("#"):
                 out.append(f"  # {text}")
-            # A required setting is already a comment in the package (it has no
-            # default): listed as it is, unless the example sets it already.
-            elif not re.search(rf"^  {re.escape(_key(text))}:", example, re.MULTILINE):
+            elif loaded:
+                # Required by a package the example loads: set.
+                out.append(f"  {text[1:].lstrip()}")
+            else:
                 out.append(f"  {text}")
     out.append(END)
     return out
@@ -101,7 +131,7 @@ def updated(text: str) -> str:
 def main() -> int:
     check = "--check" in sys.argv[1:]
     stale = []
-    for path in sorted((ROOT / "examples").glob("car-*.yaml")):
+    for path in sorted((ROOT / "examples").glob("car*.yaml")):
         text = path.read_text(encoding="utf-8")
         new = updated(text)
         if new != text:

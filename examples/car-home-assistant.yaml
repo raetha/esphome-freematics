@@ -2,7 +2,7 @@
 # WireGuard tunnel home (docs/configurations.md, docs/networking.md).
 #
 # UNTESTED, AND MAY BE REMOVED: it builds but has never run on a dongle. For
-# Home Assistant, examples/car-ha-integration.yaml is the tested configuration.
+# Home Assistant, examples/car.yaml with its integration is the tested configuration.
 #
 # Paste this whole file into a new device in ESPHome Device Builder, change the
 # substitutions below, and install. Everything else comes from GitHub.
@@ -11,11 +11,12 @@
 # Add the device to Home Assistant once while it's on home Wi-Fi.
 
 substitutions:
-  name: freematics-car1
-  friendly_name: Car 1
-  cell_apn: hologram
-  # Optional settings, with their defaults: uncomment a line to change it.
-  # The board: cellular module, GPS, beeps, logs
+  # Settings by package. Uncommented lines must be set; uncomment any other to change its default.
+
+  # The device and the board: cellular module, GPS, beeps, logs
+  name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
+  friendly_name: Car 1          # required: its name in Home Assistant and the logs
+  cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
   # modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
   # modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
   # modem_tx_pin: GPIO2           # ...and GPIO33
@@ -55,17 +56,17 @@ substitutions:
   # wifi_power_save: light  # Wi-Fi power saving: light, or none if an access point keeps dropping the device
   # lte_on_wifi: "false"    # "true" for bench tests: LTE stays on beside Wi-Fi, so its logs reach Device Builder
 
-  # Home Assistant
+  # Home Assistant over the native API
   # api_batch_delay: 2s      # state updates within this window share one packet
 
-  # SD card: log (sd-logs.yaml)
+  # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
 
-  # SD card: log download (sd-logs-download.yaml)
+  # SD card: log download (sd-logs-download.yaml): to use it, uncomment it under packages: below
   # sd_log_password: !secret car1_log_password  # required with sd-logs-download.yaml: 8 characters or more, a secret for each dongle
   # sd_log_username: logs     # the download's username
-  # End of the optional settings.
+  # End of the settings.
 
 packages:
   freematics:

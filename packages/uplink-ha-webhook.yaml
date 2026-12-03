@@ -17,7 +17,8 @@
 substitutions:
   # ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
   ha_send_interval: 5min            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping)
-  ha_moving_interval: 10s           # a record at least this often while moving
+  ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (Traccar can do the live tracking)
+  ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
   ha_heartbeat_interval: 15min      # one record this often while parked; 0s: none
   ha_altitude: "true"               # send altitude (a byte or two per record)
 
@@ -27,5 +28,6 @@ tracker_uplink:
     url: ${ha_webhook_url}
     send_interval: ${ha_send_interval}
     moving_interval: ${ha_moving_interval}
+    turn_angle: ${ha_turn_angle}
     heartbeat_interval: ${ha_heartbeat_interval}
     altitude: ${ha_altitude}
