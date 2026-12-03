@@ -74,18 +74,26 @@ void ICM426xx::setup() {
     return;
   }
   this->analyzer_.configure(RATE_HZ, this->motion_g_, this->impact_g_);
-  if (!this->stream_()) {
-    ESP_LOGW(TAG, "Couldn't set the motion sensor up");
-    this->present_ = false;
-    this->disable_loop();
-    return;
-  }
 #ifdef USE_BINARY_SENSOR
   if (this->motion_sensor_ != nullptr)
     this->motion_sensor_->publish_initial_state(false);
 #endif
+  // Streaming starts at the first loop(), not here: a start that only checks
+  // something and goes back to deep sleep before the loop runs leaves the
+  // sensor as arm_wake() set it, still watching for motion.
+}
+
+bool ICM426xx::start_() {
+  this->started_ = true;
+  if (!this->stream_()) {
+    ESP_LOGW(TAG, "Couldn't set the motion sensor up");
+    this->present_ = false;
+    this->disable_loop();
+    return false;
+  }
   if (this->woke_moving_)
     this->moved_(now_ms());
+  return true;
 }
 
 bool ICM426xx::stream_() {
@@ -143,6 +151,8 @@ void ICM426xx::moved_(uint32_t now) {
 }
 
 void ICM426xx::loop() {
+  if (!this->started_ && !this->start_())
+    return;
   uint32_t now = now_ms();
 #ifdef USE_BINARY_SENSOR
   if (this->motion_sensor_ != nullptr && this->motion_sensor_->state &&
@@ -199,7 +209,7 @@ void ICM426xx::read_fifo_() {
 
 void ICM426xx::update() {
 #ifdef USE_SENSOR
-  if (!this->present_ || this->temperature_sensor_ == nullptr || this->wake_state_ != WakeState::NONE)
+  if (!this->streaming_ || this->temperature_sensor_ == nullptr)
     return;
   uint8_t raw[2];
   if (this->read_register(REG_TEMP_DATA1, raw, 2) != i2c::ERROR_OK)
@@ -214,6 +224,7 @@ void ICM426xx::arm_wake(float threshold_g) {
     this->wake_state_ = WakeState::FAILED;
     return;
   }
+  this->started_ = true;  // the first loop() mustn't start streaming over it
   this->streaming_ = false;
   this->wake_state_ = WakeState::ARMING;
   bool ok = this->put_(REG_BANK_SEL, 0x00);

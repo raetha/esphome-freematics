@@ -45,9 +45,9 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
   /// Loop time of the last movement; 0: none since start.
   uint32_t last_motion_ms() const { return this->last_motion_ms_; }
 
-  /// After a timer wake from deep sleep, before setup(): whether the sensor's
-  /// wake-on-motion flag is set (reading clears it). The next setup() counts
-  /// it as movement.
+  /// After a timer wake from deep sleep, before the first loop(): whether the
+  /// sensor's wake-on-motion flag is set (reading clears it). Wake-on-motion
+  /// stays armed until the first loop(), which counts the flag as movement.
   bool woke_by_motion();
   /// Before deep sleep: low-power wake-on-motion at this threshold (0: the
   /// accelerometer off). Takes about a quarter of a second; wake_armed() says when done.
@@ -56,6 +56,7 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
 
  protected:
   bool detect_();
+  bool start_();
   bool stream_();
   void read_fifo_();
   void moved_(uint32_t now);
@@ -67,6 +68,7 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
   float impact_g_{4.0f};
   uint32_t motion_hold_ms_{10000};
   bool present_{false};
+  bool started_{false};  // the first loop() has started streaming
   bool streaming_{false};
   bool woke_moving_{false};
   WakeState wake_state_{WakeState::NONE};
