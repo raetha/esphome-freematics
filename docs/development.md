@@ -40,7 +40,7 @@ esphome compile build/local/car.yaml              # first run downloads ESP-IDF 
 
 Claude sessions can compile too: the owner let Espressif's and PlatformIO's download hosts through the session proxy. Lambdas are C++, so YAML with lambdas isn't done until a compile passes.
 
-Against a real Traccar server: download Traccar's platform-independent release (`traccar-other-<version>.zip` from its GitHub releases; it needs Java 17 or later), set `protocols.enable` to `teltonika` in `conf/traccar.xml`, start it with `java -jar tracker-server.jar conf/traccar.xml`, create a user and a device with the identifier `test` (`POST /api/users`, then `POST /api/devices` on port 8082), then run `TRACCAR_UDP=127.0.0.1:5027 pytest tests/test_traccar_server.py`.
+Against a real Traccar server: download Traccar's platform-independent release (`traccar-other-<version>.zip` from its GitHub releases; it needs Java 17 or later), set `protocols.enable` to `teltonika` in `conf/traccar.xml`, start it with `java -jar tracker-server.jar conf/traccar.xml`, create a user and a device with the identifier `test` (`POST /api/users`, then `POST /api/devices` on port 8082), then run `TRACCAR_UDP=127.0.0.1:5027 TRACCAR_API=http://<user>:<password>@127.0.0.1:8082 pytest tests/test_traccar_server.py` (`TRACCAR_API` adds the check of the names Traccar gives codec 8's values; it sets the `test` device's model to FMB003).
 
 Testing on hardware follows [bench-tests.md](bench-tests.md), one thing per test: on the bench first (12 V into the OBD plug, a USB cable for logs), then in one car, then the other. Keep a backup of each dongle's stock flash.
 

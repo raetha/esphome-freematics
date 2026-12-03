@@ -1,8 +1,8 @@
 # ESPHome-style component test: every option and automation of tracker_uplink
-# (each protocol: Traccar's two and Home Assistant's webhook, side by side),
+# (each protocol: the UDP ones and Home Assistant's webhook, side by side),
 # compiled for an ESP32 with ESP-IDF. CI builds it alongside the examples.
 esphome:
-  name: test-traccar-uplink
+  name: test-tracker-uplink
 
 esp32:
   board: esp32dev
@@ -25,10 +25,11 @@ trip_tracker:
   id: trips
 
 tracker_uplink:
-  - id: traccar
+  - id: tracking
     host: traccar.example.com
     port: 5027
     device_id: test-device
+    server_name: Traccar
     send_interval: 30s
     ack_timeout: 10s
     max_queue: 100
@@ -39,12 +40,17 @@ tracker_uplink:
     heartbeat_interval: 30min
     altitude: false
 
-  - id: traccar_text
+  - id: tracking_codec8
+    protocol: codec8
+    host: traccar.example.com
+    device_id: test-device
+
+  - id: tracking_text
     protocol: freematics
     host: traccar.example.com
     device_id: test-device
 
-  # Home Assistant's webhook, beside Traccar
+  # Home Assistant's webhook, beside the tracking server
   - id: ha_uplink
     trip_tracker_id: trips
     protocol: home_assistant
@@ -55,7 +61,7 @@ tracker_uplink:
 interval:
   - interval: 2s
     then:
-      - tracker_uplink.flush: traccar
+      - tracker_uplink.flush: tracking
       - lambda: |-
-          ESP_LOGD("test", "queued %u, sent %" PRIu32 " records in %" PRIu32 " bytes", (unsigned) id(traccar).queued(),
+          ESP_LOGD("test", "queued %u, sent %" PRIu32 " records in %" PRIu32 " bytes", (unsigned) id(tracking).queued(),
                    id(ha_uplink).records_sent(), id(ha_uplink).bytes_sent());

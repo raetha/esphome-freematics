@@ -26,6 +26,8 @@ void TripTracker::setup() {
   if (this->pref_.load(&this->trip_) && this->trip_.on && this->trip_.last_fast != 0) {
     this->trip_unsettled_ = true;
     this->detector_.resume(this->trip_.last_fast);
+    this->totals_.resume(this->trip_.distance_m, this->trip_.max_speed_kmh, this->trip_.latitude,
+                         this->trip_.longitude);
     ESP_LOGI(
         TAG,
         "A trip was under way before the restart: it goes on if the car is moving again, or ends where it last was");
@@ -178,24 +180,44 @@ void TripTracker::process_fix_(Fix fix) {
     this->run_first_ = Fix{};
     this->run_motion_start_ = 0;
   }
+  if (trip == Trip::START) {
+    const Fix &first = start.first.time != 0 ? start.first : fix;
+    this->totals_.start(first.latitude, first.longitude, first.speed_kmh);
+    this->totals_.add(fix.latitude, fix.longitude, fix.speed_kmh);
+  } else if (moving || trip == Trip::STOP) {
+    this->totals_.add(fix.latitude, fix.longitude, fix.speed_kmh);
+  }
   this->fix_trigger_.trigger(fix);
   for (auto *l : this->listeners_)
     l->on_trip_fix(fix, trip, moving, fast, trip == Trip::START ? &start : nullptr);
   if (trip == Trip::START) {
     ESP_LOGI(TAG, "Trip started %" PRIu32 " s before GPS confirmed it (%s)", fix.time - start.time,
              start.at_first_fix ? "its first fix at moving speed" : "when the motion sensor first felt it");
-    this->trip_ = SavedTrip{fix.time, fix.latitude, fix.longitude, fix.satellites, true};
+    this->trip_ = SavedTrip{fix.time,
+                            fix.latitude,
+                            fix.longitude,
+                            fix.satellites,
+                            true,
+                            this->totals_.distance_m(),
+                            this->totals_.max_speed_kmh()};
     this->save_trip_(true);
     this->trip_start_trigger_.trigger();
   } else if (trip == Trip::STOP) {
-    ESP_LOGI(TAG, "Trip stopped");
+    ESP_LOGI(TAG, "Trip stopped: %.1f km, top speed %.0f km/h", this->totals_.distance_m() / 1000.0f,
+             this->totals_.max_speed_kmh());
     this->trip_ = SavedTrip{};
     this->save_trip_(true);
     this->trip_stop_trigger_.trigger();
   } else if (moving) {
     // Where a restart from now on ends the trip, if the car isn't moving
     // again after it: kept once a minute, at the preferences' own pace
-    this->trip_ = SavedTrip{fast ? fix.time : this->trip_.last_fast, fix.latitude, fix.longitude, fix.satellites, true};
+    this->trip_ = SavedTrip{fast ? fix.time : this->trip_.last_fast,
+                            fix.latitude,
+                            fix.longitude,
+                            fix.satellites,
+                            true,
+                            this->totals_.distance_m(),
+                            this->totals_.max_speed_kmh()};
     if (now_ms() - this->trip_saved_ms_ >= 60000)
       this->save_trip_(false);
   }

@@ -1,5 +1,5 @@
 # The dongle's microSD slot, mounted at /sdcard. On its own it does nothing;
-# sd-traccar.yaml and sd-logs.yaml put it to use. Without a card (or with one
+# sd-tracking-server.yaml and sd-logs.yaml put it to use. Without a card (or with one
 # that isn't FAT-formatted) the device logs a warning and carries on.
 #
 # Needs the board package; the device config loads the components

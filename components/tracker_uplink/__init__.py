@@ -1,6 +1,7 @@
-"""Report one car's trips (trip_tracker) to a server: Traccar over UDP
-(Teltonika GH3000, or its Freematics text protocol), or Home Assistant's
-Freematics integration through a webhook (compact batches over HTTPS).
+"""Report one car's trips (trip_tracker) to a server: a tracking server
+(Traccar, say) over UDP (Teltonika's GH3000 or codec 8, or Freematics' text
+protocol), or Home Assistant's Freematics integration through a webhook
+(compact batches over HTTPS).
 
 Each uplink samples the trips for its server (how often to record while
 moving, heartbeats while parked), keeps the records until the server has them,
@@ -18,7 +19,7 @@ DOMAIN = "tracker_uplink"
 CODEOWNERS = ["@raetha"]
 DEPENDENCIES = ["network", "trip_tracker"]
 AUTO_LOAD = ["socket"]
-MULTI_CONF = True  # Traccar and Home Assistant together
+MULTI_CONF = True  # a tracking server and Home Assistant together
 
 CONF_PROTOCOL = "protocol"
 CONF_SEND_INTERVAL = "send_interval"
@@ -33,7 +34,7 @@ CONF_FILE_QUEUE_ID = "file_queue_id"
 CONF_TRIP_TRACKER_ID = "trip_tracker_id"
 
 # Bump when trackcodec::Record's layout changes, so stored files start afresh.
-RECORD_FORMAT = 4
+RECORD_FORMAT = 5
 
 TrackerUplink = tracker_uplink_ns.class_("TrackerUplink", cg.Component)
 FlushAction = tracker_uplink_ns.class_("FlushAction", automation.Action)

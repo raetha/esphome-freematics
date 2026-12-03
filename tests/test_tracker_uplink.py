@@ -6,6 +6,7 @@ Builds tests/cpp/codec_cli.cpp with the host's C++ compiler.
 
 from __future__ import annotations
 
+import re
 import shutil
 import struct
 import subprocess
@@ -103,6 +104,161 @@ def decode(packet: bytes) -> dict:
         "records": records,
         "trailing_count": trailing,
     }
+
+
+# Traccar's TeltonikaProtocolDecoder (register(...)): the codec 8 IO ids it
+# names for any device model, and those it names only for an FMB model.
+NAMED_ANY = {21: "rssi", 66: "power", 199: "tripOdometer", 240: "motion"}
+NAMED_FMB = {72: "temp1", 200: "sleepMode", 247: "alarm"}
+
+
+def decode_codec8(packet: bytes, model: str | None = None) -> dict:
+    """What Traccar's TeltonikaProtocolDecoder reads from a codec 8 or 8E UDP
+    packet (decodeUdp, parseData, decodeLocation, decodeParameter), for a
+    device whose model in Traccar is model."""
+    pos = 0
+
+    def take(n):
+        nonlocal pos
+        chunk = packet[pos : pos + n]
+        assert len(chunk) == n, "packet ends early"
+        pos += n
+        return chunk
+
+    def uint(n, signed=False):
+        return int.from_bytes(take(n), "big", signed=signed)
+
+    length, packet_id = uint(2), uint(2)
+    packet_type, location_packet_id = uint(1), uint(1)
+    assert length == len(packet) - 2
+    imei = take(uint(2)).decode("ascii")
+    codec, count = uint(1), uint(1)
+    assert codec in (0x08, 0x8E)
+    ext = 2 if codec == 0x8E else 1
+    fmb = re.fullmatch(r"FM[B-Z]...|MTB100|MSP500", model or "") is not None
+    records = []
+    for _ in range(count):
+        rec = {"time": uint(8) / 1000, "priority": uint(1)}
+        lon, lat = uint(4, True), uint(4, True)
+        alt, course, sats, speed = uint(2, True), uint(2), uint(1), uint(2)
+        rec.update(sats=sats, lat=lat / 1e7, lon=lon / 1e7, alt=alt)
+        rec.update(course=course, speed=speed, valid=sats != 0)
+        rec["event"] = uint(ext)
+        uint(ext)  # total IO count
+        for size in (1, 2, 4, 8):
+            for _ in range(uint(ext)):
+                io, value = uint(ext), uint(size)
+                name = NAMED_ANY.get(io) or (NAMED_FMB.get(io) if fmb else None)
+                if io == 72 and fmb:
+                    signed = value - (1 << 32) if value & (1 << 31) else value
+                    value = signed / 10
+                elif io == 66:
+                    value = value / 1000
+                elif io == 240:
+                    value = value > 0
+                rec[name or f"io{io}"] = value
+        if codec == 0x8E:
+            for _ in range(uint(2)):
+                uint(2)
+                take(uint(2))
+        records.append(rec)
+    trailing = uint(1)
+    assert pos == len(packet), "bytes left over"
+    return {
+        "codec": codec,
+        "packet_id": packet_id,
+        "type": packet_type,
+        "location_packet_id": location_packet_id,
+        "imei": imei,
+        "records": records,
+        "trailing_count": trailing,
+    }
+
+
+def test_codec8_decodes_as_traccar_reads_it(cli):
+    t = int(datetime(2026, 12, 3, 16, 12, 5, tzinfo=UTC).timestamp())
+    lines = [
+        "codec 8",
+        "extras 1 -7 -85 0 0",
+        "tripsum 15400 104",
+        "packet 7 3 BL1YRTCF 2",
+        f"{t} 2 40.712776 -74.005974 52.4 271 9 12650 1 35",
+        f"{t + 900} 0 0 0 0 0 0 12400 0",
+    ]
+    got = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]), model="FMB003")
+    assert got["codec"] == 0x08 and got["imei"] == "BL1YRTCF"
+    assert got["trailing_count"] == 2
+    a, b = got["records"]
+    assert a["time"] == t
+    assert abs(a["lat"] - 40.712776) < 1e-6 and abs(a["lon"] + 74.005974) < 1e-6
+    assert (a["speed"], a["course"], a["sats"], a["alt"]) == (52, 271, 9, 35)
+    assert a["valid"]
+    assert a["motion"] is True and a["power"] == 12.65 and a["rssi"] == 3
+    assert a["temp1"] == -7.0 and a["tripOdometer"] == 15400
+    # No position: the last one, marked invalid (no satellites).
+    assert (b["lat"], b["lon"], b["alt"]) == (a["lat"], a["lon"], 35)
+    assert not b["valid"] and b["time"] == t + 900 and b["power"] == 12.4
+
+
+def test_codec8_repeats_the_last_position_across_packets(cli):
+    t = 1_767_225_600
+    lines = [
+        "codec 8",
+        f"packet 1 1 car1 1\n{t} 1 40.5 -74.25 30 90 7 0 -1",
+        f"packet 2 2 car1 1\n{t + 60} 0 0 0 0 0 0 12000 0",
+    ]
+    _, second = cli("\n".join(lines) + "\n")
+    (rec,) = decode_codec8(bytes.fromhex(second))["records"]
+    assert (rec["lat"], rec["lon"], rec["valid"]) == (40.5, -74.25, False)
+
+
+def test_codec8_without_an_fmb_model_keeps_numbers(cli):
+    t = 1_767_225_600
+    packet = f"packet 1 1 car1 1\n{t} 1 1 1 0 0 9 0 -1"
+    lines = ["codec 8", "extras 1 21 0 43 360", packet]
+    (rec,) = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]))["records"]
+    # temperature x 10, deep sleep, a crash: also the record's event, and urgent
+    assert rec["io72"] == 210 and rec["io200"] == 2 and rec["io247"] == 1
+    assert rec["event"] == 247 and rec["priority"] == 2
+
+
+def test_codec8e_decodes_as_traccar_reads_it(cli):
+    t = 1_767_225_600
+    packet = f"packet 1 1 car1 1\n{t} 1 40 -74 30 90 7 12000 0"
+    lines = ["codec 142", "extras 0 0 -60 0 0", packet]
+    got = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]))
+    (rec,) = got["records"]
+    assert got["codec"] == 0x8E and rec["rssi"] == 5
+    assert rec["power"] == 12.0 and rec["motion"] is False
+
+
+def test_teltonika_auto_sends_gh3000(cli):
+    """Automatic: GH3000 while no record needs codec 8; the trip distance
+    rides as GH3000's 4-byte IO 199."""
+    t = 1_767_225_600
+    packet = f"packet 1 1 car1 1\n{t} 1 40 -74 0 0 9 12000 0"
+    lines = ["codec 0", "tripsum 15400 104", packet]
+    (rec,) = decode(bytes.fromhex(cli("\n".join(lines) + "\n")[0]))["records"]
+    assert rec["io199"] == 15400 and rec["io67"] == 12000
+
+
+def test_codec8_record_sizes(cli):
+    one = "codec 8\npacket 0 0 ABCDEFGH 1\n1767225600 1 1 1 1 1 1 0 -1\n"
+    # 8 bytes of header, an 8-byte ID, codec and count, one 30-byte record, a count
+    assert len(bytes.fromhex(cli(one)[0])) == 8 + 8 + 2 + 30 + 1
+    ext = "codec 142\npacket 0 0 ABCDEFGH 1\n1767225600 1 1 1 1 1 1 0 -1\n"
+    assert len(bytes.fromhex(cli(ext)[0])) == 8 + 8 + 2 + 38 + 1
+
+
+@pytest.mark.parametrize(
+    ("dbm", "bars"),
+    [(-50, 5), (-73, 5), (-74, 4), (-90, 3), (-100, 2), (-110, 1), (-120, 0)],
+)
+def test_signal_as_fmb_bars(cli, dbm, bars):
+    packet = "packet 1 1 car1 1\n1767225600 1 1 1 0 0 9 0 -1"
+    lines = ["codec 8", f"extras 0 0 {dbm} 0 0", packet]
+    (rec,) = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]))["records"]
+    assert rec["rssi"] == bars
 
 
 def test_altitude_is_sent_when_known(cli):
@@ -711,6 +867,17 @@ def test_extras_in_every_format(cli):
     assert len(bytes.fromhex(out[1])) == 7 + 3
 
 
+def test_compact_carries_the_trip_totals_on_the_stop(cli):
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
+    out = cli(f"tripsum 23456 112\ncompact 1024 7 {t} 1\n{stop}\n")
+    _, (got,) = decode_compact(bytes.fromhex(out[1]))
+    assert got.kind == "stop"
+    assert (got.trip_distance_m, got.trip_max_speed_kmh) == (23456, 112)
+
+
 def test_compact_carries_the_identity_on_the_first_record(cli):
     """Model and firmware version ride on the batch's first record only."""
     from compact import decode as decode_compact
@@ -847,3 +1014,34 @@ def test_an_answer_to_the_latest_packet_covers_the_earlier_ones(cli):
 def test_the_window_forgets_the_oldest_packets(cli):
     ops = [("sent", i, 5) for i in range(1, 6)] + [("ack", 1, 5), ("ack", 2, 5)]
     assert ackwin(cli, ops) == [-1, 5]
+
+
+def totals(cli, lines):
+    distance, top = cli(f"totals {len(lines)}\n" + "\n".join(lines) + "\n")
+    return int(distance), int(top)
+
+
+def test_trip_totals_count_distance_and_top_speed(cli):
+    # 0.001 degree of latitude is about 111 m.
+    lines = ["start 52.000 13.000 20", "fix 52.001 13.000 50"]
+    lines += ["fix 52.002 13.000 90", "fix 52.003 13.000 40"]
+    distance, top = totals(cli, lines)
+    assert 330 <= distance <= 336
+    assert top == 90
+
+
+def test_trip_totals_ignore_drift_while_standing(cli):
+    # Standing at a light: fixes wander 10 m either way at 0 km/h, then it drives on.
+    lines = ["start 52.000 13.000 20", "fix 52.001 13.000 30"]
+    wander = [52.0011, 52.0009] * 15
+    lines += [f"fix {lat:.4f} 13.000 0" for lat in wander]
+    lines += ["fix 52.002 13.000 30"]
+    distance, _ = totals(cli, lines)
+    assert 220 <= distance <= 224  # the 600 m of wandering isn't counted
+
+
+def test_trip_totals_carry_on_after_a_restart(cli):
+    lines = ["resume 52.001 13.000 0 1000 70", "fix 52.002 13.000 30"]
+    distance, top = totals(cli, lines)
+    assert 1110 <= distance <= 1112
+    assert top == 70

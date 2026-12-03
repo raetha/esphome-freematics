@@ -1,0 +1,66 @@
+# Report to a tracking server (Traccar, or another platform that reads
+# Teltonika's trackers: Wialon, flespi, Navixy...): the board package's trips
+# as Teltonika records over UDP, batched, acknowledged by the server, and kept
+# in memory until they are. Nothing here talks to Home Assistant. See
+# docs/configurations.md, and docs/protocols.md for the protocols.
+#
+# Needs the board package, and the tracker_uplink component from this
+# repository's components/ (external_components: in the device config).
+#
+# Substitutions a device config must set: tracking_host, tracking_device_id
+# (the device's identifier on the server; a device that used the Freematics
+# protocol can keep its identifier).
+#
+# The protocol: Teltonika GH3000 by default, the least data, which Traccar
+# reads (its one Teltonika port takes every Teltonika codec, packet by
+# packet); a packet whose records carry what GH3000 can't goes as codec 8 or
+# 8E. For a platform that doesn't read GH3000, tracking_protocol: codec8. With
+# codec 8, add the device on the server as a Teltonika FMB tracker, so it
+# names the values sent (battery voltage, temperature, trip distance, sleep,
+# impacts): in Traccar, the device's Model field set to FMB003, Teltonika's
+# OBD dongle; elsewhere, the device type "Teltonika FMB003".
+#
+# A "Tracking device ID" text entity (Home Assistant, through the native API)
+# changes the identifier without building the firmware again, and keeps it
+# through restarts and sleep; cleared, the device goes back to
+# tracking_device_id.
+
+substitutions:
+  # tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
+  # tracking_device_id: car1            # required with uplink-tracking-server.yaml: the device's identifier on the server (1 to 32 characters); the "Tracking device ID" entity can change it later
+  tracking_server_name: Tracking server  # what the logs call the server (Traccar, say)
+  tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar; freematics: the stock firmware's text protocol, unacknowledged, for checking a server
+  tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027); 5170 for freematics in Traccar
+  tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
+  tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
+  tracking_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
+  tracking_altitude: "true"            # send altitude: 2 bytes per GH3000 position, about 7% more data while driving (codec 8 always carries it)
+  tracking_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
+
+tracker_uplink:
+  - id: tracking
+    protocol: ${tracking_protocol}
+    host: ${tracking_host}
+    port: ${tracking_port}
+    device_id: ${tracking_device_id}
+    server_name: ${tracking_server_name}
+    send_interval: ${tracking_send_interval}
+    moving_interval: ${tracking_moving_interval}
+    turn_angle: ${tracking_turn_angle}
+    altitude: ${tracking_altitude}
+    heartbeat_interval: ${tracking_heartbeat_interval}
+
+text:
+  - platform: template
+    id: tracking_device_id_entity
+    name: Tracking device ID
+    icon: mdi:identifier
+    entity_category: config
+    mode: password                    # kept out of the logs, like tracking_device_id
+    max_length: 32
+    pattern: "[ -~]{0,32}"            # printable ASCII; empty: tracking_device_id
+    optimistic: true
+    restore_value: true               # kept in flash, written only when it changes
+    initial_value: ""
+    on_value:
+      - lambda: id(tracking).set_device_id(x);

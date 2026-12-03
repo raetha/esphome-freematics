@@ -69,24 +69,26 @@ size_t UdpTransport::take_(const RecordQueue &records, size_t max) {
   return count;
 }
 
-// ---- Teltonika GH3000 ----
+// ---- Teltonika ----
 
 void TeltonikaTransport::dump_config() {
   ESP_LOGCONFIG(
       TAG,
-      "  Protocol: Teltonika GH3000 over UDP, acknowledged\n"
+      "  Protocol: Teltonika %s over UDP, acknowledged\n"
       "  Server: %s:%u\n"
       "  Device ID: set, %u characters (not logged: it's all a server needs to take positions as this device)\n"
       "  Acknowledgement timeout: %" PRIu32 " s",
+      this->codec_ == ::trackcodec::CODEC_AUTO ? "GH3000, codec 8 or 8E for a record that needs it"
+                                               : "codec 8 (8E for a record that needs it)",
       this->host_.c_str(), this->port_, (unsigned) std::strlen(this->device_id_), this->ack_timeout_ / 1000);
 }
 
 size_t TeltonikaTransport::send(const RecordQueue &records, size_t max) {
   size_t count = this->take_(records, max);
   size_t len = 0;
-  while (count > 0 &&
-         (len = ::trackcodec::encode_packet(this->buf_, sizeof(this->buf_), this->packet_id_, this->location_packet_id_,
-                                            this->device_id_, this->batch_.get(), count)) == 0)
+  while (count > 0 && (len = ::trackcodec::encode_packet(
+                           this->buf_, sizeof(this->buf_), this->packet_id_, this->location_packet_id_,
+                           this->device_id_, this->batch_.get(), count, this->codec_, &this->last_position_)) == 0)
     count--;
   if (len == 0) {
     ESP_LOGE(TAG, "Could not encode a packet (device ID too long?)");
@@ -136,7 +138,8 @@ SendResult TeltonikaTransport::poll(uint32_t now) {
   int accepted = this->read_ack_();
   if (accepted >= 0) {
     if ((size_t) accepted < this->in_flight_) {
-      ESP_LOGD(TAG, "Traccar's answer covers %d of the %u records sent", accepted, (unsigned) this->in_flight_);
+      ESP_LOGD(TAG, "%s's answer covers %d of the %u records sent", this->server(), accepted,
+               (unsigned) this->in_flight_);
     }
     this->acked_ = accepted;
     this->in_flight_ = 0;
@@ -187,7 +190,7 @@ void FreematicsTransport::receive() {
       return;
     if (::trackcodec::is_freematics_login_reply(buf, len)) {
       if (!this->login_answered_)
-        ESP_LOGI(TAG, "Traccar answered the login: the server is reachable");
+        ESP_LOGI(TAG, "%s answered the login: the server is reachable", this->server());
       this->login_answered_ = true;
     }
   }
@@ -196,7 +199,7 @@ void FreematicsTransport::receive() {
 size_t FreematicsTransport::send(const RecordQueue &records, size_t max) {
   uint32_t now = now_ms();
   char *out = reinterpret_cast<char *>(this->buf_);
-  // A login until Traccar answers one (then every hour), to show it's listening.
+  // A login until the server answers one (then every hour), to show it's listening.
   if (!this->login_answered_ ? now - this->last_login_ >= 60000 || this->last_login_ == 0
                              : now - this->last_login_ >= 3600000) {
     size_t len = ::trackcodec::encode_freematics_login(out, sizeof(this->buf_), this->device_id_, now);

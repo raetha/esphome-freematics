@@ -50,6 +50,65 @@ inline uint32_t trip_start_time(uint32_t first_fast, uint32_t motion_start, uint
 /// clock corrected after waking from deep sleep).
 inline uint32_t elapsed(uint32_t now, uint32_t then) { return now > then ? now - then : 0; }
 
+/// A trip's distance and top speed, from every fix while it's on, so a
+/// server sent only its start and stop still learns them. Distance counts from
+/// the last point counted, and a fix counts only at or above min_speed_kmh: a
+/// car standing at a light drifts a few metres a fix, which would add up,
+/// while a car creeping below that speed gets its distance at its next fix
+/// above it.
+class TripTotals {
+ public:
+  static constexpr float MIN_SPEED_KMH = 3;
+
+  /// A trip begins: its first fix (the run's first fix at moving speed).
+  void start(float latitude, float longitude, float speed_kmh) {
+    this->distance_m_ = 0;
+    this->max_speed_kmh_ = 0;
+    this->has_point_ = false;
+    this->add(latitude, longitude, speed_kmh, true);
+  }
+  /// Carry on from saved totals (a restart during the trip), from a point.
+  void resume(float distance_m, float max_speed_kmh, float latitude, float longitude) {
+    this->distance_m_ = distance_m;
+    this->max_speed_kmh_ = max_speed_kmh;
+    this->has_point_ = false;
+    this->add(latitude, longitude, 0, true);
+  }
+  /// A fix during the trip; counted is for the first point, whatever its speed.
+  void add(float latitude, float longitude, float speed_kmh, bool counted = false) {
+    if (std::isnan(latitude) || std::isnan(longitude))
+      return;
+    if (!std::isnan(speed_kmh) && speed_kmh > this->max_speed_kmh_)
+      this->max_speed_kmh_ = speed_kmh;
+    if (!counted && this->has_point_ && !(speed_kmh >= MIN_SPEED_KMH))
+      return;
+    if (this->has_point_)
+      this->distance_m_ += metres(this->lat_, this->lon_, latitude, longitude);
+    this->lat_ = latitude;
+    this->lon_ = longitude;
+    this->has_point_ = true;
+  }
+  float distance_m() const { return this->distance_m_; }
+  float max_speed_kmh() const { return this->max_speed_kmh_; }
+
+  /// Great-circle distance (haversine), in metres.
+  static float metres(float lat1, float lon1, float lat2, float lon2) {
+    constexpr double rad = std::numbers::pi / 180.0;
+    double dlat = (lat2 - lat1) * rad;
+    double dlon = (lon2 - lon1) * rad;
+    double a = std::sin(dlat / 2) * std::sin(dlat / 2) +
+               std::cos(lat1 * rad) * std::cos(lat2 * rad) * std::sin(dlon / 2) * std::sin(dlon / 2);
+    return static_cast<float>(2 * 6371000.0 * std::asin(std::sqrt(a)));
+  }
+
+ protected:
+  float distance_m_{0};
+  float max_speed_kmh_{0};
+  bool has_point_{false};
+  float lat_{0};
+  float lon_{0};
+};
+
 class TripDetector {
  public:
   explicit TripDetector(const TripConfig &config = TripConfig()) : config_(config) {}

@@ -34,12 +34,16 @@ TITLES = {
         "The device and the board: cellular module, GPS, beeps, logs"
     ),
     "wifi-first.yaml": "Wi-Fi first",
-    "uplink-traccar.yaml": "Traccar (uplink-traccar.yaml)",
+    "uplink-tracking-server.yaml": (
+        "A tracking server such as Traccar (uplink-tracking-server.yaml)"
+    ),
     "uplink-home-assistant.yaml": "Home Assistant over the native API",
     "uplink-ha-webhook.yaml": (
         "Home Assistant's Freematics integration (uplink-ha-webhook.yaml)"
     ),
-    "sd-traccar.yaml": "SD card: Traccar's records (sd-traccar.yaml)",
+    "sd-tracking-server.yaml": (
+        "SD card: the tracking server's records (sd-tracking-server.yaml)"
+    ),
     "sd-logs.yaml": "SD card: log (sd-logs.yaml)",
     "sd-logs-download.yaml": "SD card: log download (sd-logs-download.yaml)",
     "wireguard.yaml": "WireGuard tunnel home (wireguard.yaml)",

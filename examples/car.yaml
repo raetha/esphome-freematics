@@ -1,5 +1,6 @@
-# One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to
-# Traccar, to Home Assistant's Freematics integration
+# One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to a
+# tracking server (Traccar, or another platform that reads Teltonika
+# trackers), to Home Assistant's Freematics integration
 # (https://github.com/raetha/ha-freematics), or to both (docs/configurations.md
 # compares them).
 #
@@ -9,14 +10,16 @@
 # freematics_api_key.
 #
 # Where it reports, under packages: below:
-# - Traccar (on as given): set traccar_host and traccar_device_id.
+# - A tracking server (on as given): set tracking_host and tracking_device_id.
+#   Traccar takes the default protocol; for another platform, set
+#   tracking_protocol: codec8 and add the device there as a Teltonika FMB003.
 # - Home Assistant's integration: uncomment uplink-ha-webhook.yaml, and in its
 #   section below uncomment ha_webhook_url and name the secret that holds the
 #   webhook URL the integration shows when you add the dongle (one per dongle).
-#   For Home Assistant alone, comment out uplink-traccar.yaml (and
-#   sd-traccar.yaml).
-# Beside Traccar, ha_moving_interval: 0s sends Home Assistant only each trip's
-# start and stop.
+#   For Home Assistant alone, comment out uplink-tracking-server.yaml (and
+#   sd-tracking-server.yaml).
+# Beside a tracking server, ha_moving_interval: 0s sends Home Assistant only
+# each trip's start and stop (with the trip's distance and top speed).
 #
 # Each package has a section of settings below. An optional package's section
 # says to uncomment the package; its settings that need a value then need
@@ -68,21 +71,22 @@ substitutions:
   # wifi_power_save: light  # Wi-Fi power saving: light, or none if an access point keeps dropping the device
   # lte_on_wifi: "false"    # "true" for bench tests: LTE stays on beside Wi-Fi, so its logs reach Device Builder
 
-  # Traccar (uplink-traccar.yaml)
-  traccar_host: traccar.example.com   # required with uplink-traccar.yaml: your Traccar server (a DNS-only name: UDP doesn't pass Cloudflare's proxy); its port 5027 open for UDP
-  traccar_device_id: car1            # required with uplink-traccar.yaml: the device's identifier in Traccar (1 to 32 characters); the "Traccar device ID" entity can change it later
-  # traccar_protocol: teltonika         # or freematics: the stock firmware's text protocol, unacknowledged and about 4 times the data; for checking a server
-  # traccar_port: "5027"                # Traccar's Teltonika port (UDP); 5170 for freematics
-  # traccar_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
-  # traccar_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
-  # traccar_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
-  # traccar_altitude: "true"            # send altitude: 2 bytes per position, about 7% more data while driving
-  # traccar_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
+  # A tracking server such as Traccar (uplink-tracking-server.yaml)
+  tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
+  tracking_device_id: car1            # required with uplink-tracking-server.yaml: the device's identifier on the server (1 to 32 characters); the "Tracking device ID" entity can change it later
+  # tracking_server_name: Tracking server  # what the logs call the server (Traccar, say)
+  # tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar; freematics: the stock firmware's text protocol, unacknowledged, for checking a server
+  # tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027); 5170 for freematics in Traccar
+  # tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
+  # tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
+  # tracking_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
+  # tracking_altitude: "true"            # send altitude: 2 bytes per GH3000 position, about 7% more data while driving (codec 8 always carries it)
+  # tracking_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
 
   # Home Assistant's Freematics integration (uplink-ha-webhook.yaml): to use it, uncomment it under packages: below
   # ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
   # ha_send_interval: 5min            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping)
-  # ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (Traccar can do the live tracking)
+  # ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (a tracking server can do the live tracking)
   # ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
   # ha_heartbeat_interval: 15min      # one record this often while parked; 0s: none
   # ha_altitude: "true"               # send altitude (a byte or two per record)
@@ -91,9 +95,9 @@ substitutions:
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
 
-  # SD card: Traccar's records (sd-traccar.yaml): to use it, uncomment it under packages: below
-  # traccar_stored_records: "50000"     # 28 bytes each: 50,000 is 1.4 MB, about 140 hours of driving
-  # traccar_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
+  # SD card: the tracking server's records (sd-tracking-server.yaml): to use it, uncomment it under packages: below
+  # tracking_stored_records: "50000"     # 44 bytes each: 50,000 is 2.2 MB, about 140 hours of driving
+  # tracking_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
 
   # SD card: log download (sd-logs-download.yaml): to use it, uncomment it under packages: below
   # sd_log_password: !secret car1_log_password  # required with sd-logs-download.yaml: 8 characters or more, a secret for each dongle
@@ -130,13 +134,13 @@ packages:
     files:
       - packages/freematics-oneplus-b.yaml
       - packages/wifi-first.yaml
-      # Where it reports: Traccar, Home Assistant's integration, or both
-      - packages/uplink-traccar.yaml
+      # Where it reports: a tracking server, Home Assistant's integration, or both
+      - packages/uplink-tracking-server.yaml
       # - packages/uplink-ha-webhook.yaml
-      # Optional: the SD card, keeping the log (and Traccar's records) on it
+      # Optional: the SD card, keeping the log (and the tracking server's records) on it
       # - packages/sd-card.yaml
       # - packages/sd-logs.yaml
-      # - packages/sd-traccar.yaml
+      # - packages/sd-tracking-server.yaml
       # Optional: download that log over Wi-Fi
       # - packages/sd-logs-download.yaml
       # Optional: sleep while parked, waking when the car is turned on or moved
@@ -164,7 +168,7 @@ ota:
     encryption:                       # uses the API key below
 
 # For Device Builder's logs, and for Home Assistant if you add the device there
-# (optional: its Traccar device ID, the Stay awake switch and diagnostics, while
+# (optional: its Tracking device ID, the Stay awake switch and diagnostics, while
 # it's on Wi-Fi). Nothing connects over LTE: the carrier's NAT keeps it unreachable.
 api:
   encryption:

@@ -3,13 +3,15 @@
 //
 //   packet <packet_id> <location_packet_id> <device_id> <n> then n lines:
 //     <time> <has_location> <lat> <lon> <speed> <course> <sats> <battery_mv> <motion>
-//   -> hex of the packet
+//   -> hex of the packet, in the codec last set (GH3000 until then)
+//   codec <7|8|142>  -> nothing; packets after it use this codec (8: codec 8, 8E when needed; 142: 8E)
 //   compact <capacity> <sequence> <base_time> <n> then n lines:
 //     <kind> <time> <has_location> <lat> <lon> <speed> <course> <sats> <hdop> <battery_mv> [<altitude> if has == 2]
 //   -> records added, then the hex of the batch
 //   identity <model> <firmware>  -> nothing; the next compact batch carries them ("-": none)
 //   extras <has_temperature> <temperature_c> <signal_dbm> <impact_dg> <next_report_min>
 //     -> nothing; every record after it (packet, compact, freematics) carries these
+//   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
 //   base64 <hex>  -> the base64 text of those bytes
 //   ack <hex> <location_packet_id>  -> accepted count or -1
 //   ackwin <n>, then sent/ack lines (AckWindow) -> per ack, records taken or -1
@@ -22,6 +24,8 @@
 //   -> one decision per line: NONE RECORD START STOP HEARTBEAT
 //   wenton <now> <last_fast> <stop_delay_s>  -> 1 if a trip went on through a restart
 //   startat <first_fast> <motion_start> <max_back_s>  -> when the trip began (trip_start_time)
+//   totals <n> then n lines: start|fix|resume <lat> <lon> <speed> [<distance> <max> for resume]
+//   -> the trip's distance (m, rounded) and top speed (km/h)
 //   queue <capacity> <n> then n ops: push <time> | pop <count> | erase <index>
 //   -> after each op: the record times in order, or "-" when empty, and "full" when full
 #include <cstdio>
@@ -39,6 +43,8 @@ using namespace trackcodec;
 static const char *identity_model = "";
 static const char *identity_firmware = "";
 static Record g_extras{};
+static Codec g_codec = CODEC_GH3000;
+static LastPosition g_last;  // across packets, as the transport keeps it
 
 static void with_extras(Record &r) {
   r.has_temperature = g_extras.has_temperature;
@@ -46,11 +52,49 @@ static void with_extras(Record &r) {
   r.signal_dbm = g_extras.signal_dbm;
   r.impact_dg = g_extras.impact_dg;
   r.next_report_min = g_extras.next_report_min;
+  r.has_trip_totals = g_extras.has_trip_totals;
+  r.trip_distance_m = g_extras.trip_distance_m;
+  r.trip_max_kmh = g_extras.trip_max_kmh;
 }
 
 int main() {
   char cmd[32];
   while (std::scanf("%31s", cmd) == 1) {
+    if (!std::strcmp(cmd, "codec")) {
+      unsigned c;
+      std::scanf("%u", &c);
+      g_codec = static_cast<Codec>(c);
+      continue;
+    }
+    if (!std::strcmp(cmd, "tripsum")) {
+      unsigned distance, max;
+      std::scanf("%u %u", &distance, &max);
+      g_extras.has_trip_totals = true;
+      g_extras.trip_distance_m = distance;
+      g_extras.trip_max_kmh = static_cast<uint8_t>(max);
+      continue;
+    }
+    if (!std::strcmp(cmd, "totals")) {
+      int n;
+      std::scanf("%d", &n);
+      TripTotals totals;
+      for (int i = 0; i < n; i++) {
+        char what[16];
+        float lat, lon, speed;
+        std::scanf("%15s %f %f %f", what, &lat, &lon, &speed);
+        if (!std::strcmp(what, "start")) {
+          totals.start(lat, lon, speed);
+        } else if (!std::strcmp(what, "resume")) {
+          float distance, max;
+          std::scanf("%f %f", &distance, &max);
+          totals.resume(distance, max, lat, lon);
+        } else {
+          totals.add(lat, lon, speed);
+        }
+      }
+      std::printf("%.0f %.0f\n", totals.distance_m(), totals.max_speed_kmh());
+      continue;
+    }
     if (!std::strcmp(cmd, "extras")) {
       int has, temp, signal, impact, next;
       std::scanf("%d %d %d %d %d", &has, &temp, &signal, &impact, &next);
@@ -83,7 +127,7 @@ int main() {
         }
       }
       uint8_t buf[2048];
-      size_t len = encode_packet(buf, sizeof(buf), pid, lpid, id, rs.data(), rs.size());
+      size_t len = encode_packet(buf, sizeof(buf), pid, lpid, id, rs.data(), rs.size(), g_codec, &g_last);
       for (size_t i = 0; i < len; i++)
         std::printf("%02x", buf[i]);
       std::printf("\n");

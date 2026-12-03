@@ -111,6 +111,10 @@ class TripTracker : public Component {
   }
 
   bool is_moving() const { return this->detector_.moving(); }
+  /// The trip under way's distance (m) and top speed (km/h) from every fix,
+  /// or the last trip's once it has stopped.
+  float trip_distance_m() const { return this->totals_.distance_m(); }
+  float trip_max_speed_kmh() const { return this->totals_.max_speed_kmh(); }
   /// The time now (Unix seconds), from the last fix or the clock once it has
   /// been set since the start; false when unknown. After deep sleep the clock
   /// runs on, but its slow oscillator drifts by minutes over a night, so it
@@ -147,6 +151,7 @@ class TripTracker : public Component {
   void note_(uint8_t impact_dg, uint16_t next_report_min);
 
   ::trackcodec::TripDetector detector_;
+  ::trackcodec::TripTotals totals_;
   uint32_t start_motion_ms_{300000};
   std::vector<Listener *> listeners_;
 #ifdef USE_BINARY_SENSOR
@@ -170,6 +175,8 @@ class TripTracker : public Component {
     float longitude;
     uint8_t satellites;
     bool on;
+    float distance_m;  // the totals so far
+    float max_speed_kmh;
   };
   ESPPreferenceObject pref_;
   SavedTrip trip_{};            // as last saved, or to be saved

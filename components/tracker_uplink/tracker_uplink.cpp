@@ -43,10 +43,21 @@ void TrackerUplink::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "Uplink to %s:\n"
                 "  Send interval: %" PRIu32 " s\n"
-                "  Queue: %u records, up to %u per send\n"
-                "  Moving: a record every %" PRIu32 " s or on a %.0f deg turn; parked: a heartbeat every %" PRIu32 " s",
-                this->transport_->server(), this->send_interval_ / 1000, this->max_queue_, this->batch_max_,
-                c.moving_interval_s, c.turn_angle_deg, c.heartbeat_s);
+                "  Queue: %u records, up to %u per send",
+                this->transport_->server(), this->send_interval_ / 1000, this->max_queue_, this->batch_max_);
+  if (c.moving_interval_s == 0) {
+    ESP_LOGCONFIG(TAG, "  Moving: trip starts and stops only (with each trip's distance and top speed)");
+  } else if (c.turn_angle_deg > 0) {
+    ESP_LOGCONFIG(TAG, "  Moving: a record every %" PRIu32 " s or on a %.0f deg turn", c.moving_interval_s,
+                  c.turn_angle_deg);
+  } else {
+    ESP_LOGCONFIG(TAG, "  Moving: a record every %" PRIu32 " s", c.moving_interval_s);
+  }
+  if (c.heartbeat_s == 0) {
+    ESP_LOGCONFIG(TAG, "  Parked: no heartbeats");
+  } else {
+    ESP_LOGCONFIG(TAG, "  Parked: a heartbeat every %" PRIu32 " s", c.heartbeat_s);
+  }
   this->transport_->dump_config();
 #ifdef USE_FILE_QUEUE
   if (this->store_ != nullptr) {
@@ -77,6 +88,13 @@ Record TrackerUplink::base_record_(uint32_t time, Decision why) const {
   if (why == Decision::START || why == Decision::STOP || why == Decision::HEARTBEAT) {
     r.motion = this->parent_->is_moving() ? 1 : 0;
     this->set_extras_(r);
+  }
+  if (why == Decision::STOP) {
+    // The trip's distance and top speed, from every fix: a server sent only
+    // the start and the stop still gets them.
+    r.has_trip_totals = true;
+    r.trip_distance_m = static_cast<uint32_t>(std::lround(std::max(this->parent_->trip_distance_m(), 0.0f)));
+    r.trip_max_kmh = static_cast<uint8_t>(std::lround(std::clamp(this->parent_->trip_max_speed_kmh(), 0.0f, 255.0f)));
   }
   return r;
 }

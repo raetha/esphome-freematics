@@ -1,13 +1,24 @@
 #pragma once
-// Teltonika "GH3000" (codec 7) over UDP, as Traccar's Teltonika decoder reads it
+// Teltonika's AVL formats over UDP, as Traccar's Teltonika decoder reads them
 // (traccar/src/main/java/org/traccar/protocol/TeltonikaProtocolDecoder.java:
-// decodeUdp, parseData, decodeLocation, decodeGh3000Parameter).
+// decodeUdp, parseData, decodeLocation, decodeParameter), and as Teltonika
+// documents them for its trackers:
 //
-// Chosen because it is the densest location record Traccar accepts: 17 bytes
-// for time, position, course, speed and satellites, with optional IO values,
-// and Traccar acknowledges each UDP packet, so the device knows what arrived.
+// - Codec 8 (and 8E, its extension to IO ids above 255 and values of any
+//   length): what Teltonika's current trackers send, so nearly every tracking
+//   platform reads it. 30 bytes a record before IO values. Values use the IO
+//   ids of Teltonika's FMB trackers, which servers name (Traccar names the
+//   FMB-only ones when the device's model is set to an FMB, such as FMB003).
+// - GH3000 (codec 7): the densest record Traccar reads, 17 bytes for time,
+//   position, course, speed and satellites (19 with altitude), with IO values
+//   Traccar mostly keeps as numbered attributes. Older, so fewer platforms
+//   read it.
 //
-// No ESPHome dependencies: tests/cpp builds this on the host.
+// Servers read the codec from each packet (Traccar has one Teltonika port for
+// all of them), so packets can mix: in CODEC_AUTO each packet is GH3000 unless
+// a record carries what only codec 8 or 8E can. Every server acknowledges
+// each UDP packet the same way, so the device knows what arrived. No ESPHome dependencies: tests/cpp builds this on the
+// host.
 
 #include <cmath>
 #include <algorithm>
@@ -35,11 +46,15 @@ struct Record {
   uint8_t hdop;   // HDOP x 10, as the co-processor reports it (compact batches only)
   uint8_t kind;   // why it was recorded: the tracker's Decision (compact batches only)
   // Extras that ride along with trip starts, stops and heartbeats (and impacts):
-  bool has_temperature;      // temperature_c is known
-  int8_t temperature_c;      // the dongle's (its motion sensor's) temperature (GH3000 IO 72)
-  int8_t signal_dbm;         // cellular signal; 0: unknown (GH3000 IO 205, as -dBm)
-  uint8_t impact_dg;         // an impact's peak in tenths of g; 0: none (GH3000 IO 247)
+  bool has_temperature;  // temperature_c is known
+  int8_t temperature_c;  // the dongle's (its motion sensor's) temperature (GH3000 IO 72)
+  int8_t signal_dbm;     // cellular signal; 0: unknown (GH3000 IO 205, as -dBm)
+  uint8_t impact_dg;     // an impact's peak in tenths of g; 0: none (GH3000 IO 247)
+  // A trip's totals, on its stop record (trip_tracker's TripTotals):
+  bool has_trip_totals;
+  uint8_t trip_max_kmh;
   uint16_t next_report_min;  // the next report comes within this many minutes (going to sleep); 0: not said
+  uint32_t trip_distance_m;
 };
 
 // GH3000 IO elements Traccar keeps as io<id> attributes (its GH3000 decoder
@@ -49,6 +64,7 @@ static constexpr uint8_t IO_SIGNAL = 205;      // cellular signal, -dBm (85: -85
 static constexpr uint8_t IO_IMPACT = 247;      // an impact's peak, tenths of g
 static constexpr uint8_t IO_BATTERY = 67;      // millivolts (Traccar: battery)
 static constexpr uint8_t IO_MOTION = 240;      // 0 or 1 (Traccar: motion)
+static constexpr uint8_t IO_TRIP = 199;        // 4 bytes: the trip's distance, metres (Teltonika's trip odometer id)
 
 // The 1-byte IO elements a record carries, in ids[] and values[]; returns how many.
 inline size_t io_bytes(const Record &r, uint8_t *ids, uint8_t *values) {
@@ -83,17 +99,133 @@ inline size_t record_size(const Record &r) {
     n += 1 + 2 * bytes;  // count, then an id and a 1-byte value each
   if (r.battery_mv > 0)
     n += 1 + 1 + 2;  // count, id, 2-byte value
+  if (r.has_trip_totals)
+    n += 1 + 1 + 4;  // count, id, 4-byte value
   return n;
 }
 
 inline size_t header_size(size_t id_len) { return 2 + 2 + 1 + 1 + 2 + id_len + 1 + 1; }
 
+enum Codec : uint8_t {
+  CODEC_AUTO = 0x00,  // GH3000, or codec 8 (8E) for a packet with a record that needs it
+  CODEC_GH3000 = 0x07,
+  CODEC_8 = 0x08,  // 8E for a packet with a record that needs it
+  CODEC_8E = 0x8E,
+};
+
+// Codec 8 IO elements, by the ids of Teltonika's FMB trackers.
+static constexpr uint16_t FMB_SIGNAL = 21;       // 1 byte: GSM signal, 0 to 5 bars (Traccar: rssi)
+static constexpr uint16_t FMB_POWER = 66;        // 2 bytes: external voltage, mV (Traccar: power)
+static constexpr uint16_t FMB_TEMPERATURE = 72;  // 4 bytes: temperature 1, 0.1 deg C (Traccar, FMB model: temp1)
+static constexpr uint16_t FMB_TRIP = 199;        // 4 bytes: trip odometer, m (Traccar: tripOdometer)
+static constexpr uint16_t FMB_SLEEP = 200;       // 1 byte: sleep mode, 2 deep sleep (Traccar, FMB model: sleepMode)
+static constexpr uint16_t FMB_MOVEMENT = 240;    // 1 byte: 0 or 1 (Traccar: motion)
+static constexpr uint16_t FMB_CRASH = 247;       // 1 byte: crash detected (Traccar, FMB model: an accident alarm)
+
+/// The last position a codec 8 packet carried: a record without one repeats
+/// it with no satellites (invalid), as Teltonika's trackers do without a fix.
+struct LastPosition {
+  bool known{false};
+  float latitude{0};
+  float longitude{0};
+  int16_t altitude_m{0};
+};
+
+struct Io {
+  uint16_t id;
+  uint8_t size;  // 1, 2, 4 or 8 bytes
+  uint32_t value;
+};
+
+/// Signal in dBm as the 0 to 5 bars FMB trackers report.
+inline uint8_t signal_bars(int8_t dbm) {
+  if (dbm >= 0)
+    return 0;  // unknown
+  static constexpr int8_t STEPS[] = {-113, -103, -93, -83, -73};
+  uint8_t bars = 0;
+  for (int8_t step : STEPS) {
+    if (dbm >= step)
+      bars++;
+  }
+  return bars;
+}
+
+/// A record's codec 8 IO elements, by size (1, 2, 4 bytes) in that order; returns how many.
+inline size_t codec8_ios(const Record &r, Io *out) {
+  size_t n = 0;
+  if (r.motion >= 0)
+    out[n++] = {FMB_MOVEMENT, 1, static_cast<uint32_t>(r.motion ? 1 : 0)};
+  if (r.signal_dbm < 0)
+    out[n++] = {FMB_SIGNAL, 1, signal_bars(r.signal_dbm)};
+  if (r.impact_dg > 0)
+    out[n++] = {FMB_CRASH, 1, 1};
+  if (r.next_report_min > 0)
+    out[n++] = {FMB_SLEEP, 1, 2};
+  if (r.battery_mv > 0)
+    out[n++] = {FMB_POWER, 2, r.battery_mv};
+  if (r.has_temperature)
+    out[n++] = {FMB_TEMPERATURE, 4, static_cast<uint32_t>(static_cast<int32_t>(r.temperature_c) * 10)};
+  if (r.has_trip_totals)
+    out[n++] = {FMB_TRIP, 4, r.trip_distance_m};
+  return n;
+}
+static constexpr size_t CODEC8_MAX_IOS = 7;
+
+/// Whether a record carries what GH3000 can't: an 8-byte or variable-length
+/// value, or an IO id above 255. Nothing yet: vehicle values such as the VIN
+/// will (phase 4), and send their packet as codec 8 or 8E in CODEC_AUTO.
+inline bool needs_codec8(const Record & /*r*/) { return false; }
+
+/// Whether a record needs codec 8E (an IO id above 255).
+inline bool needs_codec8e(const Record &r) {
+  Io ios[CODEC8_MAX_IOS];
+  size_t n = codec8_ios(r, ios);
+  for (size_t i = 0; i < n; i++) {
+    if (ios[i].id > 255)
+      return true;
+  }
+  return false;
+}
+
+/// Bytes a record takes in a codec 8 (or 8E) packet.
+inline size_t codec8_record_size(const Record &r, bool extended) {
+  Io ios[CODEC8_MAX_IOS];
+  size_t n = codec8_ios(r, ios);
+  size_t w = extended ? 2 : 1;               // event id, counts and ids
+  size_t size = 8 + 1 + 15 + w + w + 4 * w;  // time, priority, GPS, event, total, N1 N2 N4 N8 counts
+  if (extended)
+    size += 2;  // NX count
+  for (size_t i = 0; i < n; i++)
+    size += w + ios[i].size;
+  return size;
+}
+
 // Size of a packet carrying records[0..count): header, records, trailing count.
-inline size_t packet_size(size_t id_len, const Record *records, size_t count) {
+inline size_t packet_size(size_t id_len, const Record *records, size_t count, Codec codec = CODEC_GH3000) {
   size_t n = header_size(id_len) + 1;
   for (size_t i = 0; i < count; i++)
-    n += record_size(records[i]);
+    n += codec == CODEC_GH3000 ? record_size(records[i]) : codec8_record_size(records[i], codec == CODEC_8E);
   return n;
+}
+
+/// The codec a packet of records[0..count) goes in when codec is asked for:
+/// auto is GH3000 unless a record needs codec 8, and codec 8 becomes 8E when
+/// a record needs it.
+inline Codec packet_codec(Codec codec, const Record *records, size_t count) {
+  if (codec == CODEC_AUTO) {
+    codec = CODEC_GH3000;
+    for (size_t i = 0; i < count; i++) {
+      if (needs_codec8(records[i]))
+        codec = CODEC_8;
+    }
+  }
+  if (codec != CODEC_8)
+    return codec;
+  for (size_t i = 0; i < count; i++) {
+    if (needs_codec8e(records[i]))
+      return CODEC_8E;
+  }
+  return CODEC_8;
 }
 
 namespace detail {
@@ -115,15 +247,85 @@ inline void put_float(uint8_t *&p, float f) {
 }
 }  // namespace detail
 
-// Encode one UDP packet into out (size cap bytes). Returns its length, or 0 if
-// it doesn't fit or count is 0 or over 255.
+namespace detail {
+inline void put_ext(uint8_t *&p, uint16_t v, bool extended) {
+  if (extended) {
+    put16(p, v);
+  } else {
+    put8(p, static_cast<uint8_t>(v));
+  }
+}
+
+inline void put_codec8_record(uint8_t *&p, const Record &r, bool extended, LastPosition &last) {
+  uint64_t ms = static_cast<uint64_t>(r.time) * 1000;
+  put32(p, static_cast<uint32_t>(ms >> 32));
+  put32(p, static_cast<uint32_t>(ms));
+  put8(p, r.impact_dg > 0 ? 2 : 0);  // priority: panic for an impact, otherwise low
+  if (r.has_location) {
+    int16_t altitude = r.has_altitude ? r.altitude_m : (last.known ? last.altitude_m : 0);
+    last = {true, r.latitude, r.longitude, altitude};
+    put32(p, static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(r.longitude) * 1e7))));
+    put32(p, static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(r.latitude) * 1e7))));
+    put16(p, static_cast<uint16_t>(altitude));
+    float course = std::isnan(r.course_deg) ? 0.0f : std::fmod(std::fmod(r.course_deg, 360.0f) + 360.0f, 360.0f);
+    put16(p, static_cast<uint16_t>(course));
+    put8(p, r.satellites);
+    float speed = std::isnan(r.speed_kmh) || r.speed_kmh < 0 ? 0 : std::min(r.speed_kmh, 65535.0f);
+    put16(p, static_cast<uint16_t>(std::lround(speed)));
+  } else {
+    // No position: the last one sent, with no satellites, which servers read
+    // as invalid (Teltonika's trackers do the same without a fix). None sent
+    // since the start: 0, 0, also invalid.
+    put32(p, static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(last.longitude) * 1e7))));
+    put32(p, static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(last.latitude) * 1e7))));
+    put16(p, static_cast<uint16_t>(last.altitude_m));
+    put16(p, 0);
+    put8(p, 0);
+    put16(p, 0);
+  }
+  Io ios[CODEC8_MAX_IOS];
+  size_t n = codec8_ios(r, ios);
+  put_ext(p, r.impact_dg > 0 ? FMB_CRASH : 0, extended);  // the IO that caused the record
+  put_ext(p, static_cast<uint16_t>(n), extended);
+  for (uint8_t size : {1, 2, 4, 8}) {
+    uint16_t count = 0;
+    for (size_t i = 0; i < n; i++)
+      count += ios[i].size == size;
+    put_ext(p, count, extended);
+    for (size_t i = 0; i < n; i++) {
+      if (ios[i].size != size)
+        continue;
+      put_ext(p, ios[i].id, extended);
+      if (size == 1) {
+        put8(p, static_cast<uint8_t>(ios[i].value));
+      } else if (size == 2) {
+        put16(p, static_cast<uint16_t>(ios[i].value));
+      } else if (size == 4) {
+        put32(p, ios[i].value);
+      } else {
+        put32(p, 0);
+        put32(p, ios[i].value);
+      }
+    }
+  }
+  if (extended)
+    put16(p, 0);  // no values of other lengths
+}
+}  // namespace detail
+
+// Encode one UDP packet into out (size cap bytes), in codec (codec 8 becomes
+// 8E when a record needs it; last, when given, is the last position sent, and
+// is updated). Returns its length, or 0 if it doesn't fit or count is 0 or
+// over 255.
 inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_t location_packet_id,
-                            const char *device_id, const Record *records, size_t count) {
+                            const char *device_id, const Record *records, size_t count, Codec codec = CODEC_GH3000,
+                            LastPosition *last = nullptr) {
   using namespace detail;
   size_t id_len = std::strlen(device_id);
   if (count == 0 || count > 255 || id_len == 0 || id_len > 64)
     return 0;
-  size_t total = packet_size(id_len, records, count);
+  codec = packet_codec(codec, records, count);
+  size_t total = packet_size(id_len, records, count, codec);
   if (total > cap)
     return 0;
   uint8_t *p = out;
@@ -134,8 +336,17 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
   put16(p, id_len);
   std::memcpy(p, device_id, id_len);  // NOLINT(bugprone-not-null-terminated-result): length-prefixed
   p += id_len;
-  put8(p, 0x07);  // codec: GH3000
+  put8(p, codec);
   put8(p, count);
+  if (codec != CODEC_GH3000) {
+    LastPosition position = last != nullptr ? *last : LastPosition{};
+    for (size_t i = 0; i < count; i++)
+      put_codec8_record(p, records[i], codec == CODEC_8E, position);
+    put8(p, count);
+    if (last != nullptr)
+      *last = position;
+    return p - out;
+  }
   for (size_t i = 0; i < count; i++) {
     const Record &r = records[i];
     uint32_t t = r.time > GH3000_EPOCH ? r.time - GH3000_EPOCH : 0;
@@ -147,6 +358,8 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
       global |= 0x02;
     if (r.battery_mv > 0)
       global |= 0x04;
+    if (r.has_trip_totals)
+      global |= 0x08;
     put8(p, global);
     if (r.has_location) {
       put8(p, r.has_altitude ? 0x1F : 0x1D);  // latitude/longitude, (altitude,) course, speed, satellites
@@ -175,6 +388,11 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
       put8(p, 1);
       put8(p, IO_BATTERY);
       put16(p, r.battery_mv);
+    }
+    if (r.has_trip_totals) {
+      put8(p, 1);
+      put8(p, IO_TRIP);
+      put32(p, r.trip_distance_m);
     }
   }
   put8(p, count);

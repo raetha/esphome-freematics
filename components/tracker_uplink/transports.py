@@ -24,6 +24,10 @@ TRANSPORT_ID = "transport_id"
 CONF_HOST = "host"
 CONF_DEVICE_ID = "device_id"
 CONF_ACK_TIMEOUT = "ack_timeout"
+CONF_SERVER_NAME = "server_name"
+
+trackcodec_ns = cg.global_ns.namespace("trackcodec")
+Codec = trackcodec_ns.enum("Codec")
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,10 @@ def _udp_schema(transport_class, port: int) -> dict:
         cv.Required(CONF_HOST): cv.string_strict,
         cv.Optional(CONF_PORT, default=port): cv.port,
         cv.Required(CONF_DEVICE_ID): _device_id,
+        # What the logs call the server
+        cv.Optional(CONF_SERVER_NAME, default="Tracking server"): cv.All(
+            cv.string_strict, cv.Length(min=1, max=32)
+        ),
     }
 
 
@@ -68,13 +76,27 @@ async def _udp_transport(config):
     cg.add(var.set_host(config[CONF_HOST]))
     cg.add(var.set_port(config[CONF_PORT]))
     cg.add(var.set_default_device_id(config[CONF_DEVICE_ID]))
+    cg.add(var.set_server_name(config[CONF_SERVER_NAME]))
     return var
 
 
-async def _teltonika(config):
-    var = await _udp_transport(config)
-    cg.add(var.set_ack_timeout(config[CONF_ACK_TIMEOUT]))
-    return var
+def _teltonika(codec):
+    async def to_code(config):
+        var = await _udp_transport(config)
+        cg.add(var.set_codec(codec))
+        cg.add(var.set_ack_timeout(config[CONF_ACK_TIMEOUT]))
+        return var
+
+    return to_code
+
+
+_TELTONIKA_SCHEMA = {
+    **_udp_schema(TeltonikaTransport, 5027),
+    cv.Optional(CONF_ACK_TIMEOUT, default="30s"): cv.All(
+        cv.positive_time_period_milliseconds,
+        cv.Range(min=cv.TimePeriod(seconds=2)),
+    ),
+}
 
 
 def _webhook_validate(config):
@@ -98,19 +120,21 @@ async def _webhook(config):
 
 
 PROTOCOLS: dict[str, Protocol] = {
-    # Teltonika GH3000 to Traccar: the densest format it reads, acknowledged
+    # Teltonika, automatic: GH3000 (the least data; Traccar reads it), codec 8
+    # or 8E for a packet with a record that needs it; acknowledged
     "teltonika": Protocol(
-        schema={
-            **_udp_schema(TeltonikaTransport, 5027),
-            cv.Optional(CONF_ACK_TIMEOUT, default="30s"): cv.All(
-                cv.positive_time_period_milliseconds,
-                cv.Range(min=cv.TimePeriod(seconds=2)),
-            ),
-        },
+        schema=_TELTONIKA_SCHEMA,
         validate=_udp_validate,
-        to_code=_teltonika,
+        to_code=_teltonika(Codec.CODEC_AUTO),
     ),
-    # Traccar's Freematics text protocol: unacknowledged, about 4 times the data
+    # Teltonika codec 8 (8E when a record needs it) always: what Teltonika's
+    # current trackers send, for platforms that don't read GH3000
+    "codec8": Protocol(
+        schema=_TELTONIKA_SCHEMA,
+        validate=_udp_validate,
+        to_code=_teltonika(Codec.CODEC_8),
+    ),
+    # Freematics' text protocol: unacknowledged, about 4 times GH3000's data
     "freematics": Protocol(
         schema=_udp_schema(FreematicsTransport, 5170),
         validate=_udp_validate,
