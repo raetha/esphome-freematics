@@ -17,6 +17,9 @@
 # report one record, then sleeps again; a full wake logs the range of voltages
 # the checks read.
 #
+# A GNSS fix at trip_moving_speed or more counts as driving too, so it never
+# sleeps as a drive begins, before the trip is confirmed.
+#
 # Powered over USB instead of the OBD port (the voltage reads below
 # standby_min_voltage), there's no 12 V to tell whether the car is on: it
 # sleeps once the motion sensor has felt nothing for standby_after (and no trip
@@ -207,7 +210,13 @@ interval:
             still = ${standby_on_usb} && id(car_motion).has_state() && !id(car_motion).state;
           else
             still = v < ${standby_voltage};
-          if (still && !id(trips).is_moving())
+          // A fresh fix at moving speed: the car is driving, even before a
+          // trip is confirmed and with its 12 V below standby_voltage (a
+          // plug-in hybrid has read 13.15 V while driving).
+          uint32_t fix_ms = id(trips).last_fix_ms();
+          bool driving = fix_ms != 0 && millis() - fix_ms < 30000 &&
+                         id(trips).last_fix().speed_kmh >= ${trip_moving_speed};
+          if (still && !driving && !id(trips).is_moving())
             id(parked_s) += 10;
           else
             id(parked_s) = 0;
