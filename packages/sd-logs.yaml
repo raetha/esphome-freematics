@@ -1,6 +1,8 @@
 # The device's log, written to the SD card: /sdcard/esphome.log, then
 # esphome.log.1 when it reaches sd_log_max_size. For finding out what happened
 # away from Wi-Fi (on a drive, over LTE): take the card out and read the file.
+# A "Clear log" button (Home Assistant, through the native API; disabled until
+# enabled there) empties it, so the next one read holds only what came after.
 #
 # Needs sd-card.yaml; the device config loads the component
 # (external_components: components: [file_logger, ...]).
@@ -10,6 +12,16 @@ substitutions:
   sd_log_max_size: 1MB      # two files at most: 2 MB
 
 file_logger:
+  id: card_log
   path: /sdcard/esphome.log
   level: ${sd_log_level}
   max_size: ${sd_log_max_size}
+
+button:
+  - platform: template
+    name: Clear log
+    icon: mdi:delete-sweep
+    entity_category: config
+    disabled_by_default: true         # for debugging: enable it in Home Assistant
+    on_press:
+      - file_logger.clear: card_log

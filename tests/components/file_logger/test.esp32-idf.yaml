@@ -36,6 +36,7 @@ sd_card:
   cs_pin: GPIO5
 
 file_logger:
+  id: card_log
   path: /sdcard/test.log
   level: INFO
   max_size: 64kB
@@ -45,3 +46,9 @@ file_logger:
     web_server_base_id: http_server
     username: logs
     password: a-long-password
+
+button:
+  - platform: template
+    name: Clear log
+    on_press:
+      - file_logger.clear: card_log

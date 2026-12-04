@@ -144,6 +144,13 @@ void FileLogger::write_loop_() {
       this->failed_.store(false);
     }
 
+    if (this->clear_now_.exchange(false)) {
+      this->clear_files_();
+      unsynced = false;
+      if (this->file_ == nullptr)
+        continue;
+    }
+
     size_t n = 0;
     {
       LockGuard guard(this->lock_);
@@ -190,6 +197,27 @@ void FileLogger::rotate_() {
   remove(old);
   rename(this->path_, old);
   this->open_();
+}
+
+void FileLogger::clear_files_() {
+  LockGuard guard(this->file_lock_);  // not while a download reads a file
+  fclose(this->file_);
+  this->file_ = nullptr;
+  char old[72];
+  snprintf(old, sizeof(old), "%s.1", this->path_);
+  remove(old);
+  remove(this->path_);
+  if (!this->open_()) {
+    this->failed_.store(true);
+    return;
+  }
+  // Said in the file itself: a line logged now could be written before the
+  // files go, and be cleared with them.
+  static const char NOTE[] = "[log cleared]\n";
+  if (fwrite(NOTE, 1, sizeof(NOTE) - 1, this->file_) == sizeof(NOTE) - 1) {
+    fflush(this->file_);
+    fsync(fileno(this->file_));
+  }
 }
 
 void FileLogger::dump_config() {

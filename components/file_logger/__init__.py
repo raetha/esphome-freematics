@@ -1,9 +1,11 @@
 """Write the device's log to a file, normally on an SD card (sd_card), so what
 happened away from Wi-Fi can be read later from the card, or downloaded over
-the local network (http:, on ESPHome's web_server_base, behind a password)."""
+the local network (http:, on ESPHome's web_server_base, behind a password).
+The file_logger.clear action empties it."""
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
+from esphome import automation
 from esphome.components import logger, web_server_base
 from esphome.const import CONF_ID, CONF_LEVEL, CONF_PASSWORD, CONF_PATH, CONF_USERNAME
 
@@ -26,6 +28,7 @@ def _http_clients(config):
 
 file_logger_ns = cg.esphome_ns.namespace("file_logger")
 FileLogger = file_logger_ns.class_("FileLogger", cg.Component)
+ClearAction = file_logger_ns.class_("ClearAction", automation.Action)
 
 
 def _path(value):
@@ -79,3 +82,16 @@ async def to_code(config):
         cg.add(base.set_auth_username(http[CONF_USERNAME]))
         cg.add(base.set_auth_password(http[CONF_PASSWORD]))
         cg.add(var.set_web_server(base))
+
+
+@automation.register_action(
+    "file_logger.clear",
+    ClearAction,
+    cv.maybe_simple_value({cv.GenerateID(): cv.use_id(FileLogger)}, key=CONF_ID),
+    synchronous=True,
+)
+async def clear_to_code(config, action_id, template_arg, args):
+    """Empty the log files (both of them)."""
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    return var

@@ -7,6 +7,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
@@ -58,6 +59,10 @@ class FileLogger final : public Component {
 
   void on_log(uint8_t level, const char *tag, const char *message, size_t message_len);
 
+  /// Empty the log: the writer task deletes both files and starts a new one,
+  /// which begins with a line saying so. Lines logged since are kept.
+  void clear() { this->clear_now_.store(true); }
+
 #ifdef USE_FILE_LOGGER_HTTP
   void set_web_server(web_server_base::WebServerBase *base) { this->web_server_ = base; }
   /// Sends a log file to an HTTP request (old: the one before the current);
@@ -70,6 +75,7 @@ class FileLogger final : public Component {
   void write_loop_();
   bool open_();
   void rotate_();
+  void clear_files_();
 
   // Shared between the main loop (on_log) and the writer task.
   Mutex lock_;
@@ -82,6 +88,7 @@ class FileLogger final : public Component {
   std::atomic<bool> failed_{false};
   std::atomic<uint32_t> written_{0};
   std::atomic<bool> sync_now_{false};
+  std::atomic<bool> clear_now_{false};
 
   TaskHandle_t task_{nullptr};
   const char *path_{""};
@@ -98,6 +105,11 @@ class FileLogger final : public Component {
   std::unique_ptr<char[]> chunk_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   std::atomic<bool> sending_{false};
 #endif
+};
+
+template<typename... Ts> class ClearAction final : public Action<Ts...>, public Parented<FileLogger> {
+ public:
+  void play(const Ts &...x) override { this->parent_->clear(); }
 };
 
 }  // namespace esphome::file_logger
