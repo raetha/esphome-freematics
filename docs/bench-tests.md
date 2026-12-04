@@ -17,7 +17,7 @@ First bring each car's config up to date: in Device Builder, add `modem_supervis
 - Sleep and waking: "Woke: …, the car is on" and the "Asleep … checks read …" line.
 - The GNSS restart, not seen in a log yet: awake somewhere without a fix (a garage, or the bench indoors) for over 10 minutes, "No GNSS fix for 10 min: switching the GNSS off and on again", and outdoors the fix coming back.
 - The SD card: no `file_queue` or `file_logger` errors; after a stretch without coverage, the records it kept going out once the connection is back.
-- On Emily's dongle, a drive that ends with the USB power cut: the stop should land a few minutes after parking, not at the next drive.
+- On the Subaru's dongle, a drive that ends with the USB power cut: the stop should land a few minutes after parking, not at the next drive.
 
 **Send back:** the card's log from each dongle, and anything Traccar or Home Assistant showed that looks wrong.
 
