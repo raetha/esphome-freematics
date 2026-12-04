@@ -14,6 +14,7 @@ ESPHome on the Freematics ONE+ Model B OBD dongle, replacing the stock telelogge
 - **Components meet the checklist in `docs/development.md` → "Component checklist"** (ESPHome's own rules: its clang-format and clang-tidy, no blocking, no heap allocation after `setup()`, loop time instead of `millis()`, host tests for plain logic, a `tests/components/` config).
 - **Build one piece at a time** and test it on the bench before it goes in a car. Update `docs/plan.md` (status, what was learned) with each step, so the repo, not chat history, records where things stand.
 - Push back when a change looks like a lot of complexity for little gain.
+- **The owner's Wi-Fi network names never go in the repo** (code, docs, logs quoted in the plan, commit messages): call them "the home network", "the office's guest network" and so on. Chat is the place for them.
 
 ## Validate
 
