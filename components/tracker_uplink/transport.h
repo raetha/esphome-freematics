@@ -48,7 +48,7 @@ class Transport {
   virtual void receive() {}
   /// The device's model and firmware version, for protocols that carry them
   /// (strings that live as long as the program).
-  virtual void set_identity(const char *model, const char *firmware) {}
+  virtual void set_identity(const char *model, const char *firmware, const uint8_t *mac) {}
   /// Change the device's identifier at run time (1 to 32 printable ASCII
   /// characters; "" goes back to the configured one). False when the
   /// identifier isn't valid or the protocol has none.

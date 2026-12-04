@@ -141,7 +141,7 @@ size_t WebhookTransport::send(const RecordQueue &records, size_t max) {
   ::trackcodec::CompactEncoder enc;
   enc.begin(this->buf_, sizeof(this->buf_), this->sequence_, records.at(0).time);
   if (!this->identity_sent_)
-    enc.set_identity(this->model_, this->firmware_);
+    enc.set_identity(this->model_, this->firmware_, this->mac_);
   size_t count = 0;
   while (count < records.size() && count < max && enc.add(records.at(count), compact_kind(records.at(count).kind)))
     count++;

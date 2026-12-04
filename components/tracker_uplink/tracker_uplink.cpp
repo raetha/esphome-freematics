@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "esphome/core/application.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esphome/components/network/util.h"
 
@@ -22,7 +23,8 @@ void TrackerUplink::setup() {
   this->last_tick_ = now_ms();
   if (!this->transport_->setup(this->batch_max_))
     this->mark_failed();
-  this->transport_->set_identity(this->parent_->model(), this->parent_->firmware());
+  get_mac_address_raw(this->mac_.data());
+  this->transport_->set_identity(this->parent_->model(), this->parent_->firmware(), this->mac_.data());
 }
 
 bool TrackerUplink::set_device_id(const std::string &id) {

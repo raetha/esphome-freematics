@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <string>
 
@@ -72,6 +73,7 @@ class TrackerUplink final : public Component,
   uint32_t bytes_sent() const { return this->transport_->bytes_sent(); }
 
  protected:
+  std::array<uint8_t, 6> mac_{};  // the device's MAC address, sent once per boot where the protocol can
   void enqueue_(const Record &record);
   Record base_record_(uint32_t time, Decision why) const;
   void set_location_(Record &r, const trip_tracker::Fix &fix) const;

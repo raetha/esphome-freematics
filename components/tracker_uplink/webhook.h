@@ -73,9 +73,10 @@ class WebhookTransport final : public Transport {
   size_t send(const RecordQueue &records, size_t max) override;
   SendResult poll(uint32_t now) override;
   const char *ack_note() const override { return this->ack_note_; }
-  void set_identity(const char *model, const char *firmware) override {
+  void set_identity(const char *model, const char *firmware, const uint8_t *mac) override {
     this->model_ = model;
     this->firmware_ = firmware;
+    this->mac_ = mac;
   }
 
  protected:
@@ -83,6 +84,7 @@ class WebhookTransport final : public Transport {
   // Sent on batches until one carrying them is acknowledged: once per boot.
   const char *model_{nullptr};
   const char *firmware_{nullptr};
+  const uint8_t *mac_{nullptr};
   bool identity_sent_{false};
   bool identity_in_flight_{false};
   void note_connection_(uint32_t now);

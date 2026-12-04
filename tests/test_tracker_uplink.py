@@ -898,6 +898,22 @@ def test_compact_carries_the_identity_on_the_first_record(cli):
     assert len(bytes.fromhex(out[1])) == 7 + 3
 
 
+def test_compact_carries_the_mac_with_the_identity(cli):
+    """The MAC address rides with the model and firmware: 8 bytes, once."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    lines = (
+        "identity ONE+_Model_B 0.1.0 7C9EBDFA850C\n"
+        f"compact 1024 7 {t} 2\n"
+        f"3 {t} 0 0 0 0 0 0 0 12600\n"
+        f"3 {t + 60} 0 0 0 0 0 0 0 12600\n"
+    )
+    _, (first, second) = decode_compact(bytes.fromhex(cli(lines)[1]))
+    assert first.mac == "7c:9e:bd:fa:85:0c" and first.model == "ONE+_Model_B"
+    assert second.mac is None
+
+
 def test_compact_cuts_long_identity_text(cli):
     from compact import decode as decode_compact
 

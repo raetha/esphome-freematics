@@ -8,7 +8,7 @@
 //   compact <capacity> <sequence> <base_time> <n> then n lines:
 //     <kind> <time> <has_location> <lat> <lon> <speed> <course> <sats> <hdop> <battery_mv> [<altitude> if has == 2]
 //   -> records added, then the hex of the batch
-//   identity <model> <firmware>  -> nothing; the next compact batch carries them ("-": none)
+//   identity <model> <firmware> [<mac hex>]  -> nothing; the next compact batch carries them ("-": none)
 //   extras <has_temperature> <temperature_c> <signal_dbm> <impact_dg> <next_report_min>
 //     -> nothing; every record after it (packet, compact, freematics) carries these
 //   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
@@ -42,6 +42,8 @@ using namespace trackcodec;
 
 static const char *identity_model = "";
 static const char *identity_firmware = "";
+static uint8_t identity_mac[6];
+static bool has_identity_mac = false;
 static Record g_extras{};
 static Codec g_codec = CODEC_GH3000;
 static LastPosition g_last;  // across packets, as the transport keeps it
@@ -146,14 +148,27 @@ int main() {
       std::scanf("%63s %63s", model, firmware);
       identity_model = std::strcmp(model, "-") ? model : "";
       identity_firmware = std::strcmp(firmware, "-") ? firmware : "";
+      // An optional MAC address on the same line, as 12 hex digits.
+      int c;
+      while ((c = std::getchar()) == ' ')
+        ;
+      if (c != '\n' && c != EOF) {
+        std::ungetc(c, stdin);
+        char hex[16];
+        std::scanf("%15s", hex);
+        for (int i = 0; i < 6; i++)
+          std::sscanf(hex + 2 * i, "%2hhx", &identity_mac[i]);
+        has_identity_mac = true;
+      }
     } else if (!std::strcmp(cmd, "compact")) {
       unsigned cap, seq, base, n;
       std::scanf("%u %u %u %u", &cap, &seq, &base, &n);
       uint8_t buf[2048];
       CompactEncoder enc;
       enc.begin(buf, cap < sizeof(buf) ? cap : sizeof(buf), static_cast<uint16_t>(seq), base);
-      enc.set_identity(identity_model, identity_firmware);
+      enc.set_identity(identity_model, identity_firmware, has_identity_mac ? identity_mac : nullptr);
       identity_model = identity_firmware = "";
+      has_identity_mac = false;
       unsigned added = 0;
       bool full = false;
       for (unsigned i = 0; i < n; i++) {

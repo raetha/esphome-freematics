@@ -21,7 +21,10 @@
 //             5 model and 6 firmware version (text: on the first record of a
 //             batch until one with them has been acknowledged, once per boot),
 //             7 the trip's distance (uint32, metres) and 8 its top speed
-//             (uint8, km/h), on a trip's stop, counted from every GPS fix
+//             (uint8, km/h), on a trip's stop, counted from every GPS fix;
+//             9 the device's MAC address (6 bytes, in a text-sized extra), with
+//             the model and firmware version, so Home Assistant can link the
+//             integration's device with the ESPHome device
 //   flags:  bits 0-1 the kind (fix, trip start, trip stop, heartbeat),
 //           0x04 POSITION, 0x08 ALTITUDE, 0x10 BATTERY, 0x20 EXTRAS; the rest 0
 //
@@ -58,6 +61,7 @@ static constexpr uint8_t EXTRA_IMPACT = 0x03;          // 1 byte
 static constexpr uint8_t EXTRA_NEXT_REPORT = 0x44;     // 2 bytes (id 4)
 static constexpr uint8_t EXTRA_MODEL = 0xC5;           // text (id 5)
 static constexpr uint8_t EXTRA_FIRMWARE = 0xC6;        // text (id 6)
+static constexpr uint8_t EXTRA_MAC = 0xC9;             // 6 bytes in a text-sized extra (id 9)
 static constexpr uint8_t EXTRA_TRIP_DISTANCE = 0x87;   // 4 bytes (id 7)
 static constexpr uint8_t EXTRA_TRIP_MAX_SPEED = 0x08;  // 1 byte
 static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
@@ -126,18 +130,19 @@ class CompactEncoder {
     return true;
   }
 
-  /// Carry the device's model and firmware version (either may be empty) on
-  /// the next record added.
-  void set_identity(const char *model, const char *firmware) {
+  /// Carry the device's model and firmware version (either may be empty) and
+  /// MAC address (6 bytes, or nullptr) on the next record added.
+  void set_identity(const char *model, const char *firmware, const uint8_t *mac = nullptr) {
     this->model_ = model;
     this->firmware_ = firmware;
+    this->mac_ = mac;
   }
   /// Whether a record added so far carried them.
   bool identity_added() const { return this->identity_added_; }
 
   /// Add a record of the given kind. Returns false, writing nothing, when it doesn't fit.
   bool add(const Record &r, CompactKind kind) {
-    uint8_t tmp[48 + 2 * (2 + EXTRA_TEXT_MAX)];
+    uint8_t tmp[56 + 2 * (2 + EXTRA_TEXT_MAX)];
     size_t n = 1;
     uint8_t flags = kind & 0x03;
     // Records are in time order; a clock that stepped back counts as no time.
@@ -207,6 +212,14 @@ class CompactEncoder {
       extras++;
       identity = true;
     }
+    if (this->mac_ != nullptr) {
+      tmp[n++] = EXTRA_MAC;
+      tmp[n++] = 6;
+      std::memcpy(tmp + n, this->mac_, 6);
+      n += 6;
+      extras++;
+      identity = true;
+    }
     if (extras > 0) {
       flags |= COMPACT_EXTRAS;
       tmp[count_at] = extras;
@@ -220,6 +233,7 @@ class CompactEncoder {
     this->p_ += n;
     if (identity) {
       this->model_ = this->firmware_ = nullptr;
+      this->mac_ = nullptr;
       this->identity_added_ = true;
     }
     if (r.time > this->time_)
@@ -245,6 +259,7 @@ class CompactEncoder {
   int32_t alt_{0};
   const char *model_{nullptr};
   const char *firmware_{nullptr};
+  const uint8_t *mac_{nullptr};
   bool identity_added_{false};
 };
 
