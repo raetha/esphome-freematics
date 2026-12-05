@@ -97,6 +97,12 @@ time:
 debug:
   update_interval: 300s
 
+# A "Restart" button (Home Assistant, through the native API, while the dongle
+# is awake on Wi-Fi): for a dongle that's reachable but stuck at something.
+button:
+  - platform: restart
+    name: Restart
+
 # ---------- Cellular (xBee socket) ----------
 modem:
   id: cell
