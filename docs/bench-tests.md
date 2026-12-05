@@ -2,7 +2,7 @@
 
 What's left to test on the hardware, in order. Each test has the config change, what to look for, and what to send back. When a test passes, its result goes in [plan.md](plan.md) → Log and the test comes out of this file; the finished ones are listed at the end.
 
-Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; download it over Wi-Fi with `sd-logs-download.yaml`). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
+Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; with `sd-logs-upload.yaml`, the integration's "Request log upload" switch fetches it over Wi-Fi). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
 **Before 0.1.0:** tests 1 and 2, then tell Claude the release is ready. Test 3 only if test 2 fails; test 4 is for after the release. Test 5 passed on 2026-12-01; its run 2 is left over (below). Test 6 is quick, at home, whenever the test dongle is free.
 
@@ -18,6 +18,7 @@ First bring each car's config up to date: in Device Builder, add `modem_supervis
 - The GNSS restart, not seen in a log yet: awake somewhere without a fix (a garage, or the bench indoors) for over 10 minutes, "No GNSS fix for 10 min: switching the GNSS off and on again", and outdoors the fix coming back.
 - The SD card: no `file_queue` or `file_logger` errors; after a stretch without coverage, the records it kept going out once the connection is back.
 - On the Subaru's dongle, a drive that ends with the USB power cut: the stop should land a few minutes after parking, not at the next drive.
+- The requests, installed over the air the first time (no bench boot: the delayed update is part of the test). Add `- packages/sd-logs-upload.yaml` under `packages:` (and drop `sd-logs-download.yaml` and its `sd_log_*` settings), update the integration, and install. Then, with the dongle asleep at home, turn on the integration's "Request log upload": at its next wake (open a door, or wait for the 6-hourly heartbeat) the card log should show "Home Assistant asks: L", "Uploading the log to Home Assistant over Wi-Fi", "Log upload done" a few minutes later, and no "Standby: sleeping" until then; Home Assistant should show a "log uploaded" notification whose links download both files, and the switch should be off. Then "Request stay awake (timed)": "Standby: Home Assistant asked it to stay awake", the dongle's "Stay awake for 30min" switch on, and sleep 30 minutes later.
 
 **Send back:** the card's log from each dongle, and anything Traccar or Home Assistant showed that looks wrong.
 
@@ -208,6 +209,6 @@ Results in [plan.md](plan.md) → Log; each test's full steps are in this file's
 
 - Traccar reachable from outside, and answering the device over Wi-Fi (was 1, 2).
 - The cellular module answering (was 3, with `examples/bench-modem-probe.yaml`, still there for a module that doesn't), ESPHome's modem component on its own (3b) and bringing LTE up (4), everything over LTE (5).
-- The SD card (6), drives (7), sleep while parked (7b), impact, temperature and motion (7d: seen in the cars' logs; the GNSS restart moves to test 1), downloading the log over Wi-Fi (7e).
+- The SD card (6), drives (7), sleep while parked (7b), impact, temperature and motion (7d: seen in the cars' logs; the GNSS restart moves to test 1), downloading the log over Wi-Fi (7e; the download is gone, replaced by the upload in test 1).
 - ESPHome's modem fixes: esphome/esphome#23163 and #23166 (passed on 2026-11-30, results on the pull request; both merged) (7f).
 - The stock firmware for comparison (8) was never needed: the module answered.

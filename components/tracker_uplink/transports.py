@@ -25,6 +25,8 @@ CONF_HOST = "host"
 CONF_DEVICE_ID = "device_id"
 CONF_ACK_TIMEOUT = "ack_timeout"
 CONF_SERVER_NAME = "server_name"
+CONF_LOG = "log"
+FileLogger = cg.esphome_ns.namespace("file_logger").class_("FileLogger", cg.Component)
 
 trackcodec_ns = cg.global_ns.namespace("trackcodec")
 Codec = trackcodec_ns.enum("Codec")
@@ -116,6 +118,8 @@ async def _webhook(config):
     esp32.add_idf_sdkconfig_option("CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS", True)
     var = cg.new_Pvariable(config[TRANSPORT_ID])
     cg.add(var.set_url(config[CONF_URL]))
+    if CONF_LOG in config:
+        cg.add(var.set_file_logger(await cg.get_variable(config[CONF_LOG])))
     return var
 
 
@@ -145,6 +149,9 @@ PROTOCOLS: dict[str, Protocol] = {
         schema={
             cv.GenerateID(TRANSPORT_ID): cv.declare_id(WebhookTransport),
             cv.Required(CONF_URL): _url,
+            # Upload this log (file_logger) when the integration asks, over
+            # Wi-Fi only
+            cv.Optional(CONF_LOG): cv.use_id(FileLogger),
         },
         validate=_webhook_validate,
         to_code=_webhook,

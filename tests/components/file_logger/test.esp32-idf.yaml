@@ -21,10 +21,6 @@ wifi:
   ssid: MySSID
   password: password1
 
-# The download's HTTP server (ESPHome's bare one, without the web dashboard)
-web_server_base:
-  id: http_server
-
 spi:
   id: sd_bus
   clk_pin: GPIO18
@@ -42,13 +38,19 @@ file_logger:
   max_size: 64kB
   buffer_size: 2048
   flush_interval: 5s
-  http:
-    web_server_base_id: http_server
-    username: logs
-    password: a-long-password
 
 button:
   - platform: template
     name: Clear log
     on_press:
       - file_logger.clear: card_log
+  # What an uploader does with it
+  - platform: template
+    name: Read log
+    on_press:
+      - lambda: |-
+          static uint8_t buf[64];
+          id(card_log).sync();
+          uint32_t size = id(card_log).file_size(0);
+          int n = id(card_log).read(0, size > 64 ? size - 64 : 0, buf, sizeof(buf));
+          ESP_LOGI("test", "%u bytes, read %d, generation %u", (unsigned) size, n, (unsigned) id(card_log).generation());

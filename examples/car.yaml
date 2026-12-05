@@ -99,10 +99,6 @@ substitutions:
   # tracking_stored_records: "50000"     # 44 bytes each: 50,000 is 2.2 MB, about 140 hours of driving
   # tracking_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
 
-  # SD card: log download (sd-logs-download.yaml): to use it, uncomment it under packages: below
-  # sd_log_password: !secret car1_log_password  # required with sd-logs-download.yaml: 8 characters or more, a secret for each dongle
-  # sd_log_username: logs     # the download's username
-
   # Sleep while parked (standby.yaml): to use it, uncomment it under packages: below
   # standby_voltage: "13.2"       # V: at or above, the car is on (its 12 V system is charging) while the dongle is awake
   # standby_voltage_rise: "0.5"   # V: asleep, a rise this big above the lowest voltage since sleeping means the car is on
@@ -113,7 +109,7 @@ substitutions:
   # standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
   # standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
   # standby_report_time: "180"    # s: how long a heartbeat wake waits to report before sleeping again
-  # standby_stay_awake: 30min     # the "Stay awake" switch turns itself off after this
+  # standby_stay_awake: 30min     # the "Stay awake for ..." switch turns itself off after this (its name says how long)
 
   # WireGuard tunnel home (wireguard.yaml): to use it, uncomment it under packages: below
   # wireguard_address: !secret car1_wg_address        # required with wireguard.yaml: this dongle's tunnel address, e.g. 10.66.0.11
@@ -141,8 +137,9 @@ packages:
       # - packages/sd-card.yaml
       # - packages/sd-logs.yaml
       # - packages/sd-tracking-server.yaml
-      # Optional: download that log over Wi-Fi
-      # - packages/sd-logs-download.yaml
+      # Optional: send that log to Home Assistant's integration when it asks
+      # (its Upload log switch), over Wi-Fi: needs uplink-ha-webhook.yaml
+      # - packages/sd-logs-upload.yaml
       # Optional: sleep while parked, waking when the car is turned on or moved
       # - packages/standby.yaml
       # Optional: a WireGuard tunnel home on chosen Wi-Fi networks (or cellular),

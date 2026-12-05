@@ -75,6 +75,11 @@ class TrackerUplink final : public Component,
   uint32_t records_sent() const { return this->records_sent_; }
   uint32_t bytes_sent() const { return this->transport_->bytes_sent(); }
 
+  /// Fired when the server's answer asks the device to stay awake a while.
+  Trigger<> *get_keep_awake_trigger() { return &this->keep_awake_trigger_; }
+  /// Fired with true when an upload the server asked for starts, false when it ends.
+  Trigger<bool> *get_log_upload_trigger() { return &this->log_upload_trigger_; }
+
  protected:
   std::array<uint8_t, 6> mac_{};  // the device's MAC address, sent once per boot where the protocol can
   void enqueue_(const Record &record);
@@ -84,6 +89,9 @@ class TrackerUplink final : public Component,
   void send_();
 
   Transport *transport_{nullptr};
+  Trigger<> keep_awake_trigger_;
+  Trigger<bool> log_upload_trigger_;
+  bool uploading_{false};
   ::trackcodec::Sampler sampler_;
   uint32_t send_interval_{60000};
   uint16_t max_queue_{300};

@@ -41,10 +41,14 @@
 # wake on Wi-Fi stays up for standby_report_time, so a queued update can find
 # it. Needs the configuration's ota entry to have id: device_ota.
 #
-# A "Stay awake" switch (Home Assistant, through the native API, while the
-# dongle is awake on Wi-Fi) holds off sleep for standby_stay_awake, to update
-# it or download its log; it turns itself off then, so a forgotten switch
-# can't drain the car's battery.
+# A "Stay awake for 30min" switch (Home Assistant, through the native API,
+# while the dongle is awake on Wi-Fi; its name carries standby_stay_awake)
+# holds off sleep for that long, to update it; it turns itself off then, so a
+# forgotten switch can't drain the car's battery. The Freematics
+# integration's "Request stay awake (timed)" switch turns it on from Home Assistant
+# even while the dongle sleeps: the request waits for its next batch
+# (uplink-ha-webhook.yaml). An upload of the log (sd-logs-upload.yaml) holds
+# off sleep until it's done.
 #
 # While the cellular module waits for a SIM's first registration (the board
 # package's modem_new_sim_wait: after a power-on, until the first connection),
@@ -68,7 +72,7 @@ substitutions:
   standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
   standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
   standby_report_time: "180"    # s: how long a heartbeat wake waits to report before sleeping again
-  standby_stay_awake: 30min     # the "Stay awake" switch turns itself off after this
+  standby_stay_awake: 30min     # the "Stay awake for ..." switch turns itself off after this (its name says how long)
 
 deep_sleep:
   id: sleeper
@@ -196,6 +200,17 @@ esphome:
             }
 
 interval:
+  - interval: 1s
+    then:
+      # Home Assistant's integration asked it to stay awake (in its answer to
+      # a batch: packages/uplink-ha-webhook.yaml).
+      - if:
+          condition:
+            lambda: return id(keep_awake_requested);
+          then:
+            - lambda: id(keep_awake_requested) = false;
+            - logger.log: { format: "Standby: Home Assistant asked it to stay awake", level: INFO }
+            - switch.turn_on: stay_awake
   - interval: 10s
     then:
       - lambda: |-
@@ -223,7 +238,7 @@ interval:
       - if:
           condition:
             lambda: |-
-              if (id(enter_standby).is_running() || id(stay_awake).state || id(ota_running))
+              if (id(enter_standby).is_running() || id(stay_awake).state || id(ota_running) || id(log_uploading))
                 return false;
               // The SIM's first registration: stay up while the module searches.
               if (id(cell_supervisor).waiting_first_registration()) {
@@ -245,7 +260,7 @@ interval:
 switch:
   - platform: template
     id: stay_awake
-    name: Stay awake
+    name: Stay awake for ${standby_stay_awake}
     icon: mdi:sleep-off
     optimistic: true
     restore_mode: ALWAYS_OFF
@@ -276,54 +291,63 @@ script:
           condition:
             lambda: return id(trips).queued() == 0;
           timeout: 60s
-      - lambda: id(coproc_link).enter_standby();
-      - wait_until:
-          condition:
-            lambda: return id(coproc_link).in_standby();
-          timeout: 5s
-      - delay: 1s                 # the ATLP reply
+      # The answer to that last batch may have asked it to stay awake, or for
+      # the log (an upload starts within a moment of the answer).
+      - delay: 2s
       - if:
           condition:
-            lambda: return id(cell_supervisor).answered();
+            lambda: return id(keep_awake_requested) || id(stay_awake).state || id(log_uploading);
           then:
-            # Out of PPP and CMUX first, then the module's own power-down.
-            - modem.disable:
-            - delay: 5s
-            # The module's own power-down, as Freematics' library sends it
-            - modem.send_at: !lambda 'return std::string("${modem_model}") == "SIM7070" ? "AT+CPOWD=1" : "AT+CPOF";'
-            - delay: 3s
-      # Wake-on-motion at the standby threshold; the minute check reads its flag.
-      - icm426xx.arm_wake:
-          id: motion_sensor
-          threshold: !lambda "return ${standby_motion_mg} / 1000.0f;"
-      - wait_until:
-          condition:
-            lambda: return id(motion_sensor).wake_armed() || !id(motion_sensor).is_present();
-          timeout: 1s
-      - if:
-          condition:
-            lambda: return ${standby_motion_mg} > 0 && id(motion_sensor).wake_armed();
-          then:
-            - logger.log:
-                format: "Motion wake set (%d mg)"
-                args: ["${standby_motion_mg}"]
-      # An update that began while getting ready to sleep finishes first (it
-      # restarts the device when it succeeds).
-      - wait_until:
-          condition:
-            lambda: return !id(ota_running);
-          timeout: 10min
-      - logger.log: { format: "Standby: sleeping", level: INFO }
-      - lambda: |-
-          // Where the checks measure the car's rise from (saved to RTC
-          // memory as the device shuts down for sleep)
-          id(sleep_voltage) = id(battery_voltage).state;
-          // Hold the power key released, the co-processor out of reset and
-          // the buzzer quiet while the ESP32 sleeps (its pins float otherwise).
-          gpio_hold_en(GPIO_NUM_27);
-          gpio_hold_en(GPIO_NUM_15);
-          gpio_hold_en(GPIO_NUM_25);
-          gpio_deep_sleep_hold_en();
-      - deep_sleep.enter:
-          id: sleeper
-          sleep_duration: ${standby_check}s
+            - logger.log: { format: "Standby: not sleeping: asked to stay awake, or for the log", level: INFO }
+          else:
+            - lambda: id(coproc_link).enter_standby();
+            - wait_until:
+                condition:
+                  lambda: return id(coproc_link).in_standby();
+                timeout: 5s
+            - delay: 1s                 # the ATLP reply
+            - if:
+                condition:
+                  lambda: return id(cell_supervisor).answered();
+                then:
+                  # Out of PPP and CMUX first, then the module's own power-down.
+                  - modem.disable:
+                  - delay: 5s
+                  # The module's own power-down, as Freematics' library sends it
+                  - modem.send_at: !lambda 'return std::string("${modem_model}") == "SIM7070" ? "AT+CPOWD=1" : "AT+CPOF";'
+                  - delay: 3s
+            # Wake-on-motion at the standby threshold; the minute check reads its flag.
+            - icm426xx.arm_wake:
+                id: motion_sensor
+                threshold: !lambda "return ${standby_motion_mg} / 1000.0f;"
+            - wait_until:
+                condition:
+                  lambda: return id(motion_sensor).wake_armed() || !id(motion_sensor).is_present();
+                timeout: 1s
+            - if:
+                condition:
+                  lambda: return ${standby_motion_mg} > 0 && id(motion_sensor).wake_armed();
+                then:
+                  - logger.log:
+                      format: "Motion wake set (%d mg)"
+                      args: ["${standby_motion_mg}"]
+            # An update that began while getting ready to sleep finishes first (it
+            # restarts the device when it succeeds).
+            - wait_until:
+                condition:
+                  lambda: return !id(ota_running);
+                timeout: 10min
+            - logger.log: { format: "Standby: sleeping", level: INFO }
+            - lambda: |-
+                // Where the checks measure the car's rise from (saved to RTC
+                // memory as the device shuts down for sleep)
+                id(sleep_voltage) = id(battery_voltage).state;
+                // Hold the power key released, the co-processor out of reset and
+                // the buzzer quiet while the ESP32 sleeps (its pins float otherwise).
+                gpio_hold_en(GPIO_NUM_27);
+                gpio_hold_en(GPIO_NUM_15);
+                gpio_hold_en(GPIO_NUM_25);
+                gpio_deep_sleep_hold_en();
+            - deep_sleep.enter:
+                id: sleeper
+                sleep_duration: ${standby_check}s

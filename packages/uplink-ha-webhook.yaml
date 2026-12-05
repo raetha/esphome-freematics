@@ -11,6 +11,11 @@
 # webhook URL the integration shows when the device is added.
 # Works beside uplink-tracking-server.yaml, to report to both.
 #
+# The integration's requests wait for the next batch (the dongle can't be
+# reached otherwise) and come back in its answer, a letter each: "Request stay
+# awake (timed)" turns on standby.yaml's Stay awake switch; "Request log
+# upload" sends the card's log (sd-logs-upload.yaml).
+#
 # Substitution a device config must set: ha_webhook_url (from a secret, one per
 # dongle: each has its own webhook).
 
@@ -31,3 +36,5 @@ tracker_uplink:
     turn_angle: ${ha_turn_angle}
     heartbeat_interval: ${ha_heartbeat_interval}
     altitude: ${ha_altitude}
+    on_keep_awake_request:
+      - lambda: id(keep_awake_requested) = true;

@@ -229,6 +229,20 @@ void TrackerUplink::loop() {
     this->in_flight_ = 0;
   }
 
+  // Between batches: the transport's own work (an upload), never in the way
+  // of a batch that's due.
+  bool batch_due = !this->backlog_.memory().empty() &&
+                   (this->flush_requested_ || this->backlog_.memory().size() >= this->batch_max_ ||
+                    now - this->last_send_ >= this->send_interval_);
+  this->transport_->background(now, !batch_due || !network::is_connected());
+  if (this->transport_->take_requests() & REQUEST_KEEP_AWAKE)
+    this->keep_awake_trigger_.trigger();
+  bool uploading = this->transport_->uploading();
+  if (uploading != this->uploading_) {
+    this->uploading_ = uploading;
+    this->log_upload_trigger_.trigger(uploading);
+  }
+
   // Records kept on the card come back into memory as the card's writer
   // reads them (it never makes the loop wait).
   if (now - this->last_refill_ >= 1000) {

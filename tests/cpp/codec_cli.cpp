@@ -13,6 +13,8 @@
 //     -> nothing; every record after it (packet, compact, freematics) carries these
 //   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
 //   base64 <hex>  -> the base64 text of those bytes
+//   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty)
+//   logheader <file> <offset> <size>  -> a log chunk's header, as hex
 //   ack <hex> <location_packet_id>  -> accepted count or -1
 //   ackwin <n>, then sent/ack lines (AckWindow) -> per ack, records taken or -1
 //   unix <ddmmyy> <hhmmsscc>        -> Unix seconds
@@ -28,6 +30,7 @@
 //   -> the trip's distance (m, rounded) and top speed (km/h)
 //   queue <capacity> <n> then n ops: push <time> | pop <count> | erase <index>
 //   -> after each op: the record times in order, or "-" when empty, and "full" when full
+#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -132,6 +135,21 @@ int main() {
       size_t len = encode_packet(buf, sizeof(buf), pid, lpid, id, rs.data(), rs.size(), g_codec, &g_last);
       for (size_t i = 0; i < len; i++)
         std::printf("%02x", buf[i]);
+      std::printf("\n");
+    } else if (!std::strcmp(cmd, "requests")) {
+      char answer[32] = "";
+      if (std::scanf("%31s", answer) != 1)
+        answer[0] = '\0';
+      std::printf("%u\n", (unsigned) compact_requests(std::strcmp(answer, "-") ? answer : ""));
+    } else if (!std::strcmp(cmd, "logheader")) {
+      unsigned file = 0;
+      uint32_t offset = 0;
+      uint32_t size = 0;
+      std::scanf("%u %" SCNu32 " %" SCNu32, &file, &offset, &size);
+      uint8_t out[COMPACT_LOG_HEADER];
+      size_t n = compact_log_header(out, static_cast<uint8_t>(file), offset, size);
+      for (size_t i = 0; i < n; i++)
+        std::printf("%02x", out[i]);
       std::printf("\n");
     } else if (!std::strcmp(cmd, "base64")) {
       char hex[2100];

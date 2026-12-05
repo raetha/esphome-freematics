@@ -32,6 +32,8 @@ CONF_HEARTBEAT_INTERVAL = "heartbeat_interval"
 CONF_ALTITUDE = "altitude"
 CONF_FILE_QUEUE_ID = "file_queue_id"
 CONF_TRIP_TRACKER_ID = "trip_tracker_id"
+CONF_ON_KEEP_AWAKE_REQUEST = "on_keep_awake_request"
+CONF_ON_LOG_UPLOAD = "on_log_upload"
 
 # Bump when trackcodec::Record's layout changes, so stored files start afresh.
 RECORD_FORMAT = 5
@@ -69,6 +71,11 @@ BASE_SCHEMA = cv.Schema(
         cv.Optional(CONF_HEARTBEAT_INTERVAL, default="15min"): _seconds,
         # Altitude: a byte or two per located record
         cv.Optional(CONF_ALTITUDE, default=True): cv.boolean,
+        # The server's answer to a batch asked the device to stay awake (Home
+        # Assistant's integration can: the device can't be reached otherwise)
+        cv.Optional(CONF_ON_KEEP_AWAKE_REQUEST): automation.validate_automation({}),
+        # An upload the server asked for started (x: true) or ended (false)
+        cv.Optional(CONF_ON_LOG_UPLOAD): automation.validate_automation({}),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -98,6 +105,12 @@ async def to_code(config):
     cg.add(var.set_send_interval(config[CONF_SEND_INTERVAL]))
     cg.add(var.set_max_queue(config[CONF_MAX_QUEUE]))
     cg.add(var.set_batch_max(config[CONF_BATCH_MAX]))
+    for conf in config.get(CONF_ON_KEEP_AWAKE_REQUEST, []):
+        await automation.build_automation(var.get_keep_awake_trigger(), [], conf)
+    for conf in config.get(CONF_ON_LOG_UPLOAD, []):
+        await automation.build_automation(
+            var.get_log_upload_trigger(), [(cg.bool_, "x")], conf
+        )
     cg.add(
         var.set_sample_config(
             cg.StructInitializer(

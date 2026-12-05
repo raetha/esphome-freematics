@@ -45,7 +45,7 @@ TITLES = {
         "SD card: the tracking server's records (sd-tracking-server.yaml)"
     ),
     "sd-logs.yaml": "SD card: log (sd-logs.yaml)",
-    "sd-logs-download.yaml": "SD card: log download (sd-logs-download.yaml)",
+    "sd-logs-upload.yaml": "SD card: log upload (sd-logs-upload.yaml)",
     "wireguard.yaml": "WireGuard tunnel home (wireguard.yaml)",
     "standby.yaml": "Sleep while parked (standby.yaml)",
 }

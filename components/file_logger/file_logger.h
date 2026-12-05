@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <cstdio>
-#include <memory>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -11,30 +10,10 @@
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
-#ifdef USE_FILE_LOGGER_HTTP
-#include "esphome/components/web_server_base/web_server_base.h"
-#endif
 
 #include "log_line.h"
 
 namespace esphome::file_logger {
-
-class FileLogger;
-
-#ifdef USE_FILE_LOGGER_HTTP
-/// Serves the log files over HTTP: /log (the current one) and /log.1 (the
-/// one before), behind the web server's password. Runs in the HTTP server's
-/// own task, reading the card a block at a time.
-class LogDownloadHandler final : public AsyncWebHandler {
- public:
-  explicit LogDownloadHandler(FileLogger *parent) : parent_(parent) {}
-  bool canHandle(AsyncWebServerRequest *request) const override;
-  void handleRequest(AsyncWebServerRequest *request) override;
-
- protected:
-  FileLogger *parent_;
-};
-#endif
 
 /// Writes the device's log to a file (on an SD card, sd_card), so what happened
 /// away from Wi-Fi can be read later. Lines wait in memory; a low-priority task
@@ -63,12 +42,18 @@ class FileLogger final : public Component {
   /// which begins with a line saying so. Lines logged since are kept.
   void clear() { this->clear_now_.store(true); }
 
-#ifdef USE_FILE_LOGGER_HTTP
-  void set_web_server(web_server_base::WebServerBase *base) { this->web_server_ = base; }
-  /// Sends a log file to an HTTP request (old: the one before the current);
-  /// false when another download is under way.
-  bool send_file(httpd_req_t *req, bool old);
-#endif
+  /// Reading the files elsewhere (an upload): file 0 is the current one, 1
+  /// the one before. Each call opens the file, so a read never sees a file
+  /// renamed under it; generation() tells a reader when the files were
+  /// rotated or cleared since it started, so its offsets mean something else.
+  /// Both run in the caller's task and wait for the card (a few ms each).
+  /// The file's size now; 0 when there's none.
+  uint32_t file_size(uint8_t file);
+  /// Up to max bytes from offset; the count read, or -1 when it can't be read.
+  int read(uint8_t file, uint32_t offset, uint8_t *buf, size_t max);
+  uint32_t generation() const { return this->generation_.load(); }
+  /// Have what's waiting written and synced soon (before a reader starts).
+  void sync() { this->sync_now_.store(true); }
 
  protected:
   static void writer_task_(void *self);
@@ -89,6 +74,7 @@ class FileLogger final : public Component {
   std::atomic<uint32_t> written_{0};
   std::atomic<bool> sync_now_{false};
   std::atomic<bool> clear_now_{false};
+  std::atomic<uint32_t> generation_{0};  // goes up when the files are rotated or cleared
 
   TaskHandle_t task_{nullptr};
   const char *path_{""};
@@ -97,14 +83,9 @@ class FileLogger final : public Component {
   uint32_t flush_interval_{10000};
   uint8_t level_{7};
   bool warned_{false};
-  // Held while the files are renamed, and while one is being downloaded.
+  // Held while the files are renamed or deleted, and while one is read.
   Mutex file_lock_;
-#ifdef USE_FILE_LOGGER_HTTP
-  web_server_base::WebServerBase *web_server_{nullptr};
-  LogDownloadHandler handler_{this};
-  std::unique_ptr<char[]> chunk_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  std::atomic<bool> sending_{false};
-#endif
+  void file_path_(uint8_t file, char *out, size_t size) const;
 };
 
 template<typename... Ts> class ClearAction final : public Action<Ts...>, public Parented<FileLogger> {

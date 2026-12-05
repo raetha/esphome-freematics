@@ -16,6 +16,10 @@
 
 #include "transport.h"
 
+#ifdef USE_FILE_LOGGER
+#include "esphome/components/file_logger/file_logger.h"
+#endif
+
 namespace esphome::tracker_uplink {
 
 /// Posts a body to an HTTPS URL (a Home Assistant webhook) from a task of its
@@ -34,7 +38,10 @@ class WebhookPoster {
   bool post(const uint8_t *body, size_t len);
   /// While a post runs, 0; once it's done, its HTTP status, or -1 when there
   /// was no answer; reading a finished result makes the poster idle again.
-  int take_result();
+  /// answer gets the start of the answer's body (nul-terminated, at most
+  /// ANSWER_MAX characters).
+  int take_result(char *answer = nullptr);
+  static constexpr size_t ANSWER_MAX = 15;
   /// The ESP-IDF error of the last post that got no answer.
   esp_err_t last_error() const { return this->error_.load(); }
   /// Connections the last post opened: 0 it went over the kept one, 1 a new
@@ -56,6 +63,8 @@ class WebhookPoster {
   std::unique_ptr<uint8_t[]> body_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   size_t max_body_{0};
   size_t len_{0};
+  char answer_[ANSWER_MAX + 1]{};  // filled by on_event_, in the poster's task
+  size_t answer_len_{0};
   esp_http_client_handle_t client_{nullptr};
   TaskHandle_t task_handle_{nullptr};
 };
@@ -73,6 +82,17 @@ class WebhookTransport final : public Transport {
   size_t send(const RecordQueue &records, size_t max) override;
   SendResult poll(uint32_t now) override;
   const char *ack_note() const override { return this->ack_note_; }
+  uint8_t take_requests() override {
+    uint8_t requests = this->requests_;
+    this->requests_ = 0;
+    return requests;
+  }
+#ifdef USE_FILE_LOGGER
+  /// Upload this log when Home Assistant asks (over Wi-Fi only).
+  void set_file_logger(file_logger::FileLogger *log) { this->log_ = log; }
+  void background(uint32_t now, bool may_start) override;
+  bool uploading() const override { return this->upload_.active; }
+#endif
   void set_identity(const char *model, const char *firmware, const uint8_t *mac) override {
     this->model_ = model;
     this->firmware_ = firmware;
@@ -88,6 +108,7 @@ class WebhookTransport final : public Transport {
   bool identity_sent_{false};
   bool identity_in_flight_{false};
   void note_connection_(uint32_t now);
+  void take_answer_(const char *answer);
   WebhookPoster poster_;
   uint16_t sequence_{0};
   size_t in_flight_{0};
@@ -97,8 +118,30 @@ class WebhookTransport final : public Transport {
   uint32_t batches_new_{0};
   uint32_t batches_resent_{0};
   uint32_t last_answer_ms_{0};  // 0: none yet
+  uint8_t requests_{0};         // from the answers, until taken
+  bool log_wanted_{false};      // the last answer asked for the log
   char ack_note_[96]{};
   uint8_t buf_[1024];
+#ifdef USE_FILE_LOGGER
+  // Uploads go in chunks of this much of a file, one post at a time.
+  static constexpr size_t LOG_CHUNK = 4096;
+  void start_upload_(uint32_t now);
+  void end_upload_(uint32_t now, const char *why);
+  file_logger::FileLogger *log_{nullptr};
+  std::unique_ptr<uint8_t[]> chunk_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
+  struct {
+    bool active{false};
+    bool in_flight{false};
+    uint8_t file{1};
+    uint32_t offset{0};
+    uint32_t size{0};
+    uint32_t len{0};  // of the chunk in flight
+    uint32_t generation{0};
+    uint32_t retry_at{0};
+    uint32_t started{0};
+    uint32_t bytes{0};
+  } upload_;
+#endif
 };
 
 }  // namespace esphome::tracker_uplink

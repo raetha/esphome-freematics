@@ -32,6 +32,20 @@
 // body as a UTF-8 string, which binary doesn't survive (a third more bytes,
 // small beside the HTTPS overhead of each post).
 //
+// Home Assistant answers a batch it took with 200 and a body that's empty
+// unless requests wait for the device, a letter each (the integration's
+// const.py, REQUEST_*): A stay awake a while, L upload the log (sent with
+// every answer until Home Assistant has it). Other letters are skipped.
+//
+// The log goes to the same webhook, in chunks, over Wi-Fi only:
+//   chunk:  kind (2), file (0 the current one, 1 the one before), offset
+//           (uint32 LE), the file's size (uint32 LE, when the upload began),
+//           then the bytes from offset (none for a file of size 0)
+// the previous file first, then the current one, each from offset 0; Home
+// Assistant answers 200 with the requests waiting (L until the last chunk of
+// the current file), or 409 when a chunk isn't the one it expects (it
+// restarted): the upload starts over.
+//
 // The sequence number goes up with each post, from a random start at each
 // boot. Records arrive in time order, so the integration drops records no newer
 // than the last it took: a batch sent again because its answer was lost. No
@@ -262,5 +276,42 @@ class CompactEncoder {
   const uint8_t *mac_{nullptr};
   bool identity_added_{false};
 };
+
+/// Requests in Home Assistant's answer to a batch (bits).
+inline constexpr uint8_t COMPACT_REQUEST_KEEP_AWAKE = 1 << 0;
+inline constexpr uint8_t COMPACT_REQUEST_UPLOAD_LOG = 1 << 1;
+
+/// The requests in an answer's body (nul-terminated).
+inline uint8_t compact_requests(const char *answer) {
+  uint8_t requests = 0;
+  for (const char *c = answer; *c != '\0'; c++) {
+    switch (*c) {
+      case 'A':
+        requests |= COMPACT_REQUEST_KEEP_AWAKE;
+        break;
+      case 'L':
+        requests |= COMPACT_REQUEST_UPLOAD_LOG;
+        break;
+      default:
+        break;
+    }
+  }
+  return requests;
+}
+
+/// A log chunk's first byte (a batch's is its version, 1).
+inline constexpr uint8_t COMPACT_LOG_CHUNK = 2;
+inline constexpr size_t COMPACT_LOG_HEADER = 10;
+
+/// Write a log chunk's header to out (COMPACT_LOG_HEADER bytes); its data follows.
+inline size_t compact_log_header(uint8_t *out, uint8_t file, uint32_t offset, uint32_t size) {
+  out[0] = COMPACT_LOG_CHUNK;
+  out[1] = file;
+  for (int i = 0; i < 4; i++) {
+    out[2 + i] = static_cast<uint8_t>(offset >> (8 * i));
+    out[6 + i] = static_cast<uint8_t>(size >> (8 * i));
+  }
+  return COMPACT_LOG_HEADER;
+}
 
 }  // namespace trackcodec

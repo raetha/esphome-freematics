@@ -43,5 +43,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: The SD card's `esphome.log` (or the download from `http://<device>.local/log`) covering the problem, at the default DEBUG level, with the names above replaced. Attach the file if it's long.
+      description: The SD card's `esphome.log` (or the one Home Assistant's integration uploaded) covering the problem, at the default DEBUG level, with the names above replaced. Attach the file if it's long.
       render: text

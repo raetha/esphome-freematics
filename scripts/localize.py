@@ -44,7 +44,6 @@ def _blocks(text: str) -> list[tuple[str | None, list[str]]]:
 # What an optional package needs from the device config, for the optional build.
 REQUIRED = {
     "packages/uplink-ha-webhook.yaml": {"ha_webhook_url": "!secret car1_webhook_url"},
-    "packages/sd-logs-download.yaml": {"sd_log_password": "!secret car1_log_password"},
     "packages/wireguard.yaml": {
         "wireguard_address": "!secret car1_wg_address",
         "wireguard_private_key": "!secret car1_wg_private_key",

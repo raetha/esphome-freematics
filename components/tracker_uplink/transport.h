@@ -9,6 +9,12 @@ namespace esphome::tracker_uplink {
 
 using ::trackcodec::RecordQueue;
 
+/// What a server can ask of the device in its answer to a batch (bits).
+enum Request : uint8_t {
+  REQUEST_KEEP_AWAKE = 1 << 0,  // stay awake a while (the server can't reach it otherwise)
+  REQUEST_UPLOAD_LOG = 1 << 1,  // send the log (the transport does, between batches)
+};
+
 /// How a send turned out.
 enum class SendResult : uint8_t {
   PENDING,  // no answer yet
@@ -57,6 +63,15 @@ class Transport {
   virtual const char *device_id() const { return ""; }
   /// Whether the identifier in use is the configured one.
   virtual bool device_id_is_default() const { return true; }
+  /// What the server asked for in its answers since the last call (Request
+  /// bits); 0 when nothing, or the protocol answers with nothing to ask.
+  virtual uint8_t take_requests() { return 0; }
+  /// Each loop while no batch awaits its answer: work of the transport's own
+  /// between batches (an upload). It may start a request only when
+  /// may_start (no batch is due) and must leave ready() true otherwise.
+  virtual void background(uint32_t now, bool may_start) {}
+  /// Whether that work is under way (the device should stay awake for it).
+  virtual bool uploading() const { return false; }
   /// Said after "took N records" in the log: how the last acknowledged batch went ("": nothing to add).
   virtual const char *ack_note() const { return ""; }
   uint32_t bytes_sent() const { return this->bytes_sent_; }

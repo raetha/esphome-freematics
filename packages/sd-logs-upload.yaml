@@ -1,0 +1,16 @@
+# Upload the SD card's log to Home Assistant's Freematics integration when it
+# asks (its "Upload log" switch), without taking the card out: the request
+# waits in Home Assistant for the dongle's next batch, even while it sleeps,
+# and the dongle sends both log files to its webhook in 4 KB chunks, over
+# Wi-Fi only (never cellular), staying awake until they're sent. Home
+# Assistant keeps them for a day behind its login and links them in a
+# notification.
+#
+# Needs sd-logs.yaml and uplink-ha-webhook.yaml (and standby.yaml to stay
+# awake for it).
+
+tracker_uplink:
+  - id: !extend ha_uplink
+    log: card_log
+    on_log_upload:
+      - lambda: id(log_uploading) = x;

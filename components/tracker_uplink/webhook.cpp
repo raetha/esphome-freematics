@@ -2,6 +2,7 @@
 
 #ifdef USE_UPLINK_WEBHOOK
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,9 @@
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#ifdef USE_WIFI
+#include "esphome/components/wifi/wifi_component.h"
+#endif
 
 namespace esphome::tracker_uplink {
 
@@ -55,17 +59,28 @@ bool WebhookPoster::post(const uint8_t *body, size_t len) {
   return true;
 }
 
-int WebhookPoster::take_result() {
+int WebhookPoster::take_result(char *answer) {
   if (this->state_.load() != DONE)
     return 0;
   int status = this->status_.load();
+  if (answer != nullptr)
+    memcpy(answer, this->answer_, sizeof(this->answer_));
   this->state_.store(IDLE);
   return status;
 }
 
 esp_err_t WebhookPoster::on_event_(esp_http_client_event_t *event) {
-  if (event->event_id == HTTP_EVENT_ON_CONNECTED)
-    static_cast<WebhookPoster *>(event->user_data)->connects_++;
+  auto *self = static_cast<WebhookPoster *>(event->user_data);
+  if (event->event_id == HTTP_EVENT_ON_CONNECTED) {
+    self->connects_++;
+  } else if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) {
+    // The answer's body: empty, or a few letters (requests). Kept only up to
+    // ANSWER_MAX; the rest is read and dropped by the client.
+    size_t n = std::min(static_cast<size_t>(event->data_len), ANSWER_MAX - self->answer_len_);
+    memcpy(self->answer_ + self->answer_len_, event->data, n);
+    self->answer_len_ += n;
+    self->answer_[self->answer_len_] = '\0';
+  }
   return ESP_OK;
 }
 
@@ -77,12 +92,16 @@ int WebhookPoster::perform_() {
 }
 
 int WebhookPoster::perform_once_() {
+  this->answer_len_ = 0;
+  this->answer_[0] = '\0';
   esp_http_client_set_post_field(this->client_, reinterpret_cast<const char *>(this->body_.get()),
                                  static_cast<int>(this->len_));
   esp_err_t err = esp_http_client_perform(this->client_);
   if (err != ESP_OK) {
     // A kept connection the server has since closed fails here: once more on a new one.
     esp_http_client_close(this->client_);
+    this->answer_len_ = 0;
+    this->answer_[0] = '\0';
     err = esp_http_client_perform(this->client_);
   }
   if (err != ESP_OK) {
@@ -108,7 +127,14 @@ bool WebhookTransport::setup(size_t batch_max) {
   // A new start begins at a random batch number, so Home Assistant never
   // mistakes the first batches after a restart for ones it has seen.
   this->sequence_ = static_cast<uint16_t>(random_uint32());
-  if (!this->poster_.start(this->url_, sizeof(this->buf_))) {
+  size_t max_body = sizeof(this->buf_);
+#ifdef USE_FILE_LOGGER
+  if (this->log_ != nullptr) {
+    max_body = ::trackcodec::COMPACT_LOG_HEADER + LOG_CHUNK;
+    this->chunk_ = std::make_unique<uint8_t[]>(max_body);  // NOLINT(cppcoreguidelines-avoid-c-arrays)
+  }
+#endif
+  if (!this->poster_.start(this->url_, max_body)) {
     ESP_LOGE(TAG, "Could not start the webhook client");
     return false;
   }
@@ -156,7 +182,8 @@ size_t WebhookTransport::send(const RecordQueue &records, size_t max) {
 }
 
 SendResult WebhookTransport::poll(uint32_t now) {
-  int status = this->poster_.take_result();
+  char answer[WebhookPoster::ANSWER_MAX + 1];
+  int status = this->poster_.take_result(answer);
   if (status == 0)
     return SendResult::PENDING;
   size_t n = this->in_flight_;
@@ -166,6 +193,7 @@ SendResult WebhookTransport::poll(uint32_t now) {
     if (this->identity_in_flight_)
       this->identity_sent_ = true;
     this->note_connection_(now);
+    this->take_answer_(answer);
     return SendResult::ACKED;
   }
   if (status < 0) {
@@ -178,6 +206,124 @@ SendResult WebhookTransport::poll(uint32_t now) {
   }
   return SendResult::FAILED;
 }
+
+void WebhookTransport::take_answer_(const char *answer) {
+  // A letter for each request from Home Assistant (compact.h).
+  static_assert(::trackcodec::COMPACT_REQUEST_KEEP_AWAKE == REQUEST_KEEP_AWAKE);
+  static_assert(::trackcodec::COMPACT_REQUEST_UPLOAD_LOG == REQUEST_UPLOAD_LOG);
+  uint8_t requests = ::trackcodec::compact_requests(answer);
+  bool wanted = requests & REQUEST_UPLOAD_LOG;
+  if ((requests & REQUEST_KEEP_AWAKE) || wanted != this->log_wanted_)
+    ESP_LOGI(TAG, "Home Assistant asks: %s", answer[0] != '\0' ? answer : "nothing more");
+  this->requests_ |= requests;
+  this->log_wanted_ = wanted;
+}
+
+#ifdef USE_FILE_LOGGER
+static bool on_wifi() {
+#ifdef USE_WIFI
+  return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+#else
+  return false;
+#endif
+}
+
+void WebhookTransport::start_upload_(uint32_t now) {
+  this->log_->sync();
+  this->upload_.active = true;
+  this->upload_.in_flight = false;
+  this->upload_.generation = this->log_->generation();
+  this->upload_.file = 1;
+  this->upload_.offset = 0;
+  this->upload_.size = this->log_->file_size(1);
+  this->upload_.retry_at = now;
+  this->upload_.started = now;
+  this->upload_.bytes = 0;
+  ESP_LOGI(TAG, "Uploading the log to Home Assistant over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", this->upload_.size,
+           this->log_->file_size(0));
+}
+
+void WebhookTransport::end_upload_(uint32_t now, const char *why) {
+  ESP_LOGI(TAG, "Log upload %s: %" PRIu32 " bytes in %" PRIu32 " s", why, this->upload_.bytes,
+           (now - this->upload_.started) / 1000);
+  this->upload_.active = false;
+  this->upload_.in_flight = false;
+}
+
+void WebhookTransport::background(uint32_t now, bool may_start) {
+  if (this->log_ == nullptr)
+    return;
+  auto &up = this->upload_;
+  if (up.in_flight) {
+    char answer[WebhookPoster::ANSWER_MAX + 1];
+    int status = this->poster_.take_result(answer);
+    if (status == 0)
+      return;
+    up.in_flight = false;
+    if (status == 409) {
+      // Home Assistant expected another chunk (it restarted): from the start.
+      ESP_LOGW(TAG, "Home Assistant lost the upload's place: starting over");
+      this->start_upload_(now);
+      return;
+    }
+    if (status < 200 || status >= 300) {
+      ESP_LOGW(TAG, "Log upload: %s; trying again in 10 s",
+               status < 0 ? esp_err_to_name(this->poster_.last_error()) : "Home Assistant refused a chunk");
+      up.retry_at = now + 10000;
+      return;
+    }
+    this->take_answer_(answer);
+    up.bytes += up.len;
+    up.offset += up.len;
+    if (up.offset >= up.size) {
+      if (up.file == 0) {
+        this->end_upload_(now, this->log_wanted_ ? "sent, but Home Assistant still asks for it" : "done");
+        // Not again before the next batch's answer asks for it.
+        this->log_wanted_ = false;
+        return;
+      }
+      up.file = 0;
+      up.offset = 0;
+      up.size = this->log_->file_size(0);
+    }
+    if (!this->log_wanted_)
+      this->end_upload_(now, "withdrawn by Home Assistant");
+    return;
+  }
+  if (!up.active) {
+    if (!this->log_wanted_ || !may_start || !on_wifi())
+      return;
+    this->start_upload_(now);
+  }
+  if (!on_wifi()) {
+    // Never over cellular: Home Assistant asks again in its next answer on Wi-Fi.
+    this->end_upload_(now, "stopped: off Wi-Fi");
+    return;
+  }
+  if (!may_start || !this->poster_.idle() || static_cast<int32_t>(now - up.retry_at) < 0)
+    return;
+  if (this->log_->generation() != up.generation) {
+    // The files were rotated or cleared: offsets mean something else now.
+    ESP_LOGI(TAG, "The log rotated during its upload: starting over");
+    this->start_upload_(now);
+  }
+  uint8_t *p = this->chunk_.get();
+  size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size);
+  int n = 0;
+  if (up.offset < up.size) {
+    n = this->log_->read(up.file, up.offset, p + header, std::min<size_t>(LOG_CHUNK, up.size - up.offset));
+    if (n <= 0) {
+      ESP_LOGW(TAG, "Log upload: can't read the card");
+      this->end_upload_(now, "stopped");
+      return;
+    }
+  }
+  if (!this->poster_.post(p, header + n))
+    return;
+  up.len = static_cast<uint32_t>(n);
+  up.in_flight = true;
+}
+#endif
 
 void WebhookTransport::note_connection_(uint32_t now) {
   // Whether Home Assistant (or Home Assistant Cloud) keeps the connection open

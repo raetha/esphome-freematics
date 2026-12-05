@@ -752,6 +752,28 @@ def compact(cli, records, capacity=1024, sequence=7, base=1_700_000_000):
     return int(out[0]), bytes.fromhex(out[1])
 
 
+@pytest.mark.parametrize(
+    ("answer", "bits"),
+    [("-", 0), ("A", 1), ("L", 2), ("AL", 3), ("ZA", 1), ("x", 0)],
+)
+def test_requests_in_home_assistants_answer(cli, answer, bits):
+    # A letter each; letters newer than the firmware are skipped.
+    assert cli(f"requests {answer}\n") == [str(bits)]
+
+
+def test_log_chunk_header(cli):
+    from compact import decode_log_chunk
+
+    header = bytes.fromhex(cli("logheader 1 4096 1048575\n")[0])
+    chunk = decode_log_chunk(header + b"lines")
+    assert (chunk.file, chunk.offset, chunk.size, chunk.data) == (
+        1,
+        4096,
+        1048575,
+        b"lines",
+    )
+
+
 def test_compact_round_trip(cli):
     from compact import decode as decode_compact
 
