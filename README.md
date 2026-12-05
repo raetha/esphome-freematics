@@ -30,7 +30,7 @@ Changes on `dev` to what a device config pulls in are published as pre-releases 
 
 ## Problems
 
-Open an [issue](https://github.com/raetha/esphome-freematics/issues/new/choose) with the SD card's log (`esphome.log`). The log holds no GPS coordinates or Tracking device ID, but it does name your Wi-Fi networks and Traccar server: the form says what to replace before posting, and never to attach the card's `.bin` record queues, which hold every position.
+Open an [issue](https://github.com/raetha/esphome-freematics/issues/new/choose) with the SD card's log (`esphome.log`). The log holds no GPS coordinates, nor the Tracking device ID below `VERBOSE`, but it does name your Wi-Fi networks and Traccar server: the form says what to replace before posting, and never to attach the card's `.bin` record queues, which hold every position.
 
 ## Development
 

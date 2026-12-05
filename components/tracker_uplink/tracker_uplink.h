@@ -65,9 +65,12 @@ class TrackerUplink final : public Component,
   void flush() override { this->flush_requested_ = true; }
 
   /// The device's identifier on its server, changed at run time (a text
-  /// entity); "" goes back to the configured one. Not logged: it's all a
-  /// server needs to take positions as this device.
+  /// entity); "" or the configured identifier goes back to the configured
+  /// one. Not logged: with the server's name, it's all anyone needs to send
+  /// positions as this device.
   bool set_device_id(const std::string &id);
+  /// The identifier in use, for the text entity to show.
+  const char *device_id() const { return this->transport_->device_id(); }
 
   uint32_t records_sent() const { return this->records_sent_; }
   uint32_t bytes_sent() const { return this->transport_->bytes_sent(); }

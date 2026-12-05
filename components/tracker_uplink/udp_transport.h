@@ -4,6 +4,7 @@
 
 #ifdef USE_UPLINK_UDP
 
+#include <cstring>
 #include <memory>
 #include <string>
 
@@ -26,6 +27,8 @@ class UdpTransport : public Transport {
     this->set_device_id("");
   }
   bool set_device_id(const char *id) override;
+  const char *device_id() const override { return this->device_id_; }
+  bool device_id_is_default() const override { return std::strcmp(this->device_id_, this->default_id_) == 0; }
   /// What the logs call the server (a string that lives as long as the program).
   void set_server_name(const char *name) { this->server_name_ = name; }
   const char *server() const override { return this->server_name_; }

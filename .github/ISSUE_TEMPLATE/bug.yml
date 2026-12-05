@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for testing. Issues here are public, so please check what you paste.
-        The logs this firmware writes are meant to be safe to post: they hold no GPS coordinates and no Tracking device ID. They do show your Wi-Fi network names and your Traccar server's name (ESPHome's own Wi-Fi and network messages print them): replace those with placeholders such as `HOME-WIFI` and `my-traccar-server` before posting, the same placeholder for the same name everywhere.
+        The logs this firmware writes are meant to be safe to post: they hold no GPS coordinates, and no Tracking device ID below VERBOSE. They do show your Wi-Fi network names and your Traccar server's name (ESPHome's own Wi-Fi and network messages print them): replace those with placeholders such as `HOME-WIFI` and `my-traccar-server` before posting, the same placeholder for the same name everywhere.
         Never attach the card's record queues (`traccar.bin` and the other `.bin` files): they hold every position the dongle has recorded.
   - type: textarea
     id: what

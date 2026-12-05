@@ -21,9 +21,9 @@
 # OBD dongle; elsewhere, the device type "Teltonika FMB003".
 #
 # A "Tracking device ID" text entity (Home Assistant, through the native API)
-# changes the identifier without building the firmware again, and keeps it
-# through restarts and sleep; cleared, the device goes back to
-# tracking_device_id.
+# shows the identifier in use and changes it without building the firmware
+# again, keeping it through restarts and sleep; cleared, the device goes back
+# to tracking_device_id.
 
 substitutions:
   # tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
@@ -56,11 +56,24 @@ text:
     name: Tracking device ID
     icon: mdi:identifier
     entity_category: config
-    mode: password                    # kept out of the logs, like tracking_device_id
+    mode: text                        # shown, like a hostname (the log has it only at VERBOSE)
     max_length: 32
     pattern: "[ -~]{0,32}"            # printable ASCII; empty: tracking_device_id
     optimistic: true
     restore_value: true               # kept in flash, written only when it changes
     initial_value: ""
     on_value:
-      - lambda: id(tracking).set_device_id(x);
+      # Cleared, or not a valid identifier: show the one in use instead.
+      - lambda: |-
+          id(tracking).set_device_id(x);
+          if (x != id(tracking).device_id())
+            id(tracking_device_id_entity).publish_state(id(tracking).device_id());
+
+esphome:
+  on_boot:
+    # Nothing set from Home Assistant (or cleared): show the configured one.
+    - priority: -100
+      then:
+        - lambda: |-
+            if (id(tracking_device_id_entity).state.empty())
+              id(tracking_device_id_entity).publish_state(id(tracking).device_id());

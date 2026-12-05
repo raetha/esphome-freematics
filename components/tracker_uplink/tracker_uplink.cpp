@@ -32,7 +32,7 @@ bool TrackerUplink::set_device_id(const std::string &id) {
     ESP_LOGW(TAG, "Device ID not changed: 1 to 32 printable ASCII characters, or empty for the configured one");
     return false;
   }
-  if (id.empty()) {
+  if (this->transport_->device_id_is_default()) {
     ESP_LOGD(TAG, "%s device ID: the configured one", this->transport_->server());
   } else {
     ESP_LOGI(TAG, "%s device ID: set at run time, %u characters", this->transport_->server(), (unsigned) id.size());

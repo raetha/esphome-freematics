@@ -53,6 +53,10 @@ class Transport {
   /// characters; "" goes back to the configured one). False when the
   /// identifier isn't valid or the protocol has none.
   virtual bool set_device_id(const char *id) { return false; }
+  /// The identifier in use ("" when the protocol has none).
+  virtual const char *device_id() const { return ""; }
+  /// Whether the identifier in use is the configured one.
+  virtual bool device_id_is_default() const { return true; }
   /// Said after "took N records" in the log: how the last acknowledged batch went ("": nothing to add).
   virtual const char *ack_note() const { return ""; }
   uint32_t bytes_sent() const { return this->bytes_sent_; }
