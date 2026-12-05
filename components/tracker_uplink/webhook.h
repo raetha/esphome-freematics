@@ -125,6 +125,9 @@ class WebhookTransport final : public Transport {
 #ifdef USE_FILE_LOGGER
   // Uploads go in chunks of this much of a file, one post at a time.
   static constexpr size_t LOG_CHUNK = 4096;
+  // At most this much of each file, its end (a log that outgrew its size).
+  static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
+  void begin_file_(uint8_t file);
   void start_upload_(uint32_t now);
   void end_upload_(uint32_t now, const char *why);
   file_logger::FileLogger *log_{nullptr};
@@ -134,8 +137,9 @@ class WebhookTransport final : public Transport {
     bool in_flight{false};
     uint8_t file{1};
     uint32_t offset{0};
-    uint32_t size{0};
-    uint32_t len{0};  // of the chunk in flight
+    uint32_t size{0};  // of what's sent of the file
+    uint32_t base{0};  // where in the file that starts
+    uint32_t len{0};   // of the chunk in flight
     uint32_t generation{0};
     uint32_t retry_at{0};
     uint32_t started{0};

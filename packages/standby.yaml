@@ -47,8 +47,9 @@
 # forgotten switch can't drain the car's battery. The Freematics
 # integration's "Request stay awake (timed)" switch turns it on from Home Assistant
 # even while the dongle sleeps: the request waits for its next batch
-# (uplink-ha-webhook.yaml). An upload of the log (sd-logs-upload.yaml) holds
-# off sleep until it's done.
+# (uplink-ha-webhook.yaml), and if that batch goes over cellular, the dongle
+# keeps it (through sleep too) until it's on Wi-Fi. An upload of the log
+# (sd-logs-upload.yaml) holds off sleep until it's done.
 #
 # While the cellular module waits for a SIM's first registration (the board
 # package's modem_new_sim_wait: after a power-on, until the first connection),
@@ -203,10 +204,12 @@ interval:
   - interval: 1s
     then:
       # Home Assistant's integration asked it to stay awake (in its answer to
-      # a batch: packages/uplink-ha-webhook.yaml).
+      # a batch: packages/uplink-ha-webhook.yaml): on Wi-Fi, where staying
+      # awake lets Device Builder reach it. Asked on cellular, it waits for
+      # Wi-Fi, through sleep too.
       - if:
           condition:
-            lambda: return id(keep_awake_requested);
+            lambda: return id(keep_awake_requested) && wifi::global_wifi_component->is_connected();
           then:
             - lambda: id(keep_awake_requested) = false;
             - logger.log: { format: "Standby: Home Assistant asked it to stay awake", level: INFO }
@@ -296,7 +299,9 @@ script:
       - delay: 2s
       - if:
           condition:
-            lambda: return id(keep_awake_requested) || id(stay_awake).state || id(log_uploading);
+            lambda: |-
+              return (id(keep_awake_requested) && wifi::global_wifi_component->is_connected()) ||
+                     id(stay_awake).state || id(log_uploading);
           then:
             - logger.log: { format: "Standby: not sleeping: asked to stay awake, or for the log", level: INFO }
           else:

@@ -1,6 +1,7 @@
 #include "file_logger.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cinttypes>
 #include <cstring>
 #include <ctime>
@@ -165,7 +166,8 @@ void FileLogger::rotate_() {
   char old[72];
   snprintf(old, sizeof(old), "%s.1", this->path_);
   remove(old);
-  rename(this->path_, old);
+  if (rename(this->path_, old) != 0)
+    ESP_LOGW(TAG, "Can't rotate %s: %s", this->path_, strerror(errno));
   this->open_();
 }
 
@@ -215,8 +217,11 @@ uint32_t FileLogger::file_size(uint8_t file) {
   this->file_path_(file, path, sizeof(path));
   LockGuard guard(this->file_lock_);
   struct stat st{};
-  if (stat(path, &st) != 0)
+  if (stat(path, &st) != 0) {
+    if (errno != ENOENT)
+      ESP_LOGW(TAG, "Can't read the size of %s: %s", path, strerror(errno));
     return 0;
+  }
   return static_cast<uint32_t>(st.st_size);
 }
 

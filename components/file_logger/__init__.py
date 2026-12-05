@@ -6,7 +6,7 @@ empties it."""
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
-from esphome.components import logger
+from esphome.components import esp32, logger
 from esphome.const import CONF_ID, CONF_LEVEL, CONF_PATH
 
 CODEOWNERS = ["@raetha"]
@@ -53,6 +53,10 @@ async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add_define("USE_FILE_LOGGER")
+    # ESPHome builds ESP-IDF without the file system's directory calls unless
+    # a component asks: stat(), rename() and remove() then fail, so the files
+    # would never rotate or clear, and their sizes would read as 0.
+    esp32.require_vfs_dir()
     cg.add(var.set_path(config[CONF_PATH]))
     cg.add(var.set_level(logger.LOG_LEVELS[config[CONF_LEVEL]]))
     cg.add(var.set_max_size(config[CONF_MAX_SIZE]))

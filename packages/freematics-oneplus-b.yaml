@@ -274,8 +274,9 @@ globals:
   - id: lte_blocked              # set by packages/wifi-first.yaml while Wi-Fi is up
     type: bool
     initial_value: "false"
-  - id: keep_awake_requested     # set by an uplink whose server asked it to stay awake; packages/standby.yaml acts on it
+  - id: keep_awake_requested     # set by an uplink whose server asked it to stay awake; packages/standby.yaml acts on it on Wi-Fi
     type: bool
+    restore_value: true          # waits through sleep for Wi-Fi (written only when it changes)
     initial_value: "false"
   - id: log_uploading            # set while packages/sd-logs-upload.yaml sends the log; packages/standby.yaml doesn't sleep
     type: bool

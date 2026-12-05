@@ -233,14 +233,23 @@ void WebhookTransport::start_upload_(uint32_t now) {
   this->upload_.active = true;
   this->upload_.in_flight = false;
   this->upload_.generation = this->log_->generation();
-  this->upload_.file = 1;
-  this->upload_.offset = 0;
-  this->upload_.size = this->log_->file_size(1);
+  this->begin_file_(1);
   this->upload_.retry_at = now;
   this->upload_.started = now;
   this->upload_.bytes = 0;
   ESP_LOGI(TAG, "Uploading the log to Home Assistant over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", this->upload_.size,
-           this->log_->file_size(0));
+           std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
+}
+
+void WebhookTransport::begin_file_(uint8_t file) {
+  uint32_t size = this->log_->file_size(file);
+  this->upload_.file = file;
+  this->upload_.offset = 0;
+  this->upload_.size = std::min(size, LOG_UPLOAD_MAX);
+  this->upload_.base = size - this->upload_.size;
+  if (this->upload_.base > 0)
+    ESP_LOGI(TAG, "Log upload: file %u is %" PRIu32 " bytes; sending its last %" PRIu32, file, size,
+             this->upload_.size);
 }
 
 void WebhookTransport::end_upload_(uint32_t now, const char *why) {
@@ -266,9 +275,16 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       this->start_upload_(now);
       return;
     }
+    if (status >= 400 && status < 500) {
+      // Not a chunk Home Assistant can take: sending it again won't help.
+      ESP_LOGW(TAG, "Home Assistant refused a log chunk (HTTP %d)", status);
+      this->end_upload_(now, "stopped");
+      this->log_wanted_ = false;  // until the next batch's answer asks again
+      return;
+    }
     if (status < 200 || status >= 300) {
       ESP_LOGW(TAG, "Log upload: %s; trying again in 10 s",
-               status < 0 ? esp_err_to_name(this->poster_.last_error()) : "Home Assistant refused a chunk");
+               status < 0 ? esp_err_to_name(this->poster_.last_error()) : "no answer from Home Assistant");
       up.retry_at = now + 10000;
       return;
     }
@@ -282,9 +298,7 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
         this->log_wanted_ = false;
         return;
       }
-      up.file = 0;
-      up.offset = 0;
-      up.size = this->log_->file_size(0);
+      this->begin_file_(0);
     }
     if (!this->log_wanted_)
       this->end_upload_(now, "withdrawn by Home Assistant");
@@ -311,7 +325,7 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
   size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size);
   int n = 0;
   if (up.offset < up.size) {
-    n = this->log_->read(up.file, up.offset, p + header, std::min<size_t>(LOG_CHUNK, up.size - up.offset));
+    n = this->log_->read(up.file, up.base + up.offset, p + header, std::min<size_t>(LOG_CHUNK, up.size - up.offset));
     if (n <= 0) {
       ESP_LOGW(TAG, "Log upload: can't read the card");
       this->end_upload_(now, "stopped");
