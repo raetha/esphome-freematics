@@ -1,0 +1,239 @@
+#pragma once
+// Parsing the co-processor's answers to standard OBD-II requests, as an
+// ELM327-style interface prints them with headers off (ATH0): one line per
+// single-frame answer ("41 2F 7B"), or a byte count and numbered lines for an
+// answer in several frames ("014", "0: 49 02 01 57 50 30", "1: ..."). Several
+// modules may answer one request: each answer is a message of its own. No
+// ESPHome dependencies: tests/cpp builds this on the host.
+
+#include <cstdint>
+#include <cstring>
+
+namespace freematics {
+
+struct ObdMessages {
+  static constexpr uint8_t MAX = 4;
+  static constexpr uint8_t SIZE = 48;
+  uint8_t count;
+  uint8_t len[MAX];
+  uint8_t data[MAX][SIZE];
+};
+
+enum class ObdReply : uint8_t { OBD_REPLY_DATA, OBD_REPLY_NO_DATA, OBD_REPLY_ERROR };
+
+namespace obd_detail {
+
+inline int hex_digit(char c) {
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  return -1;
+}
+
+// The hex digits of [begin, end), spaces skipped; false if anything else is there.
+inline bool hex_only(const char *begin, const char *end, int *digits) {
+  int n = 0;
+  for (const char *p = begin; p < end; p++) {
+    if (*p == ' ')
+      continue;
+    if (hex_digit(*p) < 0)
+      return false;
+    n++;
+  }
+  *digits = n;
+  return true;
+}
+
+inline bool contains(const char *begin, const char *end, const char *word) {
+  size_t n = std::strlen(word);
+  for (const char *p = begin; p + n <= end; p++) {
+    if (std::memcmp(p, word, n) == 0)
+      return true;
+  }
+  return false;
+}
+
+inline void append_hex(const char *begin, const char *end, ObdMessages *out, uint8_t msg) {
+  int high = -1;
+  for (const char *p = begin; p < end; p++) {
+    int d = hex_digit(*p);
+    if (d < 0)
+      continue;
+    if (high < 0) {
+      high = d;
+      continue;
+    }
+    if (out->len[msg] < ObdMessages::SIZE)
+      out->data[msg][out->len[msg]++] = static_cast<uint8_t>(high << 4 | d);
+    high = -1;
+  }
+}
+
+}  // namespace obd_detail
+
+/// Split an answer (the text before its "\r>" prompt) into messages.
+inline ObdReply parse_obd_reply(const char *reply, ObdMessages *out) {
+  using namespace obd_detail;
+  out->count = 0;
+  bool error = false;
+  const char *p = reply;
+  while (*p != '\0') {
+    const char *end = p;
+    while (*end != '\0' && *end != '\r' && *end != '\n')
+      end++;
+    const char *begin = p;
+    p = *end == '\0' ? end : end + 1;
+    while (begin < end && *begin == ' ')
+      begin++;
+    if (begin == end || *begin == '>')
+      continue;
+    if (contains(begin, end, "ERROR") || contains(begin, end, "UNABLE") || contains(begin, end, "STOPPED") ||
+        contains(begin, end, "BUS INIT") || (end - begin == 1 && *begin == '?')) {
+      error = true;
+      continue;
+    }
+    // A numbered line of a long answer: "0:" starts it, "1:" and on go on with it
+    if (end - begin >= 2 && hex_digit(begin[0]) >= 0 && begin[1] == ':') {
+      int digits;
+      if (!hex_only(begin + 2, end, &digits))
+        continue;
+      if (hex_digit(begin[0]) == 0) {
+        if (out->count == ObdMessages::MAX)
+          continue;
+        out->len[out->count++] = 0;
+      } else if (out->count == 0) {
+        continue;
+      }
+      append_hex(begin + 2, end, out, out->count - 1);
+      continue;
+    }
+    int digits;
+    // "NO DATA", "SEARCHING...", an echo with text: no message. An odd count of
+    // digits is a long answer's byte count ("014"), not data.
+    if (!hex_only(begin, end, &digits) || digits % 2 != 0 || digits == 0)
+      continue;
+    if (out->count == ObdMessages::MAX)
+      continue;
+    out->len[out->count] = 0;
+    append_hex(begin, end, out, out->count);
+    out->count++;
+  }
+  if (out->count > 0)
+    return ObdReply::OBD_REPLY_DATA;
+  return error ? ObdReply::OBD_REPLY_ERROR : ObdReply::OBD_REPLY_NO_DATA;
+}
+
+/// The data bytes after "4x pid" in the first message that answers a service
+/// 01 request (service 0x41), or nullptr.
+inline const uint8_t *obd_pid_data(const ObdMessages &msgs, uint8_t pid, uint8_t *len) {
+  for (uint8_t i = 0; i < msgs.count; i++) {
+    if (msgs.len[i] >= 3 && msgs.data[i][0] == 0x41 && msgs.data[i][1] == pid) {
+      *len = static_cast<uint8_t>(msgs.len[i] - 2);
+      return &msgs.data[i][2];
+    }
+  }
+  return nullptr;
+}
+
+/// A supported-PID list (0100, 0120...): every answering module's bits ORed.
+/// Bit 31 is PID base + 1, bit 0 is base + 0x20 (which says whether the next list exists).
+inline bool obd_supported(const ObdMessages &msgs, uint8_t base, uint32_t *bits) {
+  bool any = false;
+  *bits = 0;
+  for (uint8_t i = 0; i < msgs.count; i++) {
+    if (msgs.len[i] >= 6 && msgs.data[i][0] == 0x41 && msgs.data[i][1] == base) {
+      const uint8_t *d = &msgs.data[i][2];
+      *bits |= static_cast<uint32_t>(d[0]) << 24 | static_cast<uint32_t>(d[1]) << 16 |
+               static_cast<uint32_t>(d[2]) << 8 | d[3];
+      any = true;
+    }
+  }
+  return any;
+}
+
+/// Whether a PID is in the supported lists (lists[0] answers 0100, lists[1] 0120...).
+inline bool obd_pid_supported(const uint32_t *lists, uint8_t list_count, uint8_t pid) {
+  if (pid == 0)
+    return true;
+  uint8_t group = static_cast<uint8_t>((pid - 1) / 0x20);
+  if (group >= list_count)
+    return false;
+  return (lists[group] >> (31 - (pid - 1) % 0x20) & 1) != 0;
+}
+
+/// 0101: the check engine light (any module's) and the stored fault count (all modules' together).
+inline bool obd_status(const ObdMessages &msgs, bool *mil, uint8_t *count) {
+  bool any = false;
+  *mil = false;
+  *count = 0;
+  for (uint8_t i = 0; i < msgs.count; i++) {
+    if (msgs.len[i] >= 3 && msgs.data[i][0] == 0x41 && msgs.data[i][1] == 0x01) {
+      uint8_t a = msgs.data[i][2];
+      *mil = *mil || (a & 0x80) != 0;
+      *count = static_cast<uint8_t>(*count + (a & 0x7F));
+      any = true;
+    }
+  }
+  return any;
+}
+
+/// Fault codes from service 03 (stored) or 07 (pending) answers on CAN: after
+/// the service byte (0x43 or 0x47), a count, then two bytes per code. Codes
+/// several modules report come once. Returns how many went into codes.
+inline uint8_t obd_fault_codes(const ObdMessages &msgs, uint8_t service, uint16_t *codes, uint8_t max) {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < msgs.count; i++) {
+    if (msgs.len[i] < 2 || msgs.data[i][0] != static_cast<uint8_t>(service + 0x40))
+      continue;
+    uint8_t listed = msgs.data[i][1];
+    for (uint8_t c = 0; c < listed && 3 + 2 * c < msgs.len[i]; c++) {
+      uint16_t code = static_cast<uint16_t>(msgs.data[i][2 + 2 * c] << 8 | msgs.data[i][3 + 2 * c]);
+      if (code == 0)
+        continue;
+      bool seen = false;
+      for (uint8_t k = 0; k < n; k++)
+        seen = seen || codes[k] == code;
+      if (!seen && n < max)
+        codes[n++] = code;
+    }
+  }
+  return n;
+}
+
+/// A fault code as the car's manual writes it: 0x2404 -> "P2404", 0xC155 -> "U0155".
+inline void obd_code_text(uint16_t code, char out[6]) {
+  static constexpr char LETTERS[] = "PCBU";
+  static constexpr char HEX[] = "0123456789ABCDEF";
+  out[0] = LETTERS[code >> 14];
+  out[1] = HEX[(code >> 12) & 0x3];
+  out[2] = HEX[(code >> 8) & 0xF];
+  out[3] = HEX[(code >> 4) & 0xF];
+  out[4] = HEX[code & 0xF];
+  out[5] = '\0';
+}
+
+/// 0902: the 17-character VIN from the first module that gives one.
+inline bool obd_vin(const ObdMessages &msgs, char out[18]) {
+  for (uint8_t i = 0; i < msgs.count; i++) {
+    const uint8_t *d = msgs.data[i];
+    if (msgs.len[i] < 3 + 17 || d[0] != 0x49 || d[1] != 0x02)
+      continue;
+    // Some modules pad the front with zeros: take the last 17 characters
+    const uint8_t *vin = d + msgs.len[i] - 17;
+    bool ok = true;
+    for (int k = 0; k < 17; k++) {
+      char c = static_cast<char>(vin[k]);
+      ok = ok && ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'));
+      out[k] = c;
+    }
+    out[17] = '\0';
+    if (ok)
+      return true;
+  }
+  return false;
+}
+
+}  // namespace freematics

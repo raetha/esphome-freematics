@@ -16,6 +16,8 @@
 #endif
 
 #include "link_parse.h"
+#include "obd_parse.h"
+#include "esphome/core/preferences.h"
 
 namespace esphome::freematics_link {
 
@@ -34,13 +36,27 @@ enum class Command : uint8_t {
   GNSS_READ,
   GNSS_OFF,
   LOW_POWER,
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+  OBD_ECHO_OFF,  // ATE0 (every OBD_* command comes after this one)
+  OBD_PROTOCOL,  // ATSP6: ISO 15765-4, 500 kbit/s, 11-bit IDs, fixed rather than detected
+#endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
-  OBD_ECHO_OFF,      // ATE0
   OBD_HEADERS_ON,    // ATH1: each frame with its CAN ID
   OBD_SILENT,        // ATCSM1: silent monitoring, if the co-processor has it
-  OBD_PROTOCOL,      // ATSP6: ISO 15765-4, 500 kbit/s, 11-bit IDs, fixed rather than detected
   OBD_MONITOR,       // ATM1: listen
   OBD_MONITOR_STOP,  // ATM0
+#endif
+#ifdef USE_FREEMATICS_OBD
+  // Standard OBD-II requests, read-only (services 01, 03, 07, 09): these do reach the car
+  OBD_HEADERS_OFF,  // ATH0: answers without CAN IDs, long answers as numbered lines
+  OBD_SUPPORTED,    // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
+  OBD_STATUS,       // 0101: check engine light, stored fault count
+  OBD_FUEL,         // 012F: fuel level
+  OBD_HYBRID,       // 015B: hybrid battery remaining
+  OBD_ODOMETER,     // 01A6: odometer
+  OBD_CODES,        // 03: stored fault codes
+  OBD_PENDING,      // 07: pending fault codes
+  OBD_VIN,          // 0902: VIN
 #endif
 };
 
@@ -93,6 +109,33 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
 
+#ifdef USE_FREEMATICS_OBD
+  /// The 12 V reading that tells the OBD port's power from USB, and the levels:
+  /// below min_v the dongle is on USB (no car to ask); below car_on_v the car is off.
+  void set_obd_voltage(sensor::Sensor *s, float min_v, float car_on_v) {
+    this->obd_voltage_ = s;
+    this->obd_min_voltage_ = min_v;
+    this->obd_car_on_voltage_ = car_on_v;
+  }
+  void set_fuel_level_sensor(sensor::Sensor *s) { this->fuel_level_ = s; }
+  void set_hybrid_battery_sensor(sensor::Sensor *s) { this->hybrid_battery_ = s; }
+  void set_odometer_sensor(sensor::Sensor *s) { this->odometer_ = s; }
+  void set_fault_count_sensor(sensor::Sensor *s) { this->fault_count_ = s; }
+#ifdef USE_BINARY_SENSOR
+  void set_check_engine_binary_sensor(binary_sensor::BinarySensor *s) { this->check_engine_ = s; }
+#endif
+#ifdef USE_TEXT_SENSOR
+  void set_vin_text_sensor(text_sensor::TextSensor *s) { this->vin_ = s; }
+  void set_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
+  void set_pending_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
+#endif
+  /// One pass of standard OBD-II requests, one at a time, a second apart: the
+  /// VIN after a power-on, the supported-PID lists for a new car, then the
+  /// values with an entity. Refused on USB power, with the car off, in standby,
+  /// while listening, or after an error answer (until the next restart).
+  void obd_read();
+#endif
+
 #ifdef USE_FREEMATICS_OBD_LISTEN
   /// Listen to the OBD port's CAN bus for this long, sending nothing to the
   /// car: GNSS polling pauses meanwhile, and the co-processor is reset after.
@@ -105,6 +148,13 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void log_no_reply_();
   void handle_reply_(Command cmd, const char *reply);
   void handle_fix_(const char *reply);
+#ifdef USE_FREEMATICS_OBD
+  void obd_send_next_();
+  void obd_answer_(Command cmd, const char *reply);
+  void obd_stop_(const char *why, const char *reply);
+  bool obd_wants_status_() const;
+  void obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service);
+#endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
   void obd_step_(uint32_t now);
   void obd_line_(const char *line);
@@ -175,6 +225,57 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 
   Trigger<Fix> fix_trigger_;
 
+#ifdef USE_FREEMATICS_OBD
+  enum class ObdStep : uint8_t {
+    OBD_STEP_IDLE,
+    OBD_STEP_ECHO,
+    OBD_STEP_HEADERS,
+    OBD_STEP_PROTOCOL,
+    OBD_STEP_VIN,
+    OBD_STEP_SUPPORTED,
+    OBD_STEP_STATUS,
+    OBD_STEP_CODES,
+    OBD_STEP_PENDING,
+    OBD_STEP_FUEL,
+    OBD_STEP_HYBRID,
+    OBD_STEP_ODOMETER,
+    OBD_STEP_DONE,
+  };
+  static constexpr uint8_t OBD_LISTS = 6;  // 0100 to 01A0
+  // What's kept in flash per car: its VIN and which PIDs it answers
+  struct ObdCar {
+    uint32_t vin_hash;
+    uint32_t lists[OBD_LISTS];
+    char vin[18];
+    uint8_t list_count;  // 0: not read yet for this car
+  };
+  ObdCar obd_car_{};
+  ESPPreferenceObject obd_pref_;
+  ::freematics::ObdMessages obd_msgs_{};
+  sensor::Sensor *obd_voltage_{nullptr};
+  sensor::Sensor *fuel_level_{nullptr};
+  sensor::Sensor *hybrid_battery_{nullptr};
+  sensor::Sensor *odometer_{nullptr};
+  sensor::Sensor *fault_count_{nullptr};
+#ifdef USE_BINARY_SENSOR
+  binary_sensor::BinarySensor *check_engine_{nullptr};
+#endif
+#ifdef USE_TEXT_SENSOR
+  text_sensor::TextSensor *vin_{nullptr};
+  text_sensor::TextSensor *fault_codes_{nullptr};
+  text_sensor::TextSensor *pending_fault_codes_{nullptr};
+#endif
+  float obd_min_voltage_{9.0f};
+  float obd_car_on_voltage_{13.2f};
+  uint32_t obd_next_at_{0};  // loop time the next request may go out
+  ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
+  uint8_t obd_list_{0};           // which supported-PID list is being read
+  uint8_t obd_stored_faults_{0};  // this pass's 0101 count
+  bool obd_ready_{false};         // ATE0, ATH0, ATSP6 sent since the co-processor's last reset
+  bool obd_vin_check_{false};     // read the VIN on this boot's first pass (a power-on: maybe another car)
+  bool obd_stopped_{false};       // an error answer: no more requests until a restart
+  bool obd_usb_logged_{false};
+#endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
   static constexpr size_t OBD_IDS = 48;  // distinct CAN IDs counted; more are only added up
   struct ObdId {
@@ -193,6 +294,13 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_standby_after_{false};  // standby was asked for while listening
 #endif
 };
+
+#ifdef USE_FREEMATICS_OBD
+template<typename... Ts> class ObdReadAction : public Action<Ts...>, public Parented<FreematicsLink> {
+ public:
+  void play(const Ts &...x) override { this->parent_->obd_read(); }
+};
+#endif
 
 #ifdef USE_FREEMATICS_OBD_LISTEN
 template<typename... Ts> class ObdListenAction : public Action<Ts...>, public Parented<FreematicsLink> {

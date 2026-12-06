@@ -120,9 +120,6 @@ substitutions:
   # wireguard_on_wifi: "true"       # tunnel up on Wi-Fi
   # wireguard_ssids: ""             # only on these Wi-Fi networks, comma-separated ("home,office"); "": any
   # wireguard_on_cellular: "false"  # tunnel up on cellular too (a handshake about every 2 minutes while it carries traffic)
-
-  # Listening to the OBD port (obd-listen.yaml): to use it, uncomment it under packages: below
-  # obd_listen_time: 60s   # how long one press listens (1s to 10min)
   # End of the settings.
 
 packages:
@@ -148,9 +145,6 @@ packages:
       # Optional: a WireGuard tunnel home on chosen Wi-Fi networks (or cellular),
       # for updates from Device Builder away from home
       # - packages/wireguard.yaml
-      # Optional: a "Listen to the OBD port" button that logs what the car's
-      # CAN bus carries unasked (nothing is sent to the car)
-      # - packages/obd-listen.yaml
 
 external_components:
   - source: github://raetha/esphome-freematics@dev

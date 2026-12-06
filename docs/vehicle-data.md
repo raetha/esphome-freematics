@@ -48,9 +48,9 @@ What's realistic, in order:
 2. **Ask with standard OBD-II requests**, only if the owner decides to allow sending (not built): while the car is on (12 V at 13.2 V or more) and only at the start and end of a trip, one request at a time, a second apart, to the engine controller's physical address rather than the broadcast one. Once, the supported-PID lists (`0100`, `0120`... `01A0`); then VIN (`0902`), fuel level (`012F`), hybrid battery remaining (`015B`, if supported), odometer (`01A6`, if supported). The stock firmware asked every second while driving and detected the protocol on the live bus, the likely causes of its dash alerts.
 3. **Volvo's own data** (doors, locks, windows, tyre pressures, charging state, service) uses manufacturer diagnostic identifiers that aren't publicly documented, and newer Volvos secure some of them: out of reach for now. The cloud integration stays the source for those.
 
-## Asking: standard OBD-II requests (proposed 2026-12-06, not built)
+## Asking: standard OBD-II requests (built 2026-12-06, testing on the Volvo)
 
-The owner's decision (2026-12-06): start reading vehicle data for real, with requests if listening hears nothing, limited to standard OBD-II values (not manufacturer-specific) that can go to a tracking server or the Home Assistant integration. His examples: fuel level, odometer, battery level, and engine fault codes as a scan tool like BlueDriver reads them, which has never upset either car.
+The owner's decision (2026-12-06): start reading vehicle data for real, the Volvo first (if anything goes wrong, it's his car), with requests if listening hears nothing, limited to standard OBD-II values (not manufacturer-specific) that can go to a tracking server or the Home Assistant integration. His examples: fuel level, odometer, battery level, and engine fault codes as a scan tool like BlueDriver reads them, which has never upset either car.
 
 **Why a scan tool doesn't upset the car and the stock firmware may have.** A scan tool sends the same standard requests this would: the OBD-II diagnostic protocol exists for them, and emissions inspections use it on every car. What the stock firmware did differently: it detected the protocol on every start (`COBD::init()` sends requests until something answers, which on a CAN car can mean requests at the wrong protocol or bit rate first), it started from power-up, while the car's modules were waking or the engine cranking, and it asked about 5 values every second for the whole drive. None of that is proven to be the cause (the firmware is closed, and the Subaru's 11-27 light came with nothing but `ATI` and `ATGPSON` sent), but each is avoidable.
 
@@ -60,7 +60,9 @@ The owner's decision (2026-12-06): start reading vehicle data for real, with req
 - Only during a trip (`trip_tracker` has seen the car move) with the 12 V at or above `standby_voltage`, starting a minute after the trip began; never parked, off or about to sleep, so no request wakes a sleeping car. Voltage alone isn't enough: the Volvo's 12 V stays above 13.2 V while it charges with the car off.
 - First the supported-PID lists (`0100`, `0120`, ... until a list says no more), once per car, kept in flash: nothing unsupported is ever asked for.
 - Read-only modes only: 01 (current values), 03 and 07 (stored and pending fault codes), 09 (VIN). Never mode 04 (clearing codes) or anything that writes; like `freematics_link`'s commands, the requests would be a fixed list with no way to send other text.
-- Off unless a package turns it on, and a button for one pass first, before anything automatic.
+- Optional for good, even after testing: off unless `packages/obd-read.yaml` is added (it isn't in the examples while it's tested; bench test 4 has the steps), with a "Read the OBD values" button for one pass before anything automatic.
+- Never on USB power (12 V below `obd_min_voltage`, 9 V): no car would answer, so nothing is sent and nothing logged but one line saying why.
+- Any error answer, or none within 3 s, stops all requests until the dongle restarts.
 
 **When values are read and when they're sent are separate.** The owner (2026-12-06): what goes out, and when (trip start, stop, the parked heartbeat), depends on the value and whether anyone can use it while the car moves; nobody should be looking at Traccar or Home Assistant while driving. A trip's stop is declared 3 minutes after the car stopped, usually with the car already off, so a value can't be asked for then. So the dongle reads at a slow pace during a trip (a minute in, then every few minutes), keeps the latest, and sends it with the records that already go out: the trip start, the stop and heartbeats while parked. Cellular data barely changes (a few bytes per record that carries them), and the bus sees a request every few minutes at most. The start record goes out before the first reading, so it carries the last trip's values, or the values come with the next record after the first reading.
 
@@ -72,9 +74,32 @@ The owner's decision (2026-12-06): start reading vehicle data for real, with req
 | Hybrid battery remaining, % | `015B` | as fuel | start, stop, heartbeat | The Volvo, if it lists it; that's its plug-in battery's charge |
 | Check engine light and fault count | `0101` | a minute into a trip, then every 5 min | start and stop, at once when it changes | |
 | Fault codes | `03`, `07` | only when the count isn't 0, once per trip | with the count | Text such as P2404 |
-| VIN | `0902` | once per car | the integration's device information | Not per record |
+| VIN | `0902` | the first reading after each power-on | the integration's device information | Moving a dongle to another car takes unplugging it, so a power-on asks again; a new VIN (or none) means the supported-PID lists are read again. A wake from sleep doesn't ask |
 
-**Where they go.** Home Assistant's integration: new optional fields in the compact records (the wire format is a contract between the two repositories, versioned by its first byte) and sensors for them; a fault-code change could fire an event for an automation. A tracking server: Teltonika codec 8 IO elements, which Traccar names for some ids (fuel, odometer, fault counts); which ids, and whether GH3000 records can carry them, gets checked against Traccar's decoder before anything is built.
+**Where they go.** Built so far: ESPHome entities (fuel level, hybrid battery, odometer, fault count, check engine light, fault codes, pending fault codes, VIN), which Home Assistant shows through the native API while the dongle is on Wi-Fi. Next, in the records: Home Assistant's integration: new optional fields in the compact records (the wire format is a contract between the two repositories, versioned by its first byte) and sensors for them; a fault-code change could fire an event for an automation. A tracking server: Teltonika codec 8 IO elements, which Traccar names for some ids (fuel, odometer, fault counts); which ids, and whether GH3000 records can carry them, gets checked against Traccar's decoder before anything is built.
 
-**Order:** the listen package first (it may make requests unnecessary for some values). Then the requests on the Volvo, parked and on, with a "Read the OBD values" button for one logged pass; then automatic on the Volvo's drives; the Subaru only after its plug-in drive has settled the 11-27 light.
+**Order:** the listen package first (it may make requests unnecessary for some values). Then the requests on the Volvo, parked and on, with a "Read the OBD values" button for one logged pass; then automatic on the Volvo's drives; the Subaru only after its plug-in drive has settled the 11-27 light. The co-processor's answer format is ELM327's as far as Freematics' library shows; the first test's DEBUG log (each raw answer) confirms it, and the parser (`obd_parse.h`, host-tested) adapts if it differs.
+
+## More standard values, for later
+
+Standard service 01 PIDs (SAE J1979) and other read-only services worth having, so they can be added one at a time, or as optional groups users turn on. Each costs a request per reading and a byte or two per record that carries it; whether a car has one shows in its supported-PID lists, which the dongle already reads. Values that only make sense watched while driving (RPM, throttle, speed) aren't here: nobody watches while driving, and GPS gives speed.
+
+| Group | Value | Request | Why | Worth |
+| --- | --- | --- | --- | --- |
+| Inspection | Readiness monitors (emissions tests complete or not) | `0101`, bytes B to D | Whether the car would pass an emissions inspection now, after a repair or a flat 12 V battery; the same answer the dongle already asks for | High: free with the check engine light |
+| Inspection | Distance and warm-ups since codes were cleared | `0131`, `0130` | Tells a recent battery disconnect or code clearing; inspections check it | High |
+| Inspection | Permanent fault codes | service `0A` | Codes that stay until the car itself confirms a repair, even after clearing | Medium |
+| Faults | Distance and time driven with the light on | `0121`, `014D` | How long a fault has gone unattended | Medium |
+| Faults | Time since codes were cleared | `014E` | As above, in minutes | Low |
+| Environment | Ambient air temperature | `0146` | Outside temperature where the car is, for automations (a cold morning) | Medium |
+| Environment | Barometric pressure | `0133` | Weather or altitude | Low |
+| Engine | Coolant and oil temperature | `0105`, `015C` | A warm or overheating engine; mostly read while driving | Low |
+| Engine | Run time since start, total engine run time | `011F`, `017F` | A hybrid's engine hours (service intervals) | Medium for hybrids |
+| Fuel | Fuel rate | `015E` | Fuel used per trip, if sampled often enough: more requests | Low (needs frequent reading) |
+| Fuel | Fuel type, ethanol percentage | `0151`, `0152` | Once per car: information | Low |
+| Hybrid and EV | Hybrid/EV system data (battery voltage, current) | `019A` | Charging state beyond the percentage, on cars that list it | Medium, untested |
+| Car | Which OBD standard it meets, ECU names, calibration IDs | `011C`, service 09 `0A`, `04` | Device information, once per car | Low |
+| 12 V | Control module voltage | `0142` | Duplicates the dongle's own voltage reading | None |
+
+High value next: the readiness monitors (no extra request) and the distance since codes were cleared. Manufacturer data (Volvo's door locks, tyre pressures, charging state) stays out: it isn't standard, and it needs reverse engineering per make and model.
 

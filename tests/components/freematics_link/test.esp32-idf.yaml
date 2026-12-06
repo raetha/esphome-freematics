@@ -30,6 +30,10 @@ freematics_link:
     ignore_strapping_warning: true
   gnss_interval: 2s
   battery_interval: 60s
+  obd:
+    voltage: battery_volts
+    min_voltage: 9.0
+    car_on_voltage: 13.2
   on_fix:
     - logger.log:
         format: "Fix %.6f,%.6f at %lu"
@@ -53,16 +57,33 @@ sensor:
       name: HDOP
     battery_voltage:
       name: Battery voltage
+      id: battery_volts
+    fuel_level:
+      name: Fuel level
+    hybrid_battery:
+      name: Hybrid battery
+    odometer:
+      name: Odometer
+    fault_count:
+      name: Fault codes stored
 
 binary_sensor:
   - platform: freematics_link
     fix:
       name: GNSS fix
+    check_engine:
+      name: Check engine light
 
 text_sensor:
   - platform: freematics_link
     version:
       name: Co-processor version
+    vin:
+      name: VIN
+    fault_codes:
+      name: Fault codes
+    pending_fault_codes:
+      name: Pending fault codes
 
 time:
   - platform: freematics_link
@@ -75,3 +96,4 @@ button:
     on_press:
       - freematics_link.obd_listen:
           duration: 30s
+      - freematics_link.obd_read:

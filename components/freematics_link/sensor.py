@@ -1,4 +1,5 @@
-"""Sensors from the Freematics co-processor: GNSS position and battery voltage."""
+"""Sensors from the Freematics co-processor: GNSS position and battery voltage,
+and the car's values over OBD-II (with freematics_link's obd: block)."""
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -11,21 +12,30 @@ from esphome.const import (
     CONF_LONGITUDE,
     CONF_SATELLITES,
     CONF_SPEED,
+    DEVICE_CLASS_BATTERY,
     DEVICE_CLASS_DISTANCE,
     DEVICE_CLASS_SPEED,
     DEVICE_CLASS_VOLTAGE,
     STATE_CLASS_MEASUREMENT,
+    STATE_CLASS_TOTAL_INCREASING,
     UNIT_DEGREES,
+    UNIT_KILOMETER,
     UNIT_KILOMETER_PER_HOUR,
     UNIT_METER,
+    UNIT_PERCENT,
     UNIT_VOLT,
 )
 
-from . import CONF_FREEMATICS_LINK_ID, FreematicsLink
+from . import CONF_FREEMATICS_LINK_ID, FreematicsLink, require_obd
 
 DEPENDENCIES = ["freematics_link"]
 
 CONF_HDOP = "hdop"
+CONF_FUEL_LEVEL = "fuel_level"
+CONF_HYBRID_BATTERY = "hybrid_battery"
+CONF_ODOMETER = "odometer"
+CONF_FAULT_COUNT = "fault_count"
+OBD_KEYS = (CONF_FUEL_LEVEL, CONF_HYBRID_BATTERY, CONF_ODOMETER, CONF_FAULT_COUNT)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -63,8 +73,33 @@ CONFIG_SCHEMA = cv.Schema(
             device_class=DEVICE_CLASS_VOLTAGE,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
+        cv.Optional(CONF_FUEL_LEVEL): sensor.sensor_schema(
+            unit_of_measurement=UNIT_PERCENT,
+            icon="mdi:gas-station",
+            accuracy_decimals=0,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        cv.Optional(CONF_HYBRID_BATTERY): sensor.sensor_schema(
+            unit_of_measurement=UNIT_PERCENT,
+            accuracy_decimals=0,
+            device_class=DEVICE_CLASS_BATTERY,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        cv.Optional(CONF_ODOMETER): sensor.sensor_schema(
+            unit_of_measurement=UNIT_KILOMETER,
+            accuracy_decimals=1,
+            device_class=DEVICE_CLASS_DISTANCE,
+            state_class=STATE_CLASS_TOTAL_INCREASING,
+        ),
+        cv.Optional(CONF_FAULT_COUNT): sensor.sensor_schema(
+            icon="mdi:engine-outline",
+            accuracy_decimals=0,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
     }
 )
+
+FINAL_VALIDATE_SCHEMA = require_obd(OBD_KEYS)
 
 
 async def to_code(config):
@@ -78,6 +113,10 @@ async def to_code(config):
         (CONF_SATELLITES, "set_satellites_sensor"),
         (CONF_HDOP, "set_hdop_sensor"),
         (CONF_BATTERY_VOLTAGE, "set_battery_voltage_sensor"),
+        (CONF_FUEL_LEVEL, "set_fuel_level_sensor"),
+        (CONF_HYBRID_BATTERY, "set_hybrid_battery_sensor"),
+        (CONF_ODOMETER, "set_odometer_sensor"),
+        (CONF_FAULT_COUNT, "set_fault_count_sensor"),
     ):
         if conf := config.get(key):
             cg.add(getattr(parent, setter)(await sensor.new_sensor(conf)))

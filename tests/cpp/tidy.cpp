@@ -8,6 +8,7 @@
 #include "trip.h"
 #include "motion.h"
 #include "link_parse.h"
+#include "obd_parse.h"
 #include "backlog.h"
 #include "ring_file.h"
 #include "pending_ops.h"

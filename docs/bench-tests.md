@@ -4,7 +4,7 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; with `sd-logs-upload.yaml`, the integration's "Request log upload" switch fetches it over Wi-Fi). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** tests 1 and 2, which fit into one Subaru drive and one Volvo drive (test 2 can run on the Subaru's dongle just before its drive), then tell Claude the release is ready. Test 3 only if test 2 fails. Test 4 (listening to the OBD port) and test 5 are optional and not release blockers; test 4 on the Volvo only until the Subaru's drive has settled the check engine light question.
+**Before 0.1.0:** tests 1 and 2, which fit into one Subaru drive and one Volvo drive (test 2 can run on the Subaru's dongle just before its drive), then tell Claude the release is ready. Test 3 only if test 2 fails. Test 4 (vehicle data: listening, then asking) and test 5 are optional and not release blockers; test 4 on the Volvo only for now (owner, 2026-12-06), and on the Subaru not before its test 1 drive.
 
 ## 1. A drive in each car on the current `dev`
 
@@ -34,13 +34,17 @@ After a power-on the firmware gives the SIM up to 20 minutes for its first regis
 
 **Send back:** the log (the summary at least, and the first minute: the module and SIM details). The ICCID and IMSI are in it: blank them before posting it anywhere public. Then paste the normal config back.
 
-## 4. Listening to the OBD port (optional; vehicle data, step one)
+## 4. Vehicle data on the Volvo (optional; testing, not in the examples)
 
-Add `- packages/obd-listen.yaml` under `packages:` in the car's config (the Volvo's first; the Subaru's only after test 1's drive) and install. It adds a "Listen to the OBD port" button; nothing else changes, and nothing is sent to the car. With the car parked and on (engine running or "ready"), the dongle on Wi-Fi, press the button in Home Assistant and watch the log in Device Builder (or fetch the card's): the co-processor is set up (fixed 500 kbit/s, silent mode if it has it), listens for 60 s with GNSS readings paused, then is reset and the GNSS starts again.
+Two packages, added under `packages:` in the Volvo's config (the Subaru's only after test 1's drive; neither is in the examples yet). On USB power `obd-read.yaml` asks nothing and says so once in the log.
 
-**Look for:** "OBD listen: reply to ATCSM1" (`OK`, or `?` for no silent mode) and to `ATSP6`; "new CAN ID" lines while it listens; then "OBD listen: done, N frames from M CAN IDs" and a line per ID. Zero frames is a likely answer behind a gateway. Any dash message on the car during or after.
+**4a. Listening, nothing sent:** add `- packages/obd-listen.yaml` and install. With the car parked and on (engine running or "ready"), the dongle on Wi-Fi, press "Listen to the OBD port" in Home Assistant and watch the log in Device Builder (or fetch the card's). The co-processor is set up (fixed 500 kbit/s, silent mode if it has it), listens for 60 s with GNSS readings paused, then is reset and the GNSS starts again. Look for "OBD: reply to ATCSM1" (`OK`, or `?` for no silent mode) and to `ATSP6`; "new CAN ID" lines while it listens; then "OBD listen: done, N frames from M CAN IDs" and a line per ID. Zero frames is a likely answer behind a gateway.
 
-**Send back:** the log from the button press to the summary, and whether the car showed anything. The package can stay in the config.
+**4b. Asking, once, parked:** add `- packages/obd-read.yaml` too, set `logger_level: DEBUG` for this test, install. With the car parked and on, press "Read the OBD values". Expect, about a second apart: "OBD: reading the car's values (13.x V)"; replies to `ATE0`, `ATSP6` (`OK`); "OBD: VIN ..." (after a power-on; a reflash isn't one, so the first press reads the VIN only if the dongle was unplugged and plugged back in, or has never read it); "the car answers fuel level yes/no, hybrid battery ..., odometer ..." with the raw lists (once per car); then "check engine light off, 0 stored fault codes", "pending fault codes: none", "fuel level N %", "hybrid battery N %", "odometer N km" for what the car has, and "OBD: values read". The new entities in Home Assistant show the same. A warning "no more requests until the next restart" means something answered with an error: send the log. Press it twice more a minute apart; nothing on the dash, and no new fault codes, is the result that matters.
+
+**4c. Asking, during drives:** leave both packages in and drive as usual. A minute into each trip and every 5 minutes after, the same pass (without the VIN and lists) shows in the log at INFO. Check the dash, the car's own trip computer and fuel gauge against the entities, and scan the car afterwards if anything shows.
+
+**Send back:** the logs of 4a and 4b from the button press to the summary, a card log of a drive for 4c, and whether the car showed anything at any point. To stop asking, take `obd-read.yaml` out and install.
 
 ## 5. ESPHome 2026.11.2 restarting a module whose SIM stays unready
 

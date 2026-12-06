@@ -146,3 +146,83 @@ def test_can_line(cli):
         "none",
         "none",
     ]
+
+
+# A VIN in three numbered lines, as an ELM327 prints a long answer
+VIN_REPLY = (
+    "014\\r0: 49 02 01 57 50 30\\r1: 5A 5A 5A 39 39 5A 54\\r2: 53 33 39 32 31 32 34"
+)
+
+
+def test_obd_reply(cli):
+    """Answers as an ELM327-style interface prints them with headers off."""
+    assert cli(
+        "obd 41 2F 7B",
+        "obd 412F7B",
+        "obd 41 0D 00\\r41 0D 00",
+        "obd NO DATA",
+        "obd SEARCHING...\\rNO DATA",
+        "obd CAN ERROR",
+        "obd ?",
+        "obd UNABLE TO CONNECT",
+        "obd " + VIN_REPLY,
+        "obd ",
+    ) == [
+        "data | 41 2F 7B",
+        "data | 41 2F 7B",
+        "data | 41 0D 00 | 41 0D 00",
+        "no data",
+        "no data",
+        "error",
+        "error",
+        "error",
+        "data | 49 02 01 57 50 30 5A 5A 5A 39 39 5A 54 53 33 39 32 31 32 34",
+        "no data",
+    ]
+
+
+def test_obd_values(cli):
+    assert cli(
+        "pid 2F 41 2F 7B",
+        "pid A6 41 A6 00 01 E2 40",
+        "pid 5B NO DATA",
+        "pid 2F 41 0D 00",
+    ) == ["7B", "00 01 E2 40", "none", "none"]
+
+
+def test_obd_supported(cli):
+    """Two modules' lists are ORed; the PID's bit counts from the top."""
+    assert cli(
+        "supported 00 41 00 BE 3F A8 13\\r41 00 98 18 80 11",
+        "supported 20 41 00 BE 3F A8 13",
+        "supported A0 41 A0 04 00 00 00",
+    ) == ["BE3FA813", "none", "04000000"]
+
+
+def test_obd_status(cli):
+    """The light from any module; the stored faults of all of them."""
+    assert cli(
+        "status 41 01 82 07 E5 00\\r41 01 01 00 00 00",
+        "status 41 01 00 07 E5 00",
+        "status NO DATA",
+    ) == ["1 3", "0 0", "none"]
+
+
+def test_obd_fault_codes(cli):
+    """CAN answers: count, then two bytes a code; repeats and zero padding dropped."""
+    assert cli(
+        "codes 03 43 02 24 04 04 55",
+        "codes 03 43 02 24 04 04 55\\r43 01 24 04",
+        "codes 03 43 01 C1 55 00 00",
+        "codes 07 47 00",
+        "codes 07 43 01 24 04",
+        "codes 03 014\\r0: 43 04 01 08 01 09\\r1: 01 11 01 15 00 00 00",
+    ) == ["P2404 P0455", "P2404 P0455", "U0155", "", "", "P0108 P0109 P0111 P0115"]
+
+
+def test_obd_vin(cli):
+    assert cli(
+        "vin " + VIN_REPLY,
+        "vin 49 02 01 00 00",
+        "vin NO DATA",
+    ) == ["WP0ZZZ99ZTS392124", "none", "none"]

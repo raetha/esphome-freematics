@@ -9,6 +9,10 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
+#ifdef USE_FREEMATICS_OBD
+#include <esp_system.h>
+#endif
+
 namespace esphome::freematics_link {
 
 static const char *const TAG = "freematics_link";
@@ -30,19 +34,41 @@ static const char *command_text(Command cmd) {
       return "ATGPSOFF\r";
     case Command::LOW_POWER:
       return "ATLP\r";
-#ifdef USE_FREEMATICS_OBD_LISTEN
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
     case Command::OBD_ECHO_OFF:
       return "ATE0\r";
+    case Command::OBD_PROTOCOL:
+      return "ATSP6\r";
+#endif
+#ifdef USE_FREEMATICS_OBD_LISTEN
     case Command::OBD_HEADERS_ON:
       return "ATH1\r";
     case Command::OBD_SILENT:
       return "ATCSM1\r";
-    case Command::OBD_PROTOCOL:
-      return "ATSP6\r";
     case Command::OBD_MONITOR:
       return "ATM1\r";
     case Command::OBD_MONITOR_STOP:
       return "ATM0\r";
+#endif
+#ifdef USE_FREEMATICS_OBD
+    case Command::OBD_HEADERS_OFF:
+      return "ATH0\r";
+    case Command::OBD_STATUS:
+      return "0101\r";
+    case Command::OBD_FUEL:
+      return "012F\r";
+    case Command::OBD_HYBRID:
+      return "015B\r";
+    case Command::OBD_ODOMETER:
+      return "01A6\r";
+    case Command::OBD_CODES:
+      return "03\r";
+    case Command::OBD_PENDING:
+      return "07\r";
+    case Command::OBD_VIN:
+      return "0902\r";
+    case Command::OBD_SUPPORTED:
+      return "0100\r";  // send_() picks the list
 #endif
     default:
       return "";
@@ -53,7 +79,14 @@ static const char *command_text(Command cmd) {
 static int command_len(Command cmd) { return std::max<int>(0, static_cast<int>(strlen(command_text(cmd))) - 1); }
 
 // How long to wait for a reply: the library's own timeouts, with room to spare.
-static uint32_t command_timeout(Command cmd) { return cmd == Command::GNSS_READ ? 300 : 1000; }
+static uint32_t command_timeout(Command cmd) {
+#ifdef USE_FREEMATICS_OBD
+  // Requests to the car: the library allows OBD_TIMEOUT_LONG for a long answer
+  if (cmd >= Command::OBD_HEADERS_OFF)
+    return 3000;
+#endif
+  return cmd == Command::GNSS_READ ? 300 : 1000;
+}
 
 void FreematicsLink::enter_standby() {
   if (this->state_ == State::STANDBY_GNSS_OFF || this->state_ == State::STANDBY_LOW_POWER ||
@@ -70,6 +103,9 @@ void FreematicsLink::enter_standby() {
   }
   this->obd_listen_ms_ = 0;
 #endif
+#ifdef USE_FREEMATICS_OBD
+  this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+#endif
   ESP_LOGI(TAG, "Standby: GNSS off, co-processor to low power");
   this->state_ = State::STANDBY_GNSS_OFF;
 }
@@ -85,6 +121,18 @@ void FreematicsLink::setup() {
   }
   this->state_ = State::RESETTING;
   this->state_since_ = now_ms();
+#ifdef USE_FREEMATICS_OBD
+  this->obd_pref_ = global_preferences->make_preference<ObdCar>(fnv1_hash("freematics_link_obd_car"));
+  if (!this->obd_pref_.load(&this->obd_car_))
+    this->obd_car_ = ObdCar{};
+  // Moving a dongle to another car takes unplugging it: after a power-on, the
+  // first pass asks which car this is
+  this->obd_vin_check_ = esp_reset_reason() == ESP_RST_POWERON || this->obd_car_.list_count == 0;
+#ifdef USE_TEXT_SENSOR
+  if (this->vin_ != nullptr && this->obd_car_.vin[0] != '\0' && !this->obd_vin_check_)
+    this->vin_->publish_state(this->obd_car_.vin);
+#endif
+#endif
 }
 
 void FreematicsLink::dump_config() {
@@ -124,6 +172,18 @@ void FreematicsLink::dump_config() {
 
 void FreematicsLink::send_(Command cmd) {
   this->rx_len_ = 0;
+#ifdef USE_FREEMATICS_OBD
+  if (cmd == Command::OBD_SUPPORTED) {
+    // 0100, 0120 ... 01A0: the list after the last one read
+    static constexpr char HEX[] = "0123456789ABCDEF";
+    uint8_t base = static_cast<uint8_t>(this->obd_list_ * 0x20);
+    char text[] = {'0', '1', HEX[base >> 4], HEX[base & 0xF], '\r', '\0'};
+    this->write_str(text);
+    this->pending_ = cmd;
+    this->sent_at_ = now_ms();
+    return;
+  }
+#endif
   this->write_str(command_text(cmd));
   this->pending_ = cmd;
   this->sent_at_ = now_ms();
@@ -172,9 +232,14 @@ void FreematicsLink::loop() {
         this->gnss_misses_ = 0;
         this->gnss_replies_++;
         ESP_LOGV(TAG, "GNSS: %s", this->rx_);  // every couple of seconds: verbose only
-#ifdef USE_FREEMATICS_OBD_LISTEN
+#ifdef USE_FREEMATICS_OBD
+      } else if (cmd >= Command::OBD_HEADERS_OFF) {
+        ESP_LOGD(TAG, "OBD: %.*s answered: %s", cmd == Command::OBD_SUPPORTED ? 0 : command_len(cmd), command_text(cmd),
+                 this->rx_);
+#endif
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
       } else if (cmd >= Command::OBD_ECHO_OFF) {
-        ESP_LOGI(TAG, "OBD listen: reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
+        ESP_LOGI(TAG, "OBD: reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
 #endif
       } else {
         ESP_LOGD(TAG, "Reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
@@ -187,6 +252,15 @@ void FreematicsLink::loop() {
   if (this->pending_ != Command::NONE) {
     if (now - this->sent_at_ < command_timeout(this->pending_))
       return;
+#ifdef USE_FREEMATICS_OBD
+    if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE && this->pending_ >= Command::OBD_ECHO_OFF) {
+      this->rx_[this->rx_len_] = '\0';
+      this->pending_ = Command::NONE;
+      this->obd_stop_("no answer", this->rx_);
+      this->rx_len_ = 0;
+      return;
+    }
+#endif
     this->log_no_reply_();
     this->pending_ = Command::NONE;
     this->rx_len_ = 0;
@@ -194,6 +268,9 @@ void FreematicsLink::loop() {
 
   switch (this->state_) {
     case State::RESETTING:
+#ifdef USE_FREEMATICS_OBD
+      this->obd_ready_ = false;  // a reset clears the co-processor's OBD settings
+#endif
       if (this->reset_pin_ != nullptr && now - this->state_since_ >= 50)
         this->reset_pin_->digital_write(true);
       if (now - this->state_since_ >= 1000) {  // give the co-processor time to start
@@ -257,6 +334,13 @@ void FreematicsLink::loop() {
   }
 #endif
 
+#ifdef USE_FREEMATICS_OBD
+  // A request goes out between GNSS reads, at least a second after the last answer
+  if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE && now - this->obd_next_at_ < 0x80000000u) {
+    this->obd_send_next_();
+    return;
+  }
+#endif
   if (this->gnss_interval_ != 0 && this->gnss_restart_ != 0 && now - this->gnss_since_ >= this->gnss_restart_) {
     // Indoors this happens every gnss_restart without harm; outdoors it
     // recovers a receiver that stopped producing fixes.
@@ -337,6 +421,10 @@ void FreematicsLink::handle_reply_(Command cmd, const char *reply) {
       this->handle_fix_(reply);
       break;
     default:
+#ifdef USE_FREEMATICS_OBD
+      if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE && cmd >= Command::OBD_ECHO_OFF)
+        this->obd_answer_(cmd, reply);
+#endif
       break;
   }
 }
@@ -516,6 +604,300 @@ void FreematicsLink::obd_summary_() {
     ESP_LOGI(TAG, "OBD listen: ID %" PRIX32 ": %" PRIu32 " frames, last %s", known.id, known.count, hex);
   }
 }
+#endif
+
+#ifdef USE_FREEMATICS_OBD
+void FreematicsLink::obd_read() {
+  if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
+    return;
+  if (this->obd_stopped_) {
+    ESP_LOGI(TAG, "OBD: not asking the car: an earlier answer was an error (until the next restart)");
+    return;
+  }
+  float volts = this->obd_voltage_ != nullptr ? this->obd_voltage_->state : NAN;
+  if (std::isnan(volts)) {
+    ESP_LOGI(TAG, "OBD: not asking the car: no 12 V reading yet");
+    return;
+  }
+  if (volts < this->obd_min_voltage_) {
+    // On USB there's no car to answer: say why once, then stay quiet
+    if (!this->obd_usb_logged_)
+      ESP_LOGI(TAG, "OBD: not asking: the dongle is powered over USB (%.1f V), not the OBD port", volts);
+    this->obd_usb_logged_ = true;
+    return;
+  }
+  if (volts < this->obd_car_on_voltage_) {
+    ESP_LOGI(TAG, "OBD: not asking: the car looks off (%.1f V, on from %.1f V)", volts, this->obd_car_on_voltage_);
+    return;
+  }
+  if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&
+      this->state_ != State::GNSS_RESTARTING) {
+    ESP_LOGI(TAG, "OBD: not asking: the co-processor link isn't running (starting, listening or in standby)");
+    return;
+  }
+  ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", volts);
+  this->obd_pass_ = ObdStep::OBD_STEP_ECHO;
+  this->obd_next_at_ = now_ms();
+}
+
+bool FreematicsLink::obd_wants_status_() const {
+  bool wants = this->fault_count_ != nullptr;
+#ifdef USE_BINARY_SENSOR
+  wants = wants || this->check_engine_ != nullptr;
+#endif
+#ifdef USE_TEXT_SENSOR
+  wants = wants || this->fault_codes_ != nullptr;
+#endif
+  return wants;
+}
+
+// Sends the pass's next command, skipping steps with nothing to ask.
+void FreematicsLink::obd_send_next_() {
+  const uint32_t *lists = this->obd_car_.lists;
+  uint8_t count = this->obd_car_.list_count;
+  while (true) {
+    switch (this->obd_pass_) {
+      case ObdStep::OBD_STEP_IDLE:
+        return;
+      case ObdStep::OBD_STEP_ECHO:
+        if (this->obd_ready_) {
+          this->obd_pass_ = ObdStep::OBD_STEP_VIN;
+          continue;
+        }
+        this->obd_pass_ = ObdStep::OBD_STEP_HEADERS;
+        this->send_(Command::OBD_ECHO_OFF);
+        return;
+      case ObdStep::OBD_STEP_HEADERS:
+        this->obd_pass_ = ObdStep::OBD_STEP_PROTOCOL;
+        this->send_(Command::OBD_HEADERS_OFF);
+        return;
+      case ObdStep::OBD_STEP_PROTOCOL:
+        this->obd_pass_ = ObdStep::OBD_STEP_VIN;
+        this->send_(Command::OBD_PROTOCOL);
+        return;
+      case ObdStep::OBD_STEP_VIN:
+        this->obd_list_ = 0;
+        this->obd_pass_ = ObdStep::OBD_STEP_SUPPORTED;
+        if (!this->obd_vin_check_)
+          continue;
+        this->send_(Command::OBD_VIN);
+        return;
+      case ObdStep::OBD_STEP_SUPPORTED:
+        if (this->obd_car_.list_count != 0) {
+          this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+          continue;
+        }
+        this->send_(Command::OBD_SUPPORTED);  // its answer moves on to the next list or STATUS
+        return;
+      case ObdStep::OBD_STEP_STATUS:
+        this->obd_pass_ = ObdStep::OBD_STEP_CODES;
+        this->obd_stored_faults_ = 0;
+        if (!this->obd_wants_status_() || !::freematics::obd_pid_supported(lists, count, 0x01))
+          continue;
+        this->send_(Command::OBD_STATUS);
+        return;
+      case ObdStep::OBD_STEP_CODES:
+        this->obd_pass_ = ObdStep::OBD_STEP_PENDING;
+#ifdef USE_TEXT_SENSOR
+        if (this->fault_codes_ != nullptr && this->obd_stored_faults_ != 0) {
+          this->send_(Command::OBD_CODES);
+          return;
+        }
+#endif
+        continue;
+      case ObdStep::OBD_STEP_PENDING:
+        this->obd_pass_ = ObdStep::OBD_STEP_FUEL;
+#ifdef USE_TEXT_SENSOR
+        if (this->pending_fault_codes_ != nullptr) {
+          this->send_(Command::OBD_PENDING);
+          return;
+        }
+#endif
+        continue;
+      case ObdStep::OBD_STEP_FUEL:
+        this->obd_pass_ = ObdStep::OBD_STEP_HYBRID;
+        if (this->fuel_level_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0x2F))
+          continue;
+        this->send_(Command::OBD_FUEL);
+        return;
+      case ObdStep::OBD_STEP_HYBRID:
+        this->obd_pass_ = ObdStep::OBD_STEP_ODOMETER;
+        if (this->hybrid_battery_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0x5B))
+          continue;
+        this->send_(Command::OBD_HYBRID);
+        return;
+      case ObdStep::OBD_STEP_ODOMETER:
+        this->obd_pass_ = ObdStep::OBD_STEP_DONE;
+        if (this->odometer_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0xA6))
+          continue;
+        this->send_(Command::OBD_ODOMETER);
+        return;
+      case ObdStep::OBD_STEP_DONE:
+        ESP_LOGI(TAG, "OBD: values read");
+        this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+        return;
+    }
+  }
+}
+
+void FreematicsLink::obd_stop_(const char *why, const char *reply) {
+  // Something unexpected from the car or the co-processor: stop asking until a
+  // restart rather than try again on a bus that may not want it
+  ESP_LOGW(TAG, "OBD: %s (\"%s\"); no more requests until the next restart", why, reply);
+  this->obd_stopped_ = true;
+  this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+}
+
+void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
+  this->obd_next_at_ = now_ms() + 1000;
+  if (cmd < Command::OBD_HEADERS_OFF || cmd == Command::OBD_HEADERS_OFF) {
+    // ATE0, ATSP6, ATH0: set-up, answered "OK" by the co-processor itself
+    if (std::strstr(reply, "OK") == nullptr) {
+      this->obd_stop_("the co-processor refused its OBD set-up", reply);
+      return;
+    }
+    if (cmd == Command::OBD_PROTOCOL)
+      this->obd_ready_ = true;
+    this->obd_next_at_ = now_ms();
+    return;
+  }
+  ::freematics::ObdMessages &msgs = this->obd_msgs_;
+  ::freematics::ObdReply kind = ::freematics::parse_obd_reply(reply, &msgs);
+  if (kind == ::freematics::ObdReply::OBD_REPLY_ERROR) {
+    this->obd_stop_("error answer", reply);
+    return;
+  }
+  bool none = kind == ::freematics::ObdReply::OBD_REPLY_NO_DATA;
+  switch (cmd) {
+    case Command::OBD_VIN: {
+      this->obd_vin_check_ = false;
+      char vin[18];
+      if (none || !::freematics::obd_vin(msgs, vin)) {
+        // Without a VIN there's no telling the car: read its lists again
+        ESP_LOGI(TAG, "OBD: no VIN from this car; reading which values it has");
+        this->obd_car_.list_count = 0;
+        break;
+      }
+      uint32_t hash = fnv1_hash(vin);
+      if (this->obd_car_.list_count != 0 && hash != this->obd_car_.vin_hash) {
+        ESP_LOGI(TAG, "OBD: a different car (VIN %s); reading which values it has", vin);
+        this->obd_car_.list_count = 0;
+      } else {
+        ESP_LOGI(TAG, "OBD: VIN %s", vin);
+      }
+      this->obd_car_.vin_hash = hash;
+      std::memcpy(this->obd_car_.vin, vin, sizeof(vin));
+#ifdef USE_TEXT_SENSOR
+      if (this->vin_ != nullptr)
+        this->vin_->publish_state(vin);
+#endif
+      break;
+    }
+    case Command::OBD_SUPPORTED: {
+      uint32_t bits = 0;
+      uint8_t base = static_cast<uint8_t>(this->obd_list_ * 0x20);
+      if (none || !::freematics::obd_supported(msgs, base, &bits)) {
+        if (this->obd_list_ == 0) {
+          this->obd_stop_("no list of supported values", reply);
+          return;
+        }
+        bits = 0;
+      }
+      this->obd_car_.lists[this->obd_list_] = bits;
+      // Bit 0 says whether the next list exists
+      if ((bits & 1) != 0 && this->obd_list_ + 1 < OBD_LISTS) {
+        this->obd_list_++;
+        break;
+      }
+      this->obd_car_.list_count = static_cast<uint8_t>(this->obd_list_ + 1);
+      for (uint8_t i = this->obd_list_ + 1; i < OBD_LISTS; i++)
+        this->obd_car_.lists[i] = 0;
+      this->obd_pref_.save(&this->obd_car_);
+      ESP_LOGI(TAG,
+               "OBD: the car answers fuel level %s, hybrid battery %s, odometer %s, check engine status %s "
+               "(lists %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 ")",
+               YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x2F)),
+               YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x5B)),
+               YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0xA6)),
+               YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x01)),
+               this->obd_car_.lists[0], this->obd_car_.lists[1], this->obd_car_.lists[2], this->obd_car_.lists[3],
+               this->obd_car_.lists[4], this->obd_car_.lists[5]);
+      this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+      break;
+    }
+    case Command::OBD_STATUS: {
+      bool mil = false;
+      uint8_t faults = 0;
+      if (none || !::freematics::obd_status(msgs, &mil, &faults))
+        break;
+      this->obd_stored_faults_ = faults;
+      ESP_LOGI(TAG, "OBD: check engine light %s, %u stored fault codes", ONOFF(mil), faults);
+#ifdef USE_BINARY_SENSOR
+      if (this->check_engine_ != nullptr)
+        this->check_engine_->publish_state(mil);
+#endif
+      if (this->fault_count_ != nullptr)
+        this->fault_count_->publish_state(faults);
+#ifdef USE_TEXT_SENSOR
+      if (faults == 0 && this->fault_codes_ != nullptr && this->fault_codes_->get_state() != "none")
+        this->fault_codes_->publish_state("none");
+#endif
+      break;
+    }
+#ifdef USE_TEXT_SENSOR
+    case Command::OBD_CODES:
+      this->obd_publish_codes_(this->fault_codes_, 0x03);
+      break;
+    case Command::OBD_PENDING:
+      this->obd_publish_codes_(this->pending_fault_codes_, 0x07);
+      break;
+#endif
+    case Command::OBD_FUEL:
+    case Command::OBD_HYBRID: {
+      uint8_t len = 0;
+      const uint8_t *d =
+          none ? nullptr : ::freematics::obd_pid_data(msgs, cmd == Command::OBD_FUEL ? 0x2F : 0x5B, &len);
+      if (d == nullptr || len < 1)
+        break;
+      float percent = d[0] * 100.0f / 255.0f;
+      ESP_LOGI(TAG, "OBD: %s %.0f %%",
+               cmd == Command::OBD_FUEL ? LOG_STR_LITERAL("fuel level") : LOG_STR_LITERAL("hybrid battery"), percent);
+      (cmd == Command::OBD_FUEL ? this->fuel_level_ : this->hybrid_battery_)->publish_state(percent);
+      break;
+    }
+    case Command::OBD_ODOMETER: {
+      uint8_t len = 0;
+      const uint8_t *d = none ? nullptr : ::freematics::obd_pid_data(msgs, 0xA6, &len);
+      if (d == nullptr || len < 4)
+        break;
+      float km = encode_uint32(d[0], d[1], d[2], d[3]) / 10.0f;
+      ESP_LOGI(TAG, "OBD: odometer %.1f km", km);
+      this->odometer_->publish_state(km);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+#ifdef USE_TEXT_SENSOR
+void FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service) {
+  if (sensor == nullptr)
+    return;
+  static constexpr uint8_t MAX_CODES = 8;
+  uint16_t codes[MAX_CODES];
+  uint8_t n = ::freematics::obd_fault_codes(this->obd_msgs_, service, codes, MAX_CODES);
+  char text[MAX_CODES * 6 + 1] = "none";
+  for (uint8_t i = 0; i < n; i++) {
+    ::freematics::obd_code_text(codes[i], text + 6 * i);
+    text[6 * i + 5] = i + 1 < n ? ' ' : '\0';
+  }
+  ESP_LOGI(TAG, "OBD: %s fault codes: %s", service == 0x03 ? LOG_STR_LITERAL("stored") : LOG_STR_LITERAL("pending"),
+           text);
+  if (sensor->get_state() != text)
+    sensor->publish_state(text);
+}
+#endif
 #endif
 
 }  // namespace esphome::freematics_link

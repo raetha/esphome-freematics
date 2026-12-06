@@ -6,7 +6,9 @@ ATGPS, and ATGPSOFF and ATLP before sleeping); there is no way to send it
 anything else, so nothing reaches the bus. A config that uses the
 freematics_link.obd_listen action also gets the commands that make the
 co-processor listen to the OBD port (ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0):
-still no request to the car.
+still no request to the car. Its obd: block and freematics_link.obd_read
+action add standard OBD-II requests (read-only services 01, 03, 07 and 09),
+which do reach the car: see docs/vehicle-data.md.
 """
 
 import subprocess
@@ -14,9 +16,11 @@ from pathlib import Path
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
+import esphome.final_validate as fv
 from esphome import automation, pins
-from esphome.components import uart
+from esphome.components import sensor, uart
 from esphome.const import CONF_DURATION, CONF_ID, CONF_RESET_PIN
+from esphome.core import CORE
 
 DOMAIN = "freematics_link"
 CODEOWNERS = ["@raetha"]
@@ -28,10 +32,17 @@ CONF_GNSS_INTERVAL = "gnss_interval"
 CONF_BATTERY_INTERVAL = "battery_interval"
 CONF_GNSS_RESTART = "gnss_restart"
 CONF_ON_FIX = "on_fix"
+CONF_OBD = "obd"
+CONF_VOLTAGE = "voltage"
+CONF_MIN_VOLTAGE = "min_voltage"
+CONF_CAR_ON_VOLTAGE = "car_on_voltage"
 
 freematics_link_ns = cg.esphome_ns.namespace("freematics_link")
 FreematicsLink = freematics_link_ns.class_(
     "FreematicsLink", cg.Component, uart.UARTDevice
+)
+ObdReadAction = freematics_link_ns.class_(
+    "ObdReadAction", automation.Action, cg.Parented.template(FreematicsLink)
 )
 ObdListenAction = freematics_link_ns.class_(
     "ObdListenAction", automation.Action, cg.Parented.template(FreematicsLink)
@@ -58,6 +69,17 @@ CONFIG_SCHEMA = (
             # No fix this long: the GNSS is switched off and on again (0s: never)
             cv.Optional(CONF_GNSS_RESTART, default="10min"): _interval_or_off,
             cv.Optional(CONF_ON_FIX): automation.validate_automation({}),
+            # Standard OBD-II requests: off unless this block is given
+            cv.Optional(CONF_OBD): cv.Schema(
+                {
+                    # The 12 V reading that tells the OBD port's power from USB
+                    cv.Required(CONF_VOLTAGE): cv.use_id(sensor.Sensor),
+                    # Below: powered over USB, no car to ask
+                    cv.Optional(CONF_MIN_VOLTAGE, default=9.0): cv.float_,
+                    # Below: the car is off; nothing is asked
+                    cv.Optional(CONF_CAR_ON_VOLTAGE, default=13.2): cv.float_,
+                }
+            ),
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -111,6 +133,14 @@ async def to_code(config):
     cg.add(var.set_gnss_interval(config[CONF_GNSS_INTERVAL].total_milliseconds))
     cg.add(var.set_gnss_restart(config[CONF_GNSS_RESTART].total_milliseconds))
     cg.add(var.set_battery_interval(config[CONF_BATTERY_INTERVAL].total_milliseconds))
+    if obd := config.get(CONF_OBD):
+        cg.add_define("USE_FREEMATICS_OBD")
+        voltage = await cg.get_variable(obd[CONF_VOLTAGE])
+        cg.add(
+            var.set_obd_voltage(
+                voltage, obd[CONF_MIN_VOLTAGE], obd[CONF_CAR_ON_VOLTAGE]
+            )
+        )
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
 
@@ -139,4 +169,39 @@ async def obd_listen_to_code(config, action_id, template_arg, args):
     await cg.register_parented(var, config[CONF_ID])
     duration = await cg.templatable(config[CONF_DURATION], args, cg.uint32)
     cg.add(var.set_duration(duration))
+    return var
+
+
+def require_obd(keys: tuple[str, ...]):
+    """A final check for the OBD entities and action: they need the obd: block,
+    which is what turns the requests on (freematics_link is this hub, not
+    another component's config)."""
+
+    def check(config):
+        if not any(key in config for key in keys):
+            return config
+        link = fv.full_config.get().get(DOMAIN, {})
+        if CONF_OBD not in link:
+            raise cv.Invalid(
+                f"{', '.join(k for k in keys if k in config)} needs an obd: block "
+                "in freematics_link, which turns on the requests to the car"
+            )
+        return config
+
+    return check
+
+
+@automation.register_action(
+    "freematics_link.obd_read",
+    ObdReadAction,
+    cv.Schema({cv.GenerateID(): cv.use_id(FreematicsLink)}),
+)
+async def obd_read_to_code(config, action_id, template_arg, args):
+    # This hub's own config, which to_code can only reach through CORE
+    if CONF_OBD not in CORE.config.get(DOMAIN, {}):
+        raise cv.Invalid(
+            "freematics_link.obd_read needs an obd: block in freematics_link"
+        )
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
     return var

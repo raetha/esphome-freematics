@@ -1,0 +1,96 @@
+# Testing: read the car's values with standard OBD-II requests (fuel level,
+# odometer, a hybrid's battery, the check engine light and fault codes, the
+# VIN), as a scan tool does. Unlike everything else in this project, these
+# requests reach the car. Not in the examples yet: docs/bench-tests.md says
+# how to try it, docs/vehicle-data.md how it's built and why.
+#
+# What it asks, and when:
+# - During a trip only (the car moving, its 12 V at or above
+#   obd_car_on_voltage): obd_read_delay after the trip starts, then every
+#   obd_read_interval. Never parked, off or before sleeping, so no request
+#   wakes a sleeping car.
+# - A "Read the OBD values" button asks once now (for a first test: the car
+#   parked and on); the same voltage checks apply.
+# - One request at a time, a second apart; the protocol fixed (ATSP6: 500
+#   kbit/s, 11-bit IDs), never detected; read-only services only (01, 03, 07,
+#   09). Any error answer stops all requests until the dongle restarts.
+# - On USB power (below obd_min_voltage) nothing is ever asked: the log says so
+#   once.
+# - The VIN after each power-on (moving the dongle to another car means
+#   unplugging it), and the list of values the car has once per car, kept in
+#   flash: nothing it doesn't list is asked.
+#
+# The values show in Home Assistant through the native API while the dongle is
+# on Wi-Fi; carrying them in the tracking server's and the integration's
+# records comes next.
+
+substitutions:
+  obd_read_delay: "60"          # s: into a trip before the first reading
+  obd_read_interval: "300"      # s: then this often while the trip goes on
+  obd_car_on_voltage: "13.2"    # V: below, the car is off and nothing is asked
+  obd_min_voltage: "9.0"        # V: below, the dongle is on USB power and nothing is asked
+
+freematics_link:
+  obd:
+    voltage: battery_voltage
+    min_voltage: ${obd_min_voltage}
+    car_on_voltage: ${obd_car_on_voltage}
+
+sensor:
+  - platform: freematics_link
+    fuel_level:
+      name: Fuel level
+    hybrid_battery:
+      name: Hybrid battery
+    odometer:
+      name: Odometer
+    fault_count:
+      name: Fault codes stored
+
+binary_sensor:
+  - platform: freematics_link
+    check_engine:
+      name: Check engine light
+
+text_sensor:
+  - platform: freematics_link
+    vin:
+      name: VIN
+    fault_codes:
+      name: Fault codes
+    pending_fault_codes:
+      name: Pending fault codes
+
+button:
+  - platform: template
+    name: Read the OBD values
+    entity_category: diagnostic
+    on_press:
+      - freematics_link.obd_read:
+
+globals:
+  - id: obd_trip_since           # loop time the trip under way began; 0: none
+    type: uint32_t
+    initial_value: "0"
+  - id: obd_last_read            # loop time of this trip's last reading; 0: none yet
+    type: uint32_t
+    initial_value: "0"
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          uint32_t now = millis();
+          if (!id(trips).is_moving()) {
+            id(obd_trip_since) = 0;
+            id(obd_last_read) = 0;
+            return;
+          }
+          if (id(obd_trip_since) == 0)
+            id(obd_trip_since) = now | 1;
+          if (now - id(obd_trip_since) < ${obd_read_delay} * 1000u)
+            return;
+          if (id(obd_last_read) != 0 && now - id(obd_last_read) < ${obd_read_interval} * 1000u)
+            return;
+          id(obd_last_read) = now | 1;
+          id(coproc_link).obd_read();

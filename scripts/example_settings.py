@@ -48,7 +48,6 @@ TITLES = {
     "sd-logs-upload.yaml": "SD card: log upload (sd-logs-upload.yaml)",
     "wireguard.yaml": "WireGuard tunnel home (wireguard.yaml)",
     "standby.yaml": "Sleep while parked (standby.yaml)",
-    "obd-listen.yaml": "Listening to the OBD port (obd-listen.yaml)",
 }
 
 
