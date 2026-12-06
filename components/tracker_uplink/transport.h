@@ -59,6 +59,9 @@ class Transport {
   /// characters; "" goes back to the configured one). False when the
   /// identifier isn't valid or the protocol has none.
   virtual bool set_device_id(const char *id) { return false; }
+  /// The identifier when the configuration gives none (a string that lives as
+  /// long as the program). Ignored by protocols without one.
+  virtual void set_fallback_device_id(const char *id) {}
   /// The identifier in use ("" when the protocol has none).
   virtual const char *device_id() const { return ""; }
   /// Whether the identifier in use is the configured one.

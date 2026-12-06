@@ -32,10 +32,10 @@ DEPENDENCIES = ["freematics_link"]
 
 CONF_HDOP = "hdop"
 CONF_FUEL_LEVEL = "fuel_level"
-CONF_HYBRID_BATTERY = "hybrid_battery"
+CONF_HYBRID_EV_BATTERY = "hybrid_ev_battery"
 CONF_ODOMETER = "odometer"
 CONF_FAULT_COUNT = "fault_count"
-OBD_KEYS = (CONF_FUEL_LEVEL, CONF_HYBRID_BATTERY, CONF_ODOMETER, CONF_FAULT_COUNT)
+OBD_KEYS = (CONF_FUEL_LEVEL, CONF_HYBRID_EV_BATTERY, CONF_ODOMETER, CONF_FAULT_COUNT)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -79,7 +79,7 @@ CONFIG_SCHEMA = cv.Schema(
             accuracy_decimals=0,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
-        cv.Optional(CONF_HYBRID_BATTERY): sensor.sensor_schema(
+        cv.Optional(CONF_HYBRID_EV_BATTERY): sensor.sensor_schema(
             unit_of_measurement=UNIT_PERCENT,
             accuracy_decimals=0,
             device_class=DEVICE_CLASS_BATTERY,
@@ -114,7 +114,7 @@ async def to_code(config):
         (CONF_HDOP, "set_hdop_sensor"),
         (CONF_BATTERY_VOLTAGE, "set_battery_voltage_sensor"),
         (CONF_FUEL_LEVEL, "set_fuel_level_sensor"),
-        (CONF_HYBRID_BATTERY, "set_hybrid_battery_sensor"),
+        (CONF_HYBRID_EV_BATTERY, "set_hybrid_ev_battery_sensor"),
         (CONF_ODOMETER, "set_odometer_sensor"),
         (CONF_FAULT_COUNT, "set_fault_count_sensor"),
     ):

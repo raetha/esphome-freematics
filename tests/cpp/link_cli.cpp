@@ -5,6 +5,7 @@
 //   version <reply>  -> the version (14 for 1.4), 0 if unknown
 //   end <reply>      -> length before "\r>", or -1
 //   can <line>       -> "none" or the ID and data bytes in hex
+//   devid <mac>      -> the Freematics device ID for a MAC address (aa:bb:cc:dd:ee:ff)
 //   obd <reply>      -> "data", "no data" or "error", then each message in hex after a "|"
 //   pid <hex> <reply>      -> the PID's data bytes in hex, or "none"
 //   supported <hex> <reply> -> the list's bits in hex, or "none"
@@ -126,6 +127,13 @@ int main() {
         char vin[18];
         std::printf("%s\n", obd_vin(msgs, vin) ? vin : "none");
       }
+    } else if (cmd == "devid") {
+      uint8_t mac[6];
+      for (int i = 0; i < 6; i++)
+        mac[i] = static_cast<uint8_t>(std::stoul(arg.substr(3 * i, 2), nullptr, 16));
+      char id[9];
+      freematics_device_id(mac, id);
+      std::printf("%s\n", id);
     } else if (cmd == "end") {
       std::printf("%d\n", reply_end(arg.c_str(), arg.size()));
     }

@@ -52,7 +52,7 @@ enum class Command : uint8_t {
   OBD_SUPPORTED,    // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
   OBD_STATUS,       // 0101: check engine light, stored fault count
   OBD_FUEL,         // 012F: fuel level
-  OBD_HYBRID,       // 015B: hybrid battery remaining
+  OBD_HYBRID,       // 015B: hybrid/EV battery remaining
   OBD_ODOMETER,     // 01A6: odometer
   OBD_CODES,        // 03: stored fault codes
   OBD_PENDING,      // 07: pending fault codes
@@ -92,6 +92,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
 #ifdef USE_TEXT_SENSOR
   void set_version_text_sensor(text_sensor::TextSensor *s) { this->version_ = s; }
+  void set_device_id_text_sensor(text_sensor::TextSensor *s) { this->device_id_sensor_ = s; }
 #endif
 
   /// The latest usable fix, and whether there is one.
@@ -99,6 +100,10 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   const Fix &last_fix() const { return this->last_fix_; }
   /// The co-processor's version (14 for 1.4), 0 until known.
   int version() const { return this->version_number_; }
+  /// The 8-character ID Freematics' own firmware gave this dongle, from the
+  /// ESP32's factory MAC address: its users know it by this. Ready any time,
+  /// before setup() too.
+  const char *device_id();
 
   /// Before the ESP32 sleeps: switch the GNSS off (ATGPSOFF) and put the
   /// co-processor in its low-power mode (ATLP), as the stock firmware's
@@ -118,7 +123,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     this->obd_car_on_voltage_ = car_on_v;
   }
   void set_fuel_level_sensor(sensor::Sensor *s) { this->fuel_level_ = s; }
-  void set_hybrid_battery_sensor(sensor::Sensor *s) { this->hybrid_battery_ = s; }
+  void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
   void set_odometer_sensor(sensor::Sensor *s) { this->odometer_ = s; }
   void set_fault_count_sensor(sensor::Sensor *s) { this->fault_count_ = s; }
 #ifdef USE_BINARY_SENSOR
@@ -183,7 +188,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *version_{nullptr};
+  text_sensor::TextSensor *device_id_sensor_{nullptr};
 #endif
+  char device_id_[9]{};
 
   enum class State : uint8_t {
     RESETTING,
@@ -254,7 +261,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   ::freematics::ObdMessages obd_msgs_{};
   sensor::Sensor *obd_voltage_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};
-  sensor::Sensor *hybrid_battery_{nullptr};
+  sensor::Sensor *hybrid_ev_battery_{nullptr};
   sensor::Sensor *odometer_{nullptr};
   sensor::Sensor *fault_count_{nullptr};
 #ifdef USE_BINARY_SENSOR

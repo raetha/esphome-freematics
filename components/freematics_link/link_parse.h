@@ -162,4 +162,34 @@ inline bool parse_can_line(const char *line, CanFrame *frame) {
   return true;
 }
 
+// The 8-character device ID Freematics' own firmware (telelogger's
+// genDeviceID()) shows and reports, from the ESP32's factory MAC address: its
+// last five bytes, five bits a character from the lowest, digits and letters
+// with B, D, I and O replaced by W, X, Y and Z. The dongle has no serial number
+// of its own; this is what its users know it by.
+inline void freematics_device_id(const uint8_t mac[6], char out[9]) {
+  uint64_t seed = 0;
+  for (int i = 5; i >= 1; i--)
+    seed = seed << 8 | mac[i];
+  for (int i = 0; i < 8; i++, seed >>= 5) {
+    char c = static_cast<char>(seed & 0x1F);
+    if (c >= 10) {
+      c = static_cast<char>(c - 10 + 'A');
+      if (c == 'B') {
+        c = 'W';
+      } else if (c == 'D') {
+        c = 'X';
+      } else if (c == 'I') {
+        c = 'Y';
+      } else if (c == 'O') {
+        c = 'Z';
+      }
+    } else {
+      c = static_cast<char>(c + '0');
+    }
+    out[i] = c;
+  }
+  out[8] = '\0';
+}
+
 }  // namespace freematics

@@ -9,6 +9,8 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
+#include <esp_mac.h>
+
 #ifdef USE_FREEMATICS_OBD
 #include <esp_system.h>
 #endif
@@ -110,9 +112,22 @@ void FreematicsLink::enter_standby() {
   this->state_ = State::STANDBY_GNSS_OFF;
 }
 
+const char *FreematicsLink::device_id() {
+  if (this->device_id_[0] == '\0') {
+    uint8_t mac[6]{};
+    esp_efuse_mac_get_default(mac);
+    ::freematics::freematics_device_id(mac, this->device_id_);
+  }
+  return this->device_id_;
+}
+
 void FreematicsLink::setup() {
   // In every log, the card's included, so it's clear which code a log came from.
   ESP_LOGI(TAG, "Firmware from raetha/esphome-freematics %s", this->source_);
+#ifdef USE_TEXT_SENSOR
+  if (this->device_id_sensor_ != nullptr)
+    this->device_id_sensor_->publish_state(this->device_id());
+#endif
   // The library resets co-processors from version 14 on with this pin; holding
   // it low briefly is harmless for older ones, which ignore it.
   if (this->reset_pin_ != nullptr) {
@@ -140,10 +155,11 @@ void FreematicsLink::dump_config() {
       TAG,
       "Freematics co-processor link:\n"
       "  Firmware from raetha/esphome-freematics %s\n"
+      "  Device ID (as Freematics' firmware gave it): %s\n"
       "  GNSS read every %" PRIu32 " ms (0: off)\n"
       "  Battery voltage read every %" PRIu32 " ms (0: off)\n"
       "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
-      this->source_, this->gnss_interval_, this->battery_interval_);
+      this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
 #ifdef USE_FREEMATICS_OBD_LISTEN
   ESP_LOGCONFIG(TAG,
                 "  Listens to the OBD port when asked (ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0): no requests to the car");
@@ -722,7 +738,7 @@ void FreematicsLink::obd_send_next_() {
         return;
       case ObdStep::OBD_STEP_HYBRID:
         this->obd_pass_ = ObdStep::OBD_STEP_ODOMETER;
-        if (this->hybrid_battery_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0x5B))
+        if (this->hybrid_ev_battery_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0x5B))
           continue;
         this->send_(Command::OBD_HYBRID);
         return;
@@ -814,7 +830,7 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
         this->obd_car_.lists[i] = 0;
       this->obd_pref_.save(&this->obd_car_);
       ESP_LOGI(TAG,
-               "OBD: the car answers fuel level %s, hybrid battery %s, odometer %s, check engine status %s "
+               "OBD: the car answers fuel level %s, hybrid/EV battery %s, odometer %s, check engine status %s "
                "(lists %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 ")",
                YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x2F)),
                YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x5B)),
@@ -861,8 +877,9 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
         break;
       float percent = d[0] * 100.0f / 255.0f;
       ESP_LOGI(TAG, "OBD: %s %.0f %%",
-               cmd == Command::OBD_FUEL ? LOG_STR_LITERAL("fuel level") : LOG_STR_LITERAL("hybrid battery"), percent);
-      (cmd == Command::OBD_FUEL ? this->fuel_level_ : this->hybrid_battery_)->publish_state(percent);
+               cmd == Command::OBD_FUEL ? LOG_STR_LITERAL("fuel level") : LOG_STR_LITERAL("hybrid/EV battery"),
+               percent);
+      (cmd == Command::OBD_FUEL ? this->fuel_level_ : this->hybrid_ev_battery_)->publish_state(percent);
       break;
     }
     case Command::OBD_ODOMETER: {

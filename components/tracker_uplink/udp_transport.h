@@ -21,14 +21,21 @@ class UdpTransport : public Transport {
  public:
   void set_host(const std::string &host) { this->host_ = host; }
   void set_port(uint16_t port) { this->port_ = port; }
-  /// The identifier from the configuration (a string that lives as long as the program).
+  /// The identifier from the configuration (a string that lives as long as the program); may be empty.
   void set_default_device_id(const char *id) {
     this->default_id_ = id;
     this->set_device_id("");
   }
+  /// The identifier used when the configuration gives none (a string that
+  /// lives as long as the program): the device's own, say, from its hardware.
+  void set_fallback_device_id(const char *id) override {
+    this->fallback_id_ = id;
+    if (this->device_id_[0] == '\0')
+      this->set_device_id("");
+  }
   bool set_device_id(const char *id) override;
   const char *device_id() const override { return this->device_id_; }
-  bool device_id_is_default() const override { return std::strcmp(this->device_id_, this->default_id_) == 0; }
+  bool device_id_is_default() const override { return std::strcmp(this->device_id_, this->default_device_id_()) == 0; }
   /// What the logs call the server (a string that lives as long as the program).
   void set_server_name(const char *name) { this->server_name_ = name; }
   const char *server() const override { return this->server_name_; }
@@ -37,6 +44,9 @@ class UdpTransport : public Transport {
 
  protected:
   bool send_bytes_(const uint8_t *data, size_t len);
+  const char *default_device_id_() const {
+    return this->default_id_[0] != '\0' ? this->default_id_ : this->fallback_id_;
+  }
   /// Copy up to max records into batch_ (contiguous, for the encoders).
   size_t take_(const RecordQueue &records, size_t max);
 
@@ -45,6 +55,7 @@ class UdpTransport : public Transport {
   const char *server_name_{"Tracking server"};
   static constexpr size_t MAX_ID = 32;
   const char *default_id_{""};
+  const char *fallback_id_{""};
   char device_id_[MAX_ID + 1]{};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   socket::Ipv4Resolve resolver_;
   std::unique_ptr<socket::UDPSocket> socket_;

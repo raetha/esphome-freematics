@@ -41,8 +41,11 @@ class Protocol:
 
 def _device_id(value):
     value = cv.string_strict(value)
-    if not 1 <= len(value) <= 32 or not value.isprintable() or not value.isascii():
-        raise cv.Invalid("device_id must be 1 to 32 printable ASCII characters")
+    if len(value) > 32 or not value.isprintable() or not value.isascii():
+        raise cv.Invalid(
+            "device_id must be up to 32 printable ASCII characters (empty: the one "
+            "set at run time with set_fallback_device_id())"
+        )
     return value
 
 
@@ -58,7 +61,9 @@ def _udp_schema(transport_class, port: int) -> dict:
         cv.GenerateID(TRANSPORT_ID): cv.declare_id(transport_class),
         cv.Required(CONF_HOST): cv.string_strict,
         cv.Optional(CONF_PORT, default=port): cv.port,
-        cv.Required(CONF_DEVICE_ID): _device_id,
+        # Empty: the device's own, which the config sets at boot (the board
+        # package: freematics_link's device_id())
+        cv.Optional(CONF_DEVICE_ID, default=""): _device_id,
         # What the logs call the server
         cv.Optional(CONF_SERVER_NAME, default="Tracking server"): cv.All(
             cv.string_strict, cv.Length(min=1, max=32)

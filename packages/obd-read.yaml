@@ -1,5 +1,5 @@
 # Testing: read the car's values with standard OBD-II requests (fuel level,
-# odometer, a hybrid's battery, the check engine light and fault codes, the
+# odometer, a hybrid's or an EV's battery, the check engine light and fault codes, the
 # VIN), as a scan tool does. Unlike everything else in this project, these
 # requests reach the car. Not in the examples yet: docs/bench-tests.md says
 # how to try it, docs/vehicle-data.md how it's built and why.
@@ -40,8 +40,8 @@ sensor:
   - platform: freematics_link
     fuel_level:
       name: Fuel level
-    hybrid_battery:
-      name: Hybrid battery
+    hybrid_ev_battery:
+      name: Hybrid/EV battery
     odometer:
       name: Odometer
     fault_count:

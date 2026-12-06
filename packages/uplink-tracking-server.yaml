@@ -7,9 +7,10 @@
 # Needs the board package, and the tracker_uplink component from this
 # repository's components/ (external_components: in the device config).
 #
-# Substitutions a device config must set: tracking_host, tracking_device_id
-# (the device's identifier on the server; a device that used the Freematics
-# protocol can keep its identifier).
+# Substitutions a device config must set: tracking_host. tracking_device_id,
+# the device's identifier on the server, is the dongle's own ID by default: the
+# 8 characters Freematics' firmware gave it (the "Device ID" entity), so a
+# dongle that ran that firmware keeps its identifier.
 #
 # The protocol: Teltonika GH3000 by default, the least data, which Traccar
 # reads (its one Teltonika port takes every Teltonika codec, packet by
@@ -23,11 +24,11 @@
 # A "Tracking device ID" text entity (Home Assistant, through the native API)
 # shows the identifier in use and changes it without building the firmware
 # again, keeping it through restarts and sleep; cleared, the device goes back
-# to tracking_device_id.
+# to tracking_device_id (or the dongle's own ID).
 
 substitutions:
   # tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
-  # tracking_device_id: car1            # required with uplink-tracking-server.yaml: the device's identifier on the server (1 to 32 characters); the "Tracking device ID" entity can change it later
+  tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
   tracking_server_name: Tracking server  # what the logs call the server (Traccar, say)
   tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar; freematics: the stock firmware's text protocol, unacknowledged, for checking a server
   tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027); 5170 for freematics in Traccar
@@ -58,7 +59,7 @@ text:
     entity_category: config
     mode: text                        # shown, like a hostname (the log has it only at VERBOSE)
     max_length: 32
-    pattern: "[ -~]{0,32}"            # printable ASCII; empty: tracking_device_id
+    pattern: "[ -~]{0,32}"            # printable ASCII; empty: tracking_device_id or the dongle's own
     optimistic: true
     restore_value: true               # kept in flash, written only when it changes
     initial_value: ""
@@ -71,6 +72,11 @@ text:
 
 esphome:
   on_boot:
+    # The dongle's own ID, used when tracking_device_id is empty; set before
+    # anything is sent and before the text entity restores its value.
+    - priority: 800
+      then:
+        - lambda: id(tracking).set_fallback_device_id(id(coproc_link).device_id());
     # Nothing set from Home Assistant (or cleared): show the configured one.
     - priority: -100
       then:

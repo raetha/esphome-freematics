@@ -226,3 +226,11 @@ def test_obd_vin(cli):
         "vin 49 02 01 00 00",
         "vin NO DATA",
     ) == ["WP0ZZZ99ZTS392124", "none", "none"]
+
+
+def test_device_id(cli):
+    """Freematics' telelogger ID from the MAC (genDeviceID()); the Home Assistant
+    integration works out the same one as the device's serial number."""
+    assert cli(
+        "devid 7c:9e:bd:fa:85:0c", "devid 00:00:00:00:00:00", "devid ff:ff:ff:ff:ff:ff"
+    ) == ["UCFLV2Y1", "00000000", "VVVVVVVV"]

@@ -161,6 +161,8 @@ async def to_code(config):
             ),
         }
     ),
+    # play() only records the request and returns: nothing waits
+    synchronous=True,
 )
 async def obd_listen_to_code(config, action_id, template_arg, args):
     # Only a config that listens gets the listening commands compiled in
@@ -195,6 +197,8 @@ def require_obd(keys: tuple[str, ...]):
     "freematics_link.obd_read",
     ObdReadAction,
     cv.Schema({cv.GenerateID(): cv.use_id(FreematicsLink)}),
+    # play() only records the request and returns: nothing waits
+    synchronous=True,
 )
 async def obd_read_to_code(config, action_id, template_arg, args):
     # This hub's own config, which to_code can only reach through CORE

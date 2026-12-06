@@ -30,6 +30,9 @@ bool UdpTransport::setup(size_t batch_max) {
 }
 
 bool UdpTransport::ready() {
+  // Nothing to send as until the configuration or the device gives an identifier
+  if (this->device_id_[0] == '\0')
+    return false;
   if (this->resolver_.ready())
     return true;
   if (this->resolver_.consume_failure())
@@ -51,7 +54,7 @@ bool UdpTransport::send_bytes_(const uint8_t *data, size_t len) {
 }
 
 bool UdpTransport::set_device_id(const char *id) {
-  const char *use = id[0] != '\0' ? id : this->default_id_;
+  const char *use = id[0] != '\0' ? id : this->default_device_id_();
   size_t len = std::strlen(use);
   if (len == 0 || len > MAX_ID)
     return false;

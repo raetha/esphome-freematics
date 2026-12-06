@@ -97,6 +97,14 @@ time:
 debug:
   update_interval: 300s
 
+# The dongle's ID as Freematics' own firmware gave it (8 characters, from the
+# chip's factory MAC address): the tracking server's default device ID, and
+# the Home Assistant integration's serial number for the dongle.
+text_sensor:
+  - platform: freematics_link
+    device_id:
+      name: Device ID
+
 # A "Restart" button (Home Assistant, through the native API, while the dongle
 # is awake on Wi-Fi): for a dongle that's reachable but stuck at something.
 button:
@@ -326,7 +334,8 @@ trip_tracker:
 
 # ---------- Co-processor link (STM32F103: OBD and the internal GNSS) ----------
 # freematics_link sends only ATI, ATRV, ATGPSON, ATGPS, ATGPSOFF and ATLP, all answered by the
-# co-processor itself: nothing reaches the vehicle bus. The device config loads
+# co-processor itself: nothing reaches the vehicle bus (packages/obd-read.yaml,
+# opt-in, adds standard read-only OBD-II requests). The device config loads
 # the component (external_components: components: [freematics_link, ...]).
 
 uart:

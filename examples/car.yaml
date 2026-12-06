@@ -10,7 +10,9 @@
 # freematics_api_key.
 #
 # Where it reports, under packages: below:
-# - A tracking server (on as given): set tracking_host and tracking_device_id.
+# - A tracking server (on as given): set tracking_host. Its device ID is the
+#   dongle's own (the "Device ID" entity: the one Freematics' firmware used),
+#   unless tracking_device_id sets another.
 #   Traccar takes the default protocol; for another platform, set
 #   tracking_protocol: codec8 and add the device there as a Teltonika FMB003.
 # - Home Assistant's integration: uncomment uplink-ha-webhook.yaml, and in its
@@ -73,7 +75,7 @@ substitutions:
 
   # A tracking server such as Traccar (uplink-tracking-server.yaml)
   tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
-  tracking_device_id: car1            # required with uplink-tracking-server.yaml: the device's identifier on the server (1 to 32 characters); the "Tracking device ID" entity can change it later
+  # tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
   # tracking_server_name: Tracking server  # what the logs call the server (Traccar, say)
   # tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar; freematics: the stock firmware's text protocol, unacknowledged, for checking a server
   # tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027); 5170 for freematics in Traccar
