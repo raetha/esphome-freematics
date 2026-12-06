@@ -53,6 +53,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- Backlog: ESPHome pull requests 23889 (the modem in `network: priority`) and 23890 (moving traffic off an interface that passes none) noted, to revisit once merged.
 - CI builds with ESPHome 2026.11.2; `modem_supervisor` loses `restore_full_functionality` (ESPHome's modem component powers the SIM up itself).
 - The co-processor's partial answer to the first `ATI` after its reset, at every boot, is logged at debug instead of as a warning; a second miss still warns.
 - Drafts of feature requests and a bug report for ESPHome's modem component, and the first pull request (the power key), in `docs/esphome-requests/`.
