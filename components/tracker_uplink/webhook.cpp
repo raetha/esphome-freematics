@@ -275,6 +275,18 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       this->start_upload_(now);
       return;
     }
+    if (status == 413 && this->chunk_max_ > LOG_CHUNK_MIN) {
+      this->chunk_max_ /= 2;
+      ESP_LOGW(TAG, "Log upload: a chunk was too large on its way to Home Assistant; sending %u bytes at a time",
+               (unsigned) this->chunk_max_);
+      return;  // the same place again, smaller
+    }
+    if (status == 429) {
+      // Too many requests for something on the way: the same place again later.
+      ESP_LOGW(TAG, "Log upload: asked to slow down; going on in 60 s");
+      up.retry_at = now + 60000;
+      return;
+    }
     if (status >= 400 && status < 500) {
       // Not a chunk Home Assistant can take: sending it again won't help.
       ESP_LOGW(TAG, "Home Assistant refused a log chunk (HTTP %d)", status);
@@ -289,6 +301,9 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       return;
     }
     this->take_answer_(answer);
+    if ((up.bytes + up.len) / (256 * 1024) != up.bytes / (256 * 1024))
+      ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s", (up.bytes + up.len) / 1024,
+               (now - up.started) / 1000);
     up.bytes += up.len;
     up.offset += up.len;
     if (up.offset >= up.size) {
@@ -325,7 +340,8 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
   size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size);
   int n = 0;
   if (up.offset < up.size) {
-    n = this->log_->read(up.file, up.base + up.offset, p + header, std::min<size_t>(LOG_CHUNK, up.size - up.offset));
+    n = this->log_->read(up.file, up.base + up.offset, p + header,
+                         std::min<size_t>(this->chunk_max_, up.size - up.offset));
     if (n <= 0) {
       ESP_LOGW(TAG, "Log upload: can't read the card");
       this->end_upload_(now, "stopped");

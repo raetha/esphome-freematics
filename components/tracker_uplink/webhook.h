@@ -123,8 +123,11 @@ class WebhookTransport final : public Transport {
   char ack_note_[96]{};
   uint8_t buf_[1024];
 #ifdef USE_FILE_LOGGER
-  // Uploads go in chunks of this much of a file, one post at a time.
+  // Uploads go in chunks of up to this much of a file, one post at a time;
+  // a body too large for something on the way (HTTP 413) halves it.
   static constexpr size_t LOG_CHUNK = 4096;
+  static constexpr size_t LOG_CHUNK_MIN = 512;
+  size_t chunk_max_{LOG_CHUNK};
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
   void begin_file_(uint8_t file);
