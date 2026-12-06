@@ -279,16 +279,27 @@ void FreematicsLink::handle_fix_(const char *reply) {
   if (this->fix_ != nullptr)
     this->fix_->publish_state(good);
 #endif
+  // A weak sky (a garage) drops the fix for a reply or two at a time: only a
+  // loss that lasts FIX_LOST_LOG is news; shorter ones are debug lines.
+  uint32_t now = now_ms();
   if (good != this->fix_now_) {
     if (good && !this->has_fix_) {
       // How long the first fix took is what placement and radio tests compare
-      ESP_LOGI(TAG, "GNSS fix: %u satellites (the first, %" PRIu32 " s after start)", fix.satellites, now_ms() / 1000);
+      ESP_LOGI(TAG, "GNSS fix: %u satellites (the first, %" PRIu32 " s after start)", fix.satellites, now / 1000);
+    } else if (good && this->fix_loss_logged_) {
+      ESP_LOGI(TAG, "GNSS fix: %u satellites (after %" PRIu32 " s without)", fix.satellites,
+               (now - this->fix_lost_at_) / 1000);
     } else if (good) {
-      ESP_LOGI(TAG, "GNSS fix: %u satellites", fix.satellites);
+      ESP_LOGD(TAG, "GNSS fix back: %u satellites", fix.satellites);
     } else {
-      ESP_LOGI(TAG, "GNSS fix lost");
+      ESP_LOGD(TAG, "GNSS fix lost for now");
+      this->fix_lost_at_ = now;
     }
     this->fix_now_ = good;
+    this->fix_loss_logged_ = false;
+  } else if (!good && this->has_fix_ && !this->fix_loss_logged_ && now - this->fix_lost_at_ >= FIX_LOST_LOG) {
+    ESP_LOGI(TAG, "GNSS fix lost (%" PRIu32 " s without one)", FIX_LOST_LOG / 1000);
+    this->fix_loss_logged_ = true;
   }
   if (!good)
     return;

@@ -126,6 +126,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint32_t gnss_replies_{0};
   uint16_t gnss_misses_{0};
   bool fix_now_{false};  // the latest reply held a usable fix
+  static constexpr uint32_t FIX_LOST_LOG = 30000;
+  uint32_t fix_lost_at_{0};
+  bool fix_loss_logged_{false};
 
   char rx_[256]{};
   size_t rx_len_{0};
