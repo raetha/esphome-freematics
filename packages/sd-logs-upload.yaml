@@ -4,7 +4,9 @@
 # batch until the log has arrived, so it survives sleep, restarts and drives.
 # The dongle sends only over Wi-Fi (never cellular): asked on cellular, it
 # starts as soon as it's on Wi-Fi. It sends the last 2 MB of each of its two
-# log files to its webhook in 4 KB chunks, staying awake until they're sent.
+# log files to its webhook in 8 KB chunks, staying awake until they're sent.
+# Losing Wi-Fi pauses it (awake at most 2 minutes more); it goes on where it
+# was when Wi-Fi is back, after sleeping too (Home Assistant keeps its place).
 # Home Assistant keeps them for a day behind its login and links them in a
 # notification.
 #

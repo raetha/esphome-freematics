@@ -106,7 +106,10 @@ class WebhookTransport final : public Transport {
   /// Upload this log when Home Assistant asks (over Wi-Fi only).
   void set_file_logger(file_logger::FileLogger *log) { this->log_ = log; }
   void background(uint32_t now, bool may_start) override;
-  bool uploading() const override { return this->upload_.active; }
+  bool uploading(uint32_t now) const override {
+    // Paused off Wi-Fi: awake a little longer for Wi-Fi to come back.
+    return this->upload_.active || (this->upload_.paused && now - this->upload_.paused_at < LOG_PAUSE_AWAKE);
+  }
 #endif
   void set_identity(const char *model, const char *firmware, const uint8_t *mac) override {
     this->model_ = model;
@@ -144,18 +147,24 @@ class WebhookTransport final : public Transport {
   // faster: this one and its base64 copy are 19 KB of RAM.
   static constexpr size_t LOG_CHUNK = 8192;
   static constexpr size_t LOG_CHUNK_MIN = 512;
+  // A paused upload keeps the device awake this long; after that it may sleep
+  // (Home Assistant keeps the upload's place for the next wake).
+  static constexpr uint32_t LOG_PAUSE_AWAKE = 120000;
   size_t chunk_max_{LOG_CHUNK};
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
   void begin_file_(uint8_t file);
   static int fill_chunk_(void *ctx, uint8_t *out, size_t max);
-  void start_upload_(uint32_t now);
+  void start_upload_(uint32_t now, bool fresh = false);
+  void go_on_at_(uint32_t now, uint8_t file, uint32_t offset);
   void end_upload_(uint32_t now, const char *why, bool pause = false);
   file_logger::FileLogger *log_{nullptr};
   std::unique_ptr<uint8_t[]> chunk_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   struct {
     bool active{false};
     bool paused{false};  // stopped off Wi-Fi: goes on from where it was
+    bool fresh{false};   // the next chunk begins the upload again, whatever Home Assistant has
+    uint32_t paused_at{0};
     bool in_flight{false};
     uint8_t file{1};
     uint32_t offset{0};

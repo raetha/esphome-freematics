@@ -71,7 +71,7 @@ class Transport {
   /// may_start (no batch is due) and must leave ready() true otherwise.
   virtual void background(uint32_t now, bool may_start) {}
   /// Whether that work is under way (the device should stay awake for it).
-  virtual bool uploading() const { return false; }
+  virtual bool uploading(uint32_t now) const { return false; }
   /// Said after "took N records" in the log: how the last acknowledged batch went ("": nothing to add).
   virtual const char *ack_note() const { return ""; }
   uint32_t bytes_sent() const { return this->bytes_sent_; }

@@ -15,6 +15,8 @@
 //   base64 <hex>  -> the base64 text of those bytes
 //   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty)
 //   logheader <file> <offset> <size>  -> a log chunk's header, as hex
+//   logfresh  -> the file byte of a fresh chunk of file 1, as hex
+//   logplace <answer>  -> where a 409's answer says to go on ("none")
 //   ack <hex> <location_packet_id>  -> accepted count or -1
 //   ackwin <n>, then sent/ack lines (AckWindow) -> per ack, records taken or -1
 //   unix <ddmmyy> <hhmmsscc>        -> Unix seconds
@@ -141,6 +143,20 @@ int main() {
       if (std::scanf("%31s", answer) != 1)
         answer[0] = '\0';
       std::printf("%u\n", (unsigned) compact_requests(std::strcmp(answer, "-") ? answer : ""));
+    } else if (!std::strcmp(cmd, "logplace")) {
+      char answer[32] = "";
+      if (std::scanf("%31s", answer) != 1)
+        answer[0] = '\0';
+      uint8_t file = 0;
+      uint32_t offset = 0;
+      if (compact_log_position(answer, &file, &offset))
+        std::printf("%u %" PRIu32 "\n", (unsigned) file, offset);
+      else
+        std::printf("none\n");
+    } else if (!std::strcmp(cmd, "logfresh")) {
+      uint8_t out[COMPACT_LOG_HEADER];
+      compact_log_header(out, 1, 0, 8, true);
+      std::printf("%02x\n", out[1]);
     } else if (!std::strcmp(cmd, "logheader")) {
       unsigned file = 0;
       uint32_t offset = 0;

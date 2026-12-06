@@ -237,7 +237,7 @@ void TrackerUplink::loop() {
   this->transport_->background(now, !batch_due || !network::is_connected());
   if (this->transport_->take_requests() & REQUEST_KEEP_AWAKE)
     this->keep_awake_trigger_.trigger();
-  bool uploading = this->transport_->uploading();
+  bool uploading = this->transport_->uploading(now);
   if (uploading != this->uploading_) {
     this->uploading_ = uploading;
     this->log_upload_trigger_.trigger(uploading);

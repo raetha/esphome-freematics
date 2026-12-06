@@ -774,6 +774,32 @@ def test_log_chunk_header(cli):
     )
 
 
+@pytest.mark.parametrize(
+    ("answer", "place"),
+    [
+        ("@1,4096", "1 4096"),
+        ("@0,0", "0 0"),
+        ("@0,4294967295", "0 4294967295"),
+        ("@0,4294967296", "none"),
+        ("@2,5", "none"),
+        ("@1,", "none"),
+        ("@1,12x", "none"),
+        ("L", "none"),
+    ],
+)
+def test_where_an_upload_goes_on(cli, answer, place):
+    assert cli(f"logplace {answer}\n") == place.split()
+
+
+def test_a_fresh_chunk(cli):
+    from compact import decode_log_chunk
+
+    assert cli("logfresh\n") == ["81"]
+    header = bytes([2, 0x81]) + bytes(8)
+    assert decode_log_chunk(header).fresh
+    assert decode_log_chunk(header).file == 1
+
+
 def test_compact_round_trip(cli):
     from compact import decode as decode_compact
 

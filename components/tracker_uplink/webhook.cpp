@@ -257,8 +257,9 @@ static bool on_wifi() {
 #endif
 }
 
-void WebhookTransport::start_upload_(uint32_t now) {
+void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
   this->log_->sync();
+  this->upload_.fresh = fresh;
   this->upload_.active = true;
   this->upload_.paused = false;
   this->upload_.in_flight = false;
@@ -289,11 +290,28 @@ void WebhookTransport::begin_file_(uint8_t file) {
              this->upload_.size);
 }
 
+void WebhookTransport::go_on_at_(uint32_t now, uint8_t file, uint32_t offset) {
+  auto &up = this->upload_;
+  uint32_t size1 = up.file == 1 ? up.size : 0;  // file 1's part, sent before file 0
+  this->begin_file_(file);
+  // The current file only grows, but past LOG_UPLOAD_MAX the part sent slides
+  // along it: then its offsets mean something else, and it begins again.
+  if (offset > up.size || (file == 0 && up.base > 0 && offset > 0)) {
+    ESP_LOGI(TAG, "Log upload: can't go on where Home Assistant is; beginning again");
+    this->start_upload_(now, true);
+    return;
+  }
+  up.offset = offset;
+  up.bytes = (file == 0 ? size1 : 0) + offset;
+  ESP_LOGI(TAG, "Log upload: going on at file %u, %" PRIu32 " KB in", file, offset / 1024);
+}
+
 void WebhookTransport::end_upload_(uint32_t now, const char *why, bool pause) {
   ESP_LOGI(TAG, "Log upload %s: %" PRIu32 " bytes in %" PRIu32 " s", why, this->upload_.bytes,
            (now - this->upload_.started) / 1000);
   this->upload_.active = false;
   this->upload_.paused = pause;
+  this->upload_.paused_at = now;
   this->upload_.in_flight = false;
 }
 
@@ -313,9 +331,16 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       return;
     }
     if (status == 409) {
-      // Home Assistant expected another chunk (it restarted): from the start.
-      ESP_LOGW(TAG, "Home Assistant lost the upload's place: starting over");
-      this->start_upload_(now);
+      // Not the chunk Home Assistant expects: it says where to go on (an
+      // upload begun before this wake), or it lost the place (it restarted).
+      uint8_t file = 0;
+      uint32_t offset = 0;
+      if (::trackcodec::compact_log_position(answer, &file, &offset)) {
+        this->go_on_at_(now, file, offset);
+      } else {
+        ESP_LOGW(TAG, "Home Assistant lost the upload's place: beginning again");
+        this->start_upload_(now, true);
+      }
       return;
     }
     if (status == 413 && this->chunk_max_ > LOG_CHUNK_MIN) {
@@ -344,6 +369,7 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       return;
     }
     this->take_answer_(answer);
+    up.fresh = false;
     up.len = static_cast<uint32_t>(this->poster_.last_filled());
     if ((up.bytes + up.len) / (256 * 1024) != up.bytes / (256 * 1024))
       ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s", (up.bytes + up.len) / 1024,
@@ -384,13 +410,13 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     return;
   if (this->log_->generation() != up.generation) {
     // The files were rotated or cleared: offsets mean something else now.
-    ESP_LOGI(TAG, "The log rotated during its upload: starting over");
-    this->start_upload_(now);
+    ESP_LOGI(TAG, "The log rotated during its upload: beginning again");
+    this->start_upload_(now, true);
   }
   // The poster's task reads the chunk from the card (a few ms to tens of ms),
   // so the main loop doesn't wait for it; an empty file is the header alone.
   uint8_t *p = this->chunk_.get();
-  size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size);
+  size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size, up.fresh);
   bool posted = up.offset < up.size
                     ? this->poster_.post_filled(p, header, std::min<size_t>(this->chunk_max_, up.size - up.offset),
                                                 &WebhookTransport::fill_chunk_, this)

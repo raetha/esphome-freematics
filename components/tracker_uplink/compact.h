@@ -43,8 +43,12 @@
 //           then the bytes from offset (none for a file of size 0)
 // the previous file first, then the current one, each from offset 0; Home
 // Assistant answers 200 with the requests waiting (L until the last chunk of
-// the current file), or 409 when a chunk isn't the one it expects (it
-// restarted): the upload starts over.
+// the current file), or 409 when a chunk isn't the one it expects. An upload
+// begins with the previous file at offset 0: if Home Assistant has that
+// upload under way (the device slept or restarted in it), its 409 says where
+// to go on, "@<file>,<offset>"; otherwise it begins again. 0x80 in the file
+// byte (fresh) begins again in any case (the device's part of a file moved);
+// a 409 without a place: begin again, fresh.
 //
 // The sequence number goes up with each post, from a random start at each
 // boot. Records arrive in time order, so the integration drops records no newer
@@ -301,12 +305,32 @@ inline uint8_t compact_requests(const char *answer) {
 
 /// A log chunk's first byte (a batch's is its version, 1).
 inline constexpr uint8_t COMPACT_LOG_CHUNK = 2;
+/// In a chunk's file byte: an upload that begins again, not one that asks to go on.
+inline constexpr uint8_t COMPACT_LOG_FRESH = 0x80;
+
+/// The place to go on from in a 409's answer ("@<file>,<offset>"); false
+/// when it has none.
+inline bool compact_log_position(const char *answer, uint8_t *file, uint32_t *offset) {
+  if (answer[0] != '@' || (answer[1] != '0' && answer[1] != '1') || answer[2] != ',' || answer[3] == '\0')
+    return false;
+  uint64_t value = 0;
+  for (const char *c = answer + 3; *c != '\0'; c++) {
+    if (*c < '0' || *c > '9')
+      return false;
+    value = value * 10 + static_cast<uint64_t>(*c - '0');
+    if (value > UINT32_MAX)
+      return false;
+  }
+  *file = static_cast<uint8_t>(answer[1] - '0');
+  *offset = static_cast<uint32_t>(value);
+  return true;
+}
 inline constexpr size_t COMPACT_LOG_HEADER = 10;
 
 /// Write a log chunk's header to out (COMPACT_LOG_HEADER bytes); its data follows.
-inline size_t compact_log_header(uint8_t *out, uint8_t file, uint32_t offset, uint32_t size) {
+inline size_t compact_log_header(uint8_t *out, uint8_t file, uint32_t offset, uint32_t size, bool fresh = false) {
   out[0] = COMPACT_LOG_CHUNK;
-  out[1] = file;
+  out[1] = static_cast<uint8_t>(file | (fresh ? COMPACT_LOG_FRESH : 0));
   for (int i = 0; i < 4; i++) {
     out[2 + i] = static_cast<uint8_t>(offset >> (8 * i));
     out[6 + i] = static_cast<uint8_t>(size >> (8 * i));
