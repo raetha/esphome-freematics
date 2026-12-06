@@ -301,9 +301,12 @@ script:
           condition:
             lambda: |-
               return (id(keep_awake_requested) && wifi::global_wifi_component->is_connected()) ||
-                     id(stay_awake).state || id(log_uploading);
+                     id(stay_awake).state || id(log_uploading) || id(parked_s) == 0;
           then:
-            - logger.log: { format: "Standby: not sleeping: asked to stay awake, or for the log", level: INFO }
+            # parked_s went back to 0 while it was sending: the car came on
+            # (or moved off) in that minute, as on 2026-12-05 at 09:42, when
+            # it slept with the car on and woke a minute later.
+            - logger.log: { format: "Standby: not sleeping: the car is on, or asked to stay awake or for the log", level: INFO }
           else:
             - lambda: id(coproc_link).enter_standby();
             - wait_until:
