@@ -152,7 +152,9 @@ void WebhookPoster::task_(void *arg) {
       self->len_ =
           ::trackcodec::base64_encode(self->raw_, self->head_ + n, reinterpret_cast<char *>(self->body_.get()));
     }
+    uint32_t began = millis();  // the poster's own task: not the loop's time
     self->status_.store(self->perform_());
+    self->took_ms_.store(millis() - began);
     self->state_.store(DONE);
   }
 }
@@ -231,9 +233,11 @@ SendResult WebhookTransport::poll(uint32_t now) {
     return SendResult::ACKED;
   }
   if (status < 0) {
-    ESP_LOGW(TAG, "No answer from Home Assistant (%s; free memory %u, largest block %u); %u records kept",
-             esp_err_to_name(this->poster_.last_error()), (unsigned) this->poster_.heap_free(),
-             (unsigned) this->poster_.heap_block(), (unsigned) n);
+    ESP_LOGW(TAG,
+             "No answer from Home Assistant (%s after %" PRIu32
+             " s; free memory %u, largest block %u); %u records kept",
+             esp_err_to_name(this->poster_.last_error()), this->poster_.took_ms() / 1000,
+             (unsigned) this->poster_.heap_free(), (unsigned) this->poster_.heap_block(), (unsigned) n);
   } else if (status == 404 || status == 405) {
     ESP_LOGW(TAG, "Home Assistant doesn't know this webhook (HTTP %d): check the URL and the integration", status);
   } else {
@@ -370,11 +374,12 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     }
     if (status < 200 || status >= 300) {
       if (status < 0) {
-        ESP_LOGW(TAG, "Log upload: %s (free memory %u, largest block %u); trying again in 10 s",
-                 esp_err_to_name(this->poster_.last_error()), (unsigned) this->poster_.heap_free(),
-                 (unsigned) this->poster_.heap_block());
+        ESP_LOGW(TAG, "Log upload: %s after %" PRIu32 " s (free memory %u, largest block %u); next try in 10 s",
+                 esp_err_to_name(this->poster_.last_error()), this->poster_.took_ms() / 1000,
+                 (unsigned) this->poster_.heap_free(), (unsigned) this->poster_.heap_block());
       } else {
-        ESP_LOGW(TAG, "Log upload: HTTP %d from Home Assistant; trying again in 10 s", status);
+        ESP_LOGW(TAG, "Log upload: HTTP %d from Home Assistant after %" PRIu32 " s; next try in 10 s", status,
+                 this->poster_.took_ms() / 1000);
       }
       up.retry_at = now + 10000;
       return;
