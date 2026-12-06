@@ -3,6 +3,7 @@
 #ifdef USE_UPLINK_WEBHOOK
 
 #include <algorithm>
+#include <esp_heap_caps.h>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
@@ -123,6 +124,10 @@ int WebhookPoster::perform_once_() {
   }
   if (err != ESP_OK) {
     this->error_.store(err);
+    // A new TLS connection needs tens of KB in one block: with the error, how
+    // much there was (memory or the network?).
+    this->heap_free_.store(heap_caps_get_free_size(MALLOC_CAP_8BIT));
+    this->heap_block_.store(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     esp_http_client_close(this->client_);
     return -1;
   }
@@ -226,8 +231,9 @@ SendResult WebhookTransport::poll(uint32_t now) {
     return SendResult::ACKED;
   }
   if (status < 0) {
-    ESP_LOGW(TAG, "No answer from Home Assistant (%s); %u records kept", esp_err_to_name(this->poster_.last_error()),
-             (unsigned) n);
+    ESP_LOGW(TAG, "No answer from Home Assistant (%s; free memory %u, largest block %u); %u records kept",
+             esp_err_to_name(this->poster_.last_error()), (unsigned) this->poster_.heap_free(),
+             (unsigned) this->poster_.heap_block(), (unsigned) n);
   } else if (status == 404 || status == 405) {
     ESP_LOGW(TAG, "Home Assistant doesn't know this webhook (HTTP %d): check the URL and the integration", status);
   } else {
@@ -363,8 +369,13 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       return;
     }
     if (status < 200 || status >= 300) {
-      ESP_LOGW(TAG, "Log upload: %s; trying again in 10 s",
-               status < 0 ? esp_err_to_name(this->poster_.last_error()) : "no answer from Home Assistant");
+      if (status < 0) {
+        ESP_LOGW(TAG, "Log upload: %s (free memory %u, largest block %u); trying again in 10 s",
+                 esp_err_to_name(this->poster_.last_error()), (unsigned) this->poster_.heap_free(),
+                 (unsigned) this->poster_.heap_block());
+      } else {
+        ESP_LOGW(TAG, "Log upload: HTTP %d from Home Assistant; trying again in 10 s", status);
+      }
       up.retry_at = now + 10000;
       return;
     }
@@ -372,8 +383,10 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     up.fresh = false;
     up.len = static_cast<uint32_t>(this->poster_.last_filled());
     if ((up.bytes + up.len) / (256 * 1024) != up.bytes / (256 * 1024))
-      ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s", (up.bytes + up.len) / 1024,
-               (now - up.started) / 1000);
+      ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s (free memory %u, largest block %u)",
+               (up.bytes + up.len) / 1024, (now - up.started) / 1000,
+               (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT),
+               (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     up.bytes += up.len;
     up.offset += up.len;
     if (up.offset >= up.size) {

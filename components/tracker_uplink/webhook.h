@@ -45,6 +45,9 @@ class WebhookPoster {
   bool post_filled(uint8_t *body, size_t head, size_t max, Fill fill, void *ctx);
   static constexpr int FILL_FAILED = -2;
   size_t last_filled() const { return this->filled_.load(); }
+  /// Free memory, and its largest block, when the last post failed.
+  size_t heap_free() const { return this->heap_free_.load(); }
+  size_t heap_block() const { return this->heap_block_.load(); }
   /// While a post runs, 0; once it's done, its HTTP status, or -1 when there
   /// was no answer; reading a finished result makes the poster idle again.
   /// answer gets the start of the answer's body (nul-terminated, at most
@@ -78,6 +81,8 @@ class WebhookPoster {
   Fill fill_{nullptr};
   void *fill_ctx_{nullptr};
   std::atomic<size_t> filled_{0};
+  std::atomic<size_t> heap_free_{0};
+  std::atomic<size_t> heap_block_{0};
   char answer_[ANSWER_MAX + 1]{};  // filled by on_event_, in the poster's task
   size_t answer_len_{0};
   esp_http_client_handle_t client_{nullptr};
