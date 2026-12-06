@@ -36,6 +36,15 @@ class WebhookPoster {
   /// Post the body as base64 text (see compact.h). False when a post is under
   /// way or it's too big.
   bool post(const uint8_t *body, size_t len);
+  /// Fills the rest of a body, in the poster's task (a read from a card, kept
+  /// off the main loop): the bytes written to out (at most max), or -1.
+  using Fill = int (*)(void *ctx, uint8_t *out, size_t max);
+  /// Post body's first head bytes and what fill adds after them (body has
+  /// room for head + max). The result is FILL_FAILED when fill fails;
+  /// last_filled() says how much it added.
+  bool post_filled(uint8_t *body, size_t head, size_t max, Fill fill, void *ctx);
+  static constexpr int FILL_FAILED = -2;
+  size_t last_filled() const { return this->filled_.load(); }
   /// While a post runs, 0; once it's done, its HTTP status, or -1 when there
   /// was no answer; reading a finished result makes the poster idle again.
   /// answer gets the start of the answer's body (nul-terminated, at most
@@ -63,6 +72,12 @@ class WebhookPoster {
   std::unique_ptr<uint8_t[]> body_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   size_t max_body_{0};
   size_t len_{0};
+  uint8_t *raw_{nullptr};  // a body to fill, in the poster's task
+  size_t head_{0};
+  size_t fill_max_{0};
+  Fill fill_{nullptr};
+  void *fill_ctx_{nullptr};
+  std::atomic<size_t> filled_{0};
   char answer_[ANSWER_MAX + 1]{};  // filled by on_event_, in the poster's task
   size_t answer_len_{0};
   esp_http_client_handle_t client_{nullptr};
@@ -124,19 +139,23 @@ class WebhookTransport final : public Transport {
   uint8_t buf_[1024];
 #ifdef USE_FILE_LOGGER
   // Uploads go in chunks of up to this much of a file, one post at a time;
-  // a body too large for something on the way (HTTP 413) halves it.
-  static constexpr size_t LOG_CHUNK = 4096;
+  // a body too large for something on the way (HTTP 413) halves it. Each
+  // post costs a round trip through Home Assistant Cloud, so the bigger the
+  // faster: this one and its base64 copy are 19 KB of RAM.
+  static constexpr size_t LOG_CHUNK = 8192;
   static constexpr size_t LOG_CHUNK_MIN = 512;
   size_t chunk_max_{LOG_CHUNK};
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
   void begin_file_(uint8_t file);
+  static int fill_chunk_(void *ctx, uint8_t *out, size_t max);
   void start_upload_(uint32_t now);
-  void end_upload_(uint32_t now, const char *why);
+  void end_upload_(uint32_t now, const char *why, bool pause = false);
   file_logger::FileLogger *log_{nullptr};
   std::unique_ptr<uint8_t[]> chunk_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   struct {
     bool active{false};
+    bool paused{false};  // stopped off Wi-Fi: goes on from where it was
     bool in_flight{false};
     uint8_t file{1};
     uint32_t offset{0};

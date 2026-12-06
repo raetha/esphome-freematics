@@ -53,6 +53,23 @@ bool WebhookPoster::post(const uint8_t *body, size_t len) {
   if (this->state_.load() != IDLE || len > this->max_body_)
     return false;
   this->len_ = ::trackcodec::base64_encode(body, len, reinterpret_cast<char *>(this->body_.get()));
+  this->fill_ = nullptr;
+  this->filled_.store(0);
+  this->status_.store(0);
+  this->state_.store(QUEUED);
+  xTaskNotifyGive(this->task_handle_);
+  return true;
+}
+
+bool WebhookPoster::post_filled(uint8_t *body, size_t head, size_t max, Fill fill, void *ctx) {
+  if (this->state_.load() != IDLE || head + max > this->max_body_)
+    return false;
+  this->raw_ = body;
+  this->head_ = head;
+  this->fill_max_ = max;
+  this->fill_ctx_ = ctx;
+  this->fill_ = fill;
+  this->filled_.store(0);
   this->status_.store(0);
   this->state_.store(QUEUED);
   xTaskNotifyGive(this->task_handle_);
@@ -118,6 +135,18 @@ void WebhookPoster::task_(void *arg) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     if (self->state_.load() != QUEUED)
       continue;
+    if (self->fill_ != nullptr) {
+      int n = self->fill_(self->fill_ctx_, self->raw_ + self->head_, self->fill_max_);
+      self->fill_ = nullptr;
+      if (n < 0) {
+        self->status_.store(FILL_FAILED);
+        self->state_.store(DONE);
+        continue;
+      }
+      self->filled_.store(static_cast<size_t>(n));
+      self->len_ =
+          ::trackcodec::base64_encode(self->raw_, self->head_ + n, reinterpret_cast<char *>(self->body_.get()));
+    }
     self->status_.store(self->perform_());
     self->state_.store(DONE);
   }
@@ -231,6 +260,7 @@ static bool on_wifi() {
 void WebhookTransport::start_upload_(uint32_t now) {
   this->log_->sync();
   this->upload_.active = true;
+  this->upload_.paused = false;
   this->upload_.in_flight = false;
   this->upload_.generation = this->log_->generation();
   this->begin_file_(1);
@@ -239,6 +269,13 @@ void WebhookTransport::start_upload_(uint32_t now) {
   this->upload_.bytes = 0;
   ESP_LOGI(TAG, "Uploading the log to Home Assistant over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", this->upload_.size,
            std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
+}
+
+int WebhookTransport::fill_chunk_(void *ctx, uint8_t *out, size_t max) {
+  auto *self = static_cast<WebhookTransport *>(ctx);
+  const auto &up = self->upload_;
+  int n = self->log_->read(up.file, up.base + up.offset, out, max);
+  return n > 0 ? n : -1;  // nothing where the file had bytes: it can't be read
 }
 
 void WebhookTransport::begin_file_(uint8_t file) {
@@ -252,10 +289,11 @@ void WebhookTransport::begin_file_(uint8_t file) {
              this->upload_.size);
 }
 
-void WebhookTransport::end_upload_(uint32_t now, const char *why) {
+void WebhookTransport::end_upload_(uint32_t now, const char *why, bool pause) {
   ESP_LOGI(TAG, "Log upload %s: %" PRIu32 " bytes in %" PRIu32 " s", why, this->upload_.bytes,
            (now - this->upload_.started) / 1000);
   this->upload_.active = false;
+  this->upload_.paused = pause;
   this->upload_.in_flight = false;
 }
 
@@ -269,6 +307,11 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     if (status == 0)
       return;
     up.in_flight = false;
+    if (status == WebhookPoster::FILL_FAILED) {
+      ESP_LOGW(TAG, "Log upload: can't read the card");
+      this->end_upload_(now, "stopped");
+      return;
+    }
     if (status == 409) {
       // Home Assistant expected another chunk (it restarted): from the start.
       ESP_LOGW(TAG, "Home Assistant lost the upload's place: starting over");
@@ -301,6 +344,7 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       return;
     }
     this->take_answer_(answer);
+    up.len = static_cast<uint32_t>(this->poster_.last_filled());
     if ((up.bytes + up.len) / (256 * 1024) != up.bytes / (256 * 1024))
       ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s", (up.bytes + up.len) / 1024,
                (now - up.started) / 1000);
@@ -322,11 +366,18 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
   if (!up.active) {
     if (!this->log_wanted_ || !may_start || !on_wifi())
       return;
-    this->start_upload_(now);
+    if (up.paused && this->log_->generation() == up.generation) {
+      // Back on Wi-Fi: on from where it was (Home Assistant kept its place).
+      ESP_LOGI(TAG, "Log upload: going on at %" PRIu32 " KB", up.bytes / 1024);
+      up.active = true;
+      up.paused = false;
+    } else {
+      this->start_upload_(now);
+    }
   }
   if (!on_wifi()) {
-    // Never over cellular: Home Assistant asks again in its next answer on Wi-Fi.
-    this->end_upload_(now, "stopped: off Wi-Fi");
+    // Never over cellular: it goes on once it's back on Wi-Fi.
+    this->end_upload_(now, "paused: off Wi-Fi", true);
     return;
   }
   if (!may_start || !this->poster_.idle() || static_cast<int32_t>(now - up.retry_at) < 0)
@@ -336,22 +387,18 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     ESP_LOGI(TAG, "The log rotated during its upload: starting over");
     this->start_upload_(now);
   }
+  // The poster's task reads the chunk from the card (a few ms to tens of ms),
+  // so the main loop doesn't wait for it; an empty file is the header alone.
   uint8_t *p = this->chunk_.get();
   size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size);
-  int n = 0;
-  if (up.offset < up.size) {
-    n = this->log_->read(up.file, up.base + up.offset, p + header,
-                         std::min<size_t>(this->chunk_max_, up.size - up.offset));
-    if (n <= 0) {
-      ESP_LOGW(TAG, "Log upload: can't read the card");
-      this->end_upload_(now, "stopped");
-      return;
-    }
+  bool posted = up.offset < up.size
+                    ? this->poster_.post_filled(p, header, std::min<size_t>(this->chunk_max_, up.size - up.offset),
+                                                &WebhookTransport::fill_chunk_, this)
+                    : this->poster_.post(p, header);
+  if (posted) {
+    up.len = 0;
+    up.in_flight = true;
   }
-  if (!this->poster_.post(p, header + n))
-    return;
-  up.len = static_cast<uint32_t>(n);
-  up.in_flight = true;
 }
 #endif
 
