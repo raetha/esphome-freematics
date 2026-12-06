@@ -115,6 +115,7 @@ int WebhookPoster::perform_once_() {
   esp_http_client_set_post_field(this->client_, reinterpret_cast<const char *>(this->body_.get()),
                                  static_cast<int>(this->len_));
   esp_err_t err = esp_http_client_perform(this->client_);
+  this->first_error_.store(err);
   if (err != ESP_OK) {
     // A kept connection the server has since closed fails here: once more on a new one.
     esp_http_client_close(this->client_);
@@ -387,6 +388,13 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     this->take_answer_(answer);
     up.fresh = false;
     up.len = static_cast<uint32_t>(this->poster_.last_filled());
+    if (this->poster_.first_error() != ESP_OK) {
+      ESP_LOGD(TAG, "Log chunk at file %u, %" PRIu32 " KB: %" PRIu32 " ms, sent again on a new connection after %s",
+               up.file, up.offset / 1024, this->poster_.took_ms(), esp_err_to_name(this->poster_.first_error()));
+    } else {
+      ESP_LOGD(TAG, "Log chunk at file %u, %" PRIu32 " KB: %" PRIu32 " ms", up.file, up.offset / 1024,
+               this->poster_.took_ms());
+    }
     if ((up.bytes + up.len) / (256 * 1024) != up.bytes / (256 * 1024))
       ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s (free memory %u, largest block %u)",
                (up.bytes + up.len) / 1024, (now - up.started) / 1000,

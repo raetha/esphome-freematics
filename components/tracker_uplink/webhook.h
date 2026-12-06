@@ -50,6 +50,8 @@ class WebhookPoster {
   size_t heap_block() const { return this->heap_block_.load(); }
   /// How long the last post took (a failure with its retry on a new connection).
   uint32_t took_ms() const { return this->took_ms_.load(); }
+  /// How the last post's first try went (ESP_OK, or why it was sent again).
+  esp_err_t first_error() const { return this->first_error_.load(); }
   /// While a post runs, 0; once it's done, its HTTP status, or -1 when there
   /// was no answer; reading a finished result makes the poster idle again.
   /// answer gets the start of the answer's body (nul-terminated, at most
@@ -86,6 +88,7 @@ class WebhookPoster {
   std::atomic<size_t> heap_free_{0};
   std::atomic<size_t> heap_block_{0};
   std::atomic<uint32_t> took_ms_{0};
+  std::atomic<esp_err_t> first_error_{ESP_OK};
   char answer_[ANSWER_MAX + 1]{};  // filled by on_event_, in the poster's task
   size_t answer_len_{0};
   esp_http_client_handle_t client_{nullptr};
