@@ -30,6 +30,20 @@ static const char *command_text(Command cmd) {
       return "ATGPSOFF\r";
     case Command::LOW_POWER:
       return "ATLP\r";
+#ifdef USE_FREEMATICS_OBD_LISTEN
+    case Command::OBD_ECHO_OFF:
+      return "ATE0\r";
+    case Command::OBD_HEADERS_ON:
+      return "ATH1\r";
+    case Command::OBD_SILENT:
+      return "ATCSM1\r";
+    case Command::OBD_PROTOCOL:
+      return "ATSP6\r";
+    case Command::OBD_MONITOR:
+      return "ATM1\r";
+    case Command::OBD_MONITOR_STOP:
+      return "ATM0\r";
+#endif
     default:
       return "";
   }
@@ -45,6 +59,17 @@ void FreematicsLink::enter_standby() {
   if (this->state_ == State::STANDBY_GNSS_OFF || this->state_ == State::STANDBY_LOW_POWER ||
       this->state_ == State::STANDBY)
     return;
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  if (this->state_ == State::OBD_SETTING_UP || this->state_ == State::OBD_LISTENING ||
+      this->state_ == State::OBD_STOPPING) {
+    // Stop listening first; standby follows instead of the reset
+    ESP_LOGI(TAG, "Standby: ending the OBD listen early");
+    this->obd_standby_after_ = true;
+    this->obd_listen_ms_ = 0;
+    return;
+  }
+  this->obd_listen_ms_ = 0;
+#endif
   ESP_LOGI(TAG, "Standby: GNSS off, co-processor to low power");
   this->state_ = State::STANDBY_GNSS_OFF;
 }
@@ -71,6 +96,10 @@ void FreematicsLink::dump_config() {
       "  Battery voltage read every %" PRIu32 " ms (0: off)\n"
       "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
       this->source_, this->gnss_interval_, this->battery_interval_);
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  ESP_LOGCONFIG(TAG,
+                "  Listens to the OBD port when asked (ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0): no requests to the car");
+#endif
   LOG_PIN("  Reset pin: ", this->reset_pin_);
   // Shown whenever a log viewer connects, so it says how the link is doing now.
   if (this->version_number_ != 0) {
@@ -103,6 +132,28 @@ void FreematicsLink::send_(Command cmd) {
 void FreematicsLink::loop() {
   uint32_t now = now_ms();
 
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  if (this->state_ == State::OBD_LISTENING) {
+    // Frames stream in one per line, with no prompt
+    while (this->available() > 0) {
+      uint8_t c;
+      if (!this->read_byte(&c))
+        break;
+      this->rx_total_++;
+      if (c == '\r' || c == '\n') {
+        this->rx_[this->rx_len_] = '\0';
+        if (this->rx_len_ > 0)
+          this->obd_line_(this->rx_);
+        this->rx_len_ = 0;
+      } else if (this->rx_len_ < sizeof(this->rx_) - 1) {
+        this->rx_[this->rx_len_++] = static_cast<char>(c);
+      }
+    }
+    this->obd_step_(now);
+    return;
+  }
+#endif
+
   // Collect what the co-processor sent, up to the "\r>" that ends a reply.
   while (this->available() > 0) {
     uint8_t c;
@@ -121,6 +172,10 @@ void FreematicsLink::loop() {
         this->gnss_misses_ = 0;
         this->gnss_replies_++;
         ESP_LOGV(TAG, "GNSS: %s", this->rx_);  // every couple of seconds: verbose only
+#ifdef USE_FREEMATICS_OBD_LISTEN
+      } else if (cmd >= Command::OBD_ECHO_OFF) {
+        ESP_LOGI(TAG, "OBD listen: reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
+#endif
       } else {
         ESP_LOGD(TAG, "Reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
       }
@@ -182,7 +237,25 @@ void FreematicsLink::loop() {
       return;
     case State::STANDBY:
       return;
+#ifdef USE_FREEMATICS_OBD_LISTEN
+    case State::OBD_SETTING_UP:
+    case State::OBD_LISTENING:
+    case State::OBD_STOPPING:
+      this->obd_step_(now);
+      return;
+#endif
   }
+
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  if (this->obd_listen_ms_ != 0) {
+    ESP_LOGI(TAG, "OBD listen: setting the co-processor up (nothing is sent to the car); GNSS paused");
+    this->state_ = State::OBD_SETTING_UP;
+    this->state_since_ = now;
+    this->obd_step_index_ = 0;
+    this->obd_step_(now);
+    return;
+  }
+#endif
 
   if (this->gnss_interval_ != 0 && this->gnss_restart_ != 0 && now - this->gnss_since_ >= this->gnss_restart_) {
     // Indoors this happens every gnss_restart without harm; outdoors it
@@ -324,5 +397,125 @@ void FreematicsLink::handle_fix_(const char *reply) {
 #endif
   this->fix_trigger_.trigger(fix);
 }
+
+#ifdef USE_FREEMATICS_OBD_LISTEN
+void FreematicsLink::obd_listen(uint32_t ms) {
+  if (ms == 0)
+    return;
+  if (this->state_ == State::STANDBY_GNSS_OFF || this->state_ == State::STANDBY_LOW_POWER ||
+      this->state_ == State::STANDBY) {
+    ESP_LOGW(TAG, "OBD listen: not while in standby");
+    return;
+  }
+  if (this->state_ == State::OBD_SETTING_UP || this->state_ == State::OBD_LISTENING ||
+      this->state_ == State::OBD_STOPPING || this->obd_listen_ms_ != 0) {
+    ESP_LOGW(TAG, "OBD listen: already listening");
+    return;
+  }
+  this->obd_listen_ms_ = ms;
+}
+
+// The set-up, listening and stopping steps; called from loop() with no command waiting.
+void FreematicsLink::obd_step_(uint32_t now) {
+  static constexpr Command SETUP[] = {Command::OBD_ECHO_OFF, Command::OBD_HEADERS_ON, Command::OBD_SILENT,
+                                      Command::OBD_PROTOCOL};
+  switch (this->state_) {
+    case State::OBD_SETTING_UP:
+      if (this->obd_standby_after_) {
+        this->state_ = State::OBD_STOPPING;
+        return;
+      }
+      if (this->obd_step_index_ < sizeof(SETUP) / sizeof(SETUP[0])) {
+        this->send_(SETUP[this->obd_step_index_++]);
+        return;
+      }
+      // ATM1 answers with frames, not a prompt: written here, not through send_()
+      this->obd_frames_ = 0;
+      this->obd_other_lines_ = 0;
+      this->obd_unlisted_frames_ = 0;
+      this->obd_id_count_ = 0;
+      this->rx_len_ = 0;
+      ESP_LOGI(TAG, "OBD listen: listening for %" PRIu32 " s", this->obd_listen_ms_ / 1000);
+      this->write_str(command_text(Command::OBD_MONITOR));
+      this->state_ = State::OBD_LISTENING;
+      this->state_since_ = now;
+      return;
+    case State::OBD_LISTENING:
+      if (!this->obd_standby_after_ && now - this->state_since_ < this->obd_listen_ms_)
+        return;
+      this->send_(Command::OBD_MONITOR_STOP);
+      this->state_ = State::OBD_STOPPING;
+      return;
+    case State::OBD_STOPPING:
+      this->obd_summary_();
+      this->obd_listen_ms_ = 0;
+      if (this->obd_standby_after_) {
+        this->obd_standby_after_ = false;
+        this->state_ = State::STANDBY_GNSS_OFF;
+        return;
+      }
+      // A reset clears the listening settings; then the link starts over (GNSS on)
+      if (this->reset_pin_ != nullptr) {
+        this->reset_pin_->digital_write(false);
+        this->state_ = State::RESETTING;
+        this->state_since_ = now;
+      } else {
+        this->state_ = this->gnss_interval_ != 0 ? State::GNSS_STARTING : State::RUNNING;
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+void FreematicsLink::obd_line_(const char *line) {
+  ::freematics::CanFrame frame{};
+  if (!::freematics::parse_can_line(line, &frame)) {
+    // Echoes, "OK", "BUFFER FULL", "CAN ERROR" and the like: the first few say what's wrong
+    if (this->obd_other_lines_++ < 5) {
+      ESP_LOGI(TAG, "OBD listen: %s", line);
+    } else {
+      ESP_LOGV(TAG, "OBD listen: %s", line);
+    }
+    return;
+  }
+  this->obd_frames_++;
+  ESP_LOGV(TAG, "OBD frame: %s", line);
+  for (uint8_t i = 0; i < this->obd_id_count_; i++) {
+    ObdId &known = this->obd_ids_[i];
+    if (known.id == frame.id) {
+      known.count++;
+      known.len = frame.len;
+      std::memcpy(known.data, frame.data, frame.len);
+      return;
+    }
+  }
+  if (this->obd_id_count_ == OBD_IDS) {
+    this->obd_unlisted_frames_++;
+    return;
+  }
+  ObdId &added = this->obd_ids_[this->obd_id_count_++];
+  added.id = frame.id;
+  added.count = 1;
+  added.len = frame.len;
+  std::memcpy(added.data, frame.data, frame.len);
+  ESP_LOGI(TAG, "OBD listen: new CAN ID %" PRIX32 ": %s", frame.id, line);
+}
+
+void FreematicsLink::obd_summary_() {
+  ESP_LOGI(TAG,
+           "OBD listen: done, %" PRIu32 " frames from %u CAN IDs (%" PRIu32
+           " more from IDs past the first %u), %" PRIu32 " other lines",
+           this->obd_frames_, this->obd_id_count_, this->obd_unlisted_frames_, static_cast<unsigned>(OBD_IDS),
+           this->obd_other_lines_);
+  for (uint8_t i = 0; i < this->obd_id_count_; i++) {
+    const ObdId &known = this->obd_ids_[i];
+    char hex[3 * 8 + 1] = {};
+    for (uint8_t b = 0; b < known.len; b++)
+      snprintf(hex + 3 * b, 4, "%02X ", known.data[b]);
+    ESP_LOGI(TAG, "OBD listen: ID %" PRIX32 ": %" PRIu32 " frames, last %s", known.id, known.count, hex);
+  }
+}
+#endif
 
 }  // namespace esphome::freematics_link

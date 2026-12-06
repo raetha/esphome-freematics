@@ -3,7 +3,10 @@
 The co-processor (an STM32) owns the vehicle bus and the internal GNSS receiver.
 This component sends it only commands it answers itself (ATI, ATRV, ATGPSON,
 ATGPS, and ATGPSOFF and ATLP before sleeping); there is no way to send it
-anything else, so nothing reaches the bus.
+anything else, so nothing reaches the bus. A config that uses the
+freematics_link.obd_listen action also gets the commands that make the
+co-processor listen to the OBD port (ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0):
+still no request to the car.
 """
 
 import subprocess
@@ -13,7 +16,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation, pins
 from esphome.components import uart
-from esphome.const import CONF_ID, CONF_RESET_PIN
+from esphome.const import CONF_DURATION, CONF_ID, CONF_RESET_PIN
 
 DOMAIN = "freematics_link"
 CODEOWNERS = ["@raetha"]
@@ -29,6 +32,9 @@ CONF_ON_FIX = "on_fix"
 freematics_link_ns = cg.esphome_ns.namespace("freematics_link")
 FreematicsLink = freematics_link_ns.class_(
     "FreematicsLink", cg.Component, uart.UARTDevice
+)
+ObdListenAction = freematics_link_ns.class_(
+    "ObdListenAction", automation.Action, cg.Parented.template(FreematicsLink)
 )
 Fix = cg.global_ns.namespace("freematics").struct("Fix")
 
@@ -107,3 +113,30 @@ async def to_code(config):
     cg.add(var.set_battery_interval(config[CONF_BATTERY_INTERVAL].total_milliseconds))
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
+
+
+@automation.register_action(
+    "freematics_link.obd_listen",
+    ObdListenAction,
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.use_id(FreematicsLink),
+            cv.Optional(CONF_DURATION, default="60s"): cv.templatable(
+                cv.All(
+                    cv.positive_time_period_milliseconds,
+                    cv.Range(
+                        min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(minutes=10)
+                    ),
+                )
+            ),
+        }
+    ),
+)
+async def obd_listen_to_code(config, action_id, template_arg, args):
+    # Only a config that listens gets the listening commands compiled in
+    cg.add_define("USE_FREEMATICS_OBD_LISTEN")
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    duration = await cg.templatable(config[CONF_DURATION], args, cg.uint32)
+    cg.add(var.set_duration(duration))
+    return var

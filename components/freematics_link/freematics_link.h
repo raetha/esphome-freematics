@@ -4,6 +4,7 @@
 #include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #ifdef USE_SENSOR
 #include "esphome/components/sensor/sensor.h"
 #endif
@@ -22,8 +23,26 @@ using ::freematics::Fix;
 
 /// The commands this component may send. All are answered by the co-processor
 /// itself; none reaches the vehicle bus. There is deliberately no way to send
-/// anything else.
-enum class Command : uint8_t { NONE, IDENTIFY, BATTERY, GNSS_ON, GNSS_READ, GNSS_OFF, LOW_POWER };
+/// anything else. The OBD_* ones, compiled in only for configs that listen to
+/// the OBD port, set the co-processor up to listen and start and stop
+/// listening: none is a request to the car.
+enum class Command : uint8_t {
+  NONE,
+  IDENTIFY,
+  BATTERY,
+  GNSS_ON,
+  GNSS_READ,
+  GNSS_OFF,
+  LOW_POWER,
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  OBD_ECHO_OFF,      // ATE0
+  OBD_HEADERS_ON,    // ATH1: each frame with its CAN ID
+  OBD_SILENT,        // ATCSM1: silent monitoring, if the co-processor has it
+  OBD_PROTOCOL,      // ATSP6: ISO 15765-4, 500 kbit/s, 11-bit IDs, fixed rather than detected
+  OBD_MONITOR,       // ATM1: listen
+  OBD_MONITOR_STOP,  // ATM0
+#endif
+};
 
 class FreematicsLink final : public Component, public uart::UARTDevice {
  public:
@@ -74,11 +93,23 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
 
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  /// Listen to the OBD port's CAN bus for this long, sending nothing to the
+  /// car: GNSS polling pauses meanwhile, and the co-processor is reset after.
+  /// Starts once the link is running; ignored while listening or in standby.
+  void obd_listen(uint32_t ms);
+#endif
+
  protected:
   void send_(Command cmd);
   void log_no_reply_();
   void handle_reply_(Command cmd, const char *reply);
   void handle_fix_(const char *reply);
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  void obd_step_(uint32_t now);
+  void obd_line_(const char *line);
+  void obd_summary_();
+#endif
 
   GPIOPin *reset_pin_{nullptr};
   uint32_t gnss_interval_{2000};
@@ -112,7 +143,12 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     GNSS_RESTARTING,
     STANDBY_GNSS_OFF,
     STANDBY_LOW_POWER,
-    STANDBY
+    STANDBY,
+#ifdef USE_FREEMATICS_OBD_LISTEN
+    OBD_SETTING_UP,
+    OBD_LISTENING,
+    OBD_STOPPING,
+#endif
   };
   State state_{State::RESETTING};
   Command pending_{Command::NONE};
@@ -138,6 +174,32 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   int version_number_{0};
 
   Trigger<Fix> fix_trigger_;
+
+#ifdef USE_FREEMATICS_OBD_LISTEN
+  static constexpr size_t OBD_IDS = 48;  // distinct CAN IDs counted; more are only added up
+  struct ObdId {
+    uint32_t id;
+    uint32_t count;
+    uint8_t data[8];
+    uint8_t len;
+  };
+  ObdId obd_ids_[OBD_IDS]{};
+  uint32_t obd_listen_ms_{0};  // requested listening time; 0: none waiting
+  uint32_t obd_frames_{0};
+  uint32_t obd_other_lines_{0};
+  uint32_t obd_unlisted_frames_{0};
+  uint8_t obd_id_count_{0};
+  uint8_t obd_step_index_{0};
+  bool obd_standby_after_{false};  // standby was asked for while listening
+#endif
 };
+
+#ifdef USE_FREEMATICS_OBD_LISTEN
+template<typename... Ts> class ObdListenAction : public Action<Ts...>, public Parented<FreematicsLink> {
+ public:
+  TEMPLATABLE_VALUE(uint32_t, duration)
+  void play(const Ts &...x) override { this->parent_->obd_listen(this->duration_.value(x...)); }
+};
+#endif
 
 }  // namespace esphome::freematics_link

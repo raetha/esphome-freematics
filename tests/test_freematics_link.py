@@ -117,3 +117,32 @@ def test_version(cli):
 
 def test_reply_end(cli):
     assert cli("end OK\\r>", "end OK\\r", "end 12.6V\\r>junk") == ["2", "-1", "5"]
+
+
+def test_can_line(cli):
+    """Frames as the co-processor may print them while listening (ATM1, ATH1)."""
+    assert cli(
+        "can 7E8 03 41 0D 00",
+        "can 7E803410D00",
+        "can 1A0 00 11 22 33 44 55 66 77",
+        "can 18DAF110 03 41 0D 00",
+        "can 3F1",
+        "can OK",
+        "can ?",
+        "can BUFFER FULL",
+        "can 7E8 03 41 0",
+        "can 1A0 00 11 22 33 44 55 66 77 88",
+        "can ",
+    ) == [
+        "7E8 03 41 0D 00",
+        "7E8 03 41 0D 00",
+        "1A0 00 11 22 33 44 55 66 77",
+        "18DAF110 03 41 0D 00",
+        "3F1",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+    ]

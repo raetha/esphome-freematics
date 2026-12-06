@@ -4,6 +4,7 @@
 //   number <reply>   -> the first number, or "nan"
 //   version <reply>  -> the version (14 for 1.4), 0 if unknown
 //   end <reply>      -> length before "\r>", or -1
+//   can <line>       -> "none" or the ID and data bytes in hex
 // In <reply>, "\r" and "\n" are written as the two characters backslash-r / backslash-n.
 #include <cmath>
 #include <cstdio>
@@ -50,6 +51,16 @@ int main() {
       }
     } else if (cmd == "version") {
       std::printf("%d\n", parse_version(arg.c_str()));
+    } else if (cmd == "can") {
+      CanFrame f{};
+      if (parse_can_line(arg.c_str(), &f)) {
+        std::printf("%X", f.id);
+        for (int i = 0; i < f.len; i++)
+          std::printf(" %02X", f.data[i]);
+        std::printf("\n");
+      } else {
+        std::printf("none\n");
+      }
     } else if (cmd == "end") {
       std::printf("%d\n", reply_end(arg.c_str(), arg.size()));
     }
