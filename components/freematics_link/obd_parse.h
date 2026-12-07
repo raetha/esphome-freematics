@@ -75,6 +75,54 @@ inline void append_hex(const char *begin, const char *end, ObdMessages *out, uin
 }  // namespace obd_detail
 
 /// Split an answer (the text before its "\r>" prompt) into messages.
+namespace obd_detail {
+
+// Where the next numbered part of a long answer ("1:" after a space) starts in
+// [begin, end), or end: the co-processor may put them on one line.
+inline const char *next_part(const char *begin, const char *end) {
+  for (const char *p = begin + 1; p + 1 < end; p++) {
+    if (p[-1] == ' ' && hex_digit(p[0]) >= 0 && p[1] == ':')
+      return p;
+  }
+  return end;
+}
+
+// One line, or one numbered part of a line: adds to *out; true for an error.
+inline bool parse_part(const char *begin, const char *end, ObdMessages *out) {
+  while (begin < end && *begin == ' ')
+    begin++;
+  if (begin == end || *begin == '>')
+    return false;
+  if (contains(begin, end, "ERROR") || contains(begin, end, "UNABLE") || contains(begin, end, "STOPPED") ||
+      contains(begin, end, "BUS INIT") || (end - begin == 1 && *begin == '?'))
+    return true;
+  int digits;
+  // A numbered part of a long answer: "0:" starts it, "1:" and on go on with it
+  if (end - begin >= 2 && hex_digit(begin[0]) >= 0 && begin[1] == ':') {
+    if (!hex_only(begin + 2, end, &digits))
+      return false;
+    if (hex_digit(begin[0]) == 0) {
+      if (out->count == ObdMessages::MAX)
+        return false;
+      out->len[out->count++] = 0;
+    } else if (out->count == 0) {
+      return false;
+    }
+    append_hex(begin + 2, end, out, out->count - 1);
+    return false;
+  }
+  // "NO DATA", "SEARCHING...", an echo with text: no message. An odd count of
+  // digits is a long answer's byte count ("014"), not data.
+  if (!hex_only(begin, end, &digits) || digits % 2 != 0 || digits == 0 || out->count == ObdMessages::MAX)
+    return false;
+  out->len[out->count] = 0;
+  append_hex(begin, end, out, out->count);
+  out->count++;
+  return false;
+}
+
+}  // namespace obd_detail
+
 inline ObdReply parse_obd_reply(const char *reply, ObdMessages *out) {
   using namespace obd_detail;
   out->count = 0;
@@ -86,40 +134,11 @@ inline ObdReply parse_obd_reply(const char *reply, ObdMessages *out) {
       end++;
     const char *begin = p;
     p = *end == '\0' ? end : end + 1;
-    while (begin < end && *begin == ' ')
-      begin++;
-    if (begin == end || *begin == '>')
-      continue;
-    if (contains(begin, end, "ERROR") || contains(begin, end, "UNABLE") || contains(begin, end, "STOPPED") ||
-        contains(begin, end, "BUS INIT") || (end - begin == 1 && *begin == '?')) {
-      error = true;
-      continue;
+    for (const char *part = begin; part < end;) {
+      const char *next = next_part(part, end);
+      error |= parse_part(part, next, out);
+      part = next;
     }
-    // A numbered line of a long answer: "0:" starts it, "1:" and on go on with it
-    if (end - begin >= 2 && hex_digit(begin[0]) >= 0 && begin[1] == ':') {
-      int digits;
-      if (!hex_only(begin + 2, end, &digits))
-        continue;
-      if (hex_digit(begin[0]) == 0) {
-        if (out->count == ObdMessages::MAX)
-          continue;
-        out->len[out->count++] = 0;
-      } else if (out->count == 0) {
-        continue;
-      }
-      append_hex(begin + 2, end, out, out->count - 1);
-      continue;
-    }
-    int digits;
-    // "NO DATA", "SEARCHING...", an echo with text: no message. An odd count of
-    // digits is a long answer's byte count ("014"), not data.
-    if (!hex_only(begin, end, &digits) || digits % 2 != 0 || digits == 0)
-      continue;
-    if (out->count == ObdMessages::MAX)
-      continue;
-    out->len[out->count] = 0;
-    append_hex(begin, end, out, out->count);
-    out->count++;
   }
   if (out->count > 0)
     return ObdReply::OBD_REPLY_DATA;

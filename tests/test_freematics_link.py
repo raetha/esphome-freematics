@@ -223,9 +223,10 @@ def test_obd_fault_codes(cli):
 def test_obd_vin(cli):
     assert cli(
         "vin " + VIN_REPLY,
+        "vin " + VIN_REPLY.replace("\\r", " "),
         "vin 49 02 01 00 00",
         "vin NO DATA",
-    ) == ["WP0ZZZ99ZTS392124", "none", "none"]
+    ) == ["WP0ZZZ99ZTS392124", "WP0ZZZ99ZTS392124", "none", "none"]
 
 
 def test_device_id(cli):
