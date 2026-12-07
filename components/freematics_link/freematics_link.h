@@ -152,6 +152,10 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// car: GNSS polling pauses meanwhile, and the co-processor is reset after.
   /// Starts once the link is running; ignored while listening or in standby.
   void obd_listen(uint32_t ms);
+  // A listen asked for remotely, waiting for a trip: kept through deep sleep
+  // (RTC memory), lost with power
+  void set_obd_listen_wanted(bool wanted);
+  bool obd_listen_wanted() const;
 #endif
 
  protected:

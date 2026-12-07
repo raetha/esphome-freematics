@@ -12,6 +12,7 @@
 #include <esp_mac.h>
 
 #ifdef USE_FREEMATICS_OBD
+#include <esp_attr.h>
 #include <esp_system.h>
 #endif
 
@@ -551,6 +552,12 @@ void FreematicsLink::handle_fix_(const char *reply) {
 }
 
 #ifdef USE_FREEMATICS_OBD_LISTEN
+// Not a member: RTC memory keeps it through deep sleep, with no flash write
+static RTC_DATA_ATTR bool obd_listen_wanted_rtc = false;
+
+void FreematicsLink::set_obd_listen_wanted(bool wanted) { obd_listen_wanted_rtc = wanted; }
+bool FreematicsLink::obd_listen_wanted() const { return obd_listen_wanted_rtc; }
+
 void FreematicsLink::obd_listen(uint32_t ms) {
   if (ms == 0)
     return;

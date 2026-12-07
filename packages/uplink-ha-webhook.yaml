@@ -43,7 +43,8 @@ tracker_uplink:
     # obd-listen.yaml installed. Both wait for a trip, when the car is on: a
     # reading asked while parked is the next trip's own reading a minute in; a
     # listen asked while parked is kept (through sleep) and starts with the
-    # next trip, for a minute, GNSS reads paused.
+    # next trip, for a minute, GNSS reads paused. Only ids every configuration
+    # has appear here: ESPHome checks each id() even where #ifdef drops it.
     on_vehicle_read_request:
       - lambda: |-
           #ifdef USE_FREEMATICS_OBD
@@ -58,7 +59,7 @@ tracker_uplink:
     on_vehicle_listen_request:
       - lambda: |-
           #ifdef USE_FREEMATICS_OBD_LISTEN
-          id(vehicle_listen_wanted) = true;
+          id(coproc_link).set_obd_listen_wanted(true);
           if (!id(trips).is_moving())
             ESP_LOGI("obd", "Home Assistant asks to listen to the OBD port: the next trip will");
           #else
