@@ -710,6 +710,32 @@ def test_freematics_login(cli):
     assert cli("loginreply 1#EV=2,RX=1\n") == ["0"]
 
 
+def stop_times(events, out):
+    """The times of the fixes that stopped a trip."""
+    return [e[1] for e, d in zip(events, out, strict=True) if d == "STOP"]
+
+
+def test_creeping_traffic_is_still_driving(cli):
+    """Stop-and-go below moving speed, felt by the motion sensor, never counts
+    toward a stop; a full stop does, and so does creeping speed with the car
+    still (GNSS noise in a parked car)."""
+    events = [("fix", 0, 0, 0), ("fix", 10, 30, 90)]  # start
+    events += [("felt", 11, 1)]
+    events += [("fix", t, 3, 90) for t in range(20, 620, 20)]  # 10 minutes creeping
+    events += [("fix", t, 1, 90) for t in range(620, 820, 20)]  # a full stop
+    out = track(cli, events)
+    assert out[1] == "START"
+    assert stop_times(events, out) == [780]  # 180 s after the last creeping fix
+
+
+def test_creeping_speed_alone_is_not_driving(cli):
+    """Without the car felt moving, creeping speed doesn't hold a trip open."""
+    events = [("fix", 0, 0, 0), ("fix", 10, 30, 90), ("felt", 11, 0)]
+    events += [("fix", t, 3, 90) for t in range(20, 400, 20)]
+    out = track(cli, events)
+    assert stop_times(events, out) == [200]
+
+
 def test_trip_starts_only_while_the_car_is_on(cli):
     """Drift with the car off starts no trip; once it's on, the count starts."""
     lat, lon = PARKED

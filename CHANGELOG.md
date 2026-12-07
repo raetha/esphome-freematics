@@ -55,6 +55,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Fixed
 
+- Trips no longer split in stop-and-go traffic: creeping along at 2 km/h or more while the motion sensor feels the car move counts as driving, so only a full stop (or a car that's still) counts toward a trip's end. Without a motion sensor nothing changes.
 - The webhook client streams what it sends, from the batch or straight from the card, encoding it as it goes, so it no longer keeps 19 KB of memory aside from boot for log uploads (more room for everything else, and the memory guard has more to spare). Log chunks are 32 KB now, four times fewer round trips; any failure while a chunk is above 8 KB (the size known to pass through Home Assistant Cloud) halves it first. Needs the integration's matching update, which takes chunks up to 48 KB; an older one answers 413 and the dongle steps back down to 8 KB.
 - A log upload on weak Wi-Fi could run the dongle out of memory and crash it: each stalled write held its data for about 2 minutes and the upload tried again every 10 s. Now each chunk waits until there's memory to spare, a stalled write makes the chunks smaller, and failures in a row wait longer each time (10 s doubling, up to 5 minutes).
 

@@ -153,6 +153,8 @@ class TripTracker : public Component {
   ::trackcodec::TripDetector detector_;
   ::trackcodec::TripTotals totals_;
   uint32_t start_motion_ms_{300000};
+  // Movement felt this recently keeps a trip going through creeping speed
+  static constexpr int32_t CREEP_MOTION_MS = 60000;
   std::vector<Listener *> listeners_;
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *motion_{nullptr};

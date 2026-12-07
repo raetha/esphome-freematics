@@ -152,6 +152,10 @@ void TripTracker::process_fix_(Fix fix) {
        // signed: a stamp ORed with 1 can be 1 ms past now
        static_cast<int32_t>(now_ms() - this->last_motion_ms_) < static_cast<int32_t>(this->start_motion_ms_));
   this->detector_.set_can_start(can_start);
+  // Creeping in traffic goes on as driving while the motion sensor feels the
+  // car move; without one, GNSS noise could keep a parked car's trip going.
+  this->detector_.set_creeping(this->has_motion_sensor() && this->last_motion_ms_ != 0 &&
+                               static_cast<int32_t>(now_ms() - this->last_motion_ms_) < CREEP_MOTION_MS);
   Trip trip = this->detector_.on_fix(fix.time, fix.speed_kmh, fix.latitude, fix.longitude);
   bool moving = this->detector_.moving();
   bool fast = this->detector_.fast(fix.speed_kmh);
@@ -211,13 +215,9 @@ void TripTracker::process_fix_(Fix fix) {
   } else if (moving) {
     // Where a restart from now on ends the trip, if the car isn't moving
     // again after it: kept once a minute, at the preferences' own pace
-    this->trip_ = SavedTrip{fast ? fix.time : this->trip_.last_fast,
-                            fix.latitude,
-                            fix.longitude,
-                            fix.satellites,
-                            true,
-                            this->totals_.distance_m(),
-                            this->totals_.max_speed_kmh()};
+    this->trip_ = SavedTrip{
+        this->detector_.last_moving(), fix.latitude, fix.longitude, fix.satellites, true, this->totals_.distance_m(),
+        this->totals_.max_speed_kmh()};
     if (now_ms() - this->trip_saved_ms_ >= 60000)
       this->save_trip_(false);
   }

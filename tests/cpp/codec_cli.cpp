@@ -24,6 +24,7 @@
 //   track <moving_speed> <stop_delay> <moving_interval> <turn_angle> <min_turn> <heartbeat> <n>
 //     then n lines: fix <time> <speed> <course> | at <time> <speed> <course> <lat> <lon> | tick <time>
 //       | car <time> <0|1> (whether a trip may start; prints NONE)
+//       | felt <time> <0|1> (whether the car is felt moving: creeping goes on; prints NONE)
 //       | resume <time> (a trip was under way before a restart; prints NONE)
 //       | resfrom <time> <last_fast> (the same, its last fast fix known; prints NONE)
 //   -> one decision per line: NONE RECORD START STOP HEARTBEAT
@@ -348,6 +349,11 @@ int main() {
           unsigned last;
           std::scanf("%u", &last);
           tr.resume(last);
+          d = Decision::NONE;
+        } else if (!std::strcmp(kind, "felt")) {
+          unsigned on;
+          std::scanf("%u", &on);
+          tr.set_creeping(on != 0);
           d = Decision::NONE;
         } else if (!std::strcmp(kind, "car")) {
           unsigned on;

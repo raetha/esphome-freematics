@@ -12,6 +12,11 @@ namespace trackcodec {
 struct TripConfig {
   float moving_speed_kmh = 6;   // at or above: moving
   uint32_t stop_delay_s = 180;  // below moving speed this long: the trip is over (telelogger: 180 s)
+  // A trip under way goes on through fixes at this speed or more while the
+  // car is felt moving (set_creeping): stop-and-go traffic below moving speed
+  // isn't a stop. A full stop reads under it; a still, parked car's GNSS noise
+  // can read above it, which is why the motion sensor must agree.
+  float creep_speed_kmh = 2;
   // A trip starts only after this many fixes in a row at moving speed, and
   // this far from where the car was parked: a still receiver with a weak fix
   // (indoors, few satellites) reports speeds above walking pace for a fix or
@@ -126,6 +131,12 @@ class TripDetector {
   /// Whether a trip may start now: false while the car sits still, so GPS
   /// drift in a garage or a house never starts one. A trip under way isn't affected.
   void set_can_start(bool can) { this->can_start_ = can; }
+  /// Whether the car has been felt moving lately (the motion sensor): a trip
+  /// under way then goes on through fixes at creeping speed.
+  void set_creeping(bool felt) { this->felt_moving_ = felt; }
+  /// The trip's last fix at moving speed, or creeping speed while felt moving
+  /// (Unix seconds): the stop delay counts from it.
+  uint32_t last_moving() const { return this->last_fast_; }
 
   /// Carry on a trip that was under way before a restart (trip_went_on): the
   /// stop delay counts from last_fast, the trip's last fix at moving speed.
@@ -142,7 +153,8 @@ class TripDetector {
   /// the speed decides a trip's start.
   Trip on_fix(uint32_t now, float speed_kmh, float latitude = NAN, float longitude = NAN) {
     bool is_fast = this->fast(speed_kmh);
-    if (is_fast)
+    bool creeping = this->moving_ && this->felt_moving_ && speed_kmh >= this->config_.creep_speed_kmh;
+    if (is_fast || creeping)
       this->last_fast_ = now;
     if (!this->moving_) {
       if (!this->has_anchor_ || elapsed(now, this->anchored_at_) >= this->config_.reanchor_s)
@@ -156,7 +168,7 @@ class TripDetector {
       }
       return Trip::NONE;
     }
-    if (!is_fast && elapsed(now, this->last_fast_) >= this->config_.stop_delay_s) {
+    if (!is_fast && !creeping && elapsed(now, this->last_fast_) >= this->config_.stop_delay_s) {
       this->moving_ = false;
       this->anchor_(now, latitude, longitude);
       return Trip::STOP;
@@ -187,6 +199,7 @@ class TripDetector {
   TripConfig config_;
   bool moving_{false};
   bool can_start_{true};
+  bool felt_moving_{false};
   uint8_t fast_fixes_{0};
   uint32_t last_fast_{0};
   bool has_anchor_{false};
