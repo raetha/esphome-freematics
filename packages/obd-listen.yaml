@@ -37,3 +37,22 @@ button:
     on_press:
       - freematics_link.obd_listen:
           duration: ${obd_listen_time}
+
+globals:
+  # A listen Home Assistant asked for (uplink-ha-webhook.yaml), waiting for a
+  # trip: the car is on then, and the dongle on its power
+  - id: vehicle_listen_wanted
+    type: bool
+    restore_value: true
+    initial_value: "false"
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          #ifdef USE_FREEMATICS_OBD_LISTEN
+          if (id(vehicle_listen_wanted) && id(trips).is_moving()) {
+            id(vehicle_listen_wanted) = false;
+            id(coproc_link).obd_listen(60000);  // a minute, as the button by default
+          }
+          #endif
