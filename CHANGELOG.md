@@ -53,6 +53,10 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 - Logs are meant to be safe to post in an issue: no GPS coordinates, and the Tracking device ID only at `VERBOSE`. A problem report form says what to replace (Wi-Fi and server names, which ESPHome itself prints) and what never to attach (the card's record queues).
 - At debug log level, a parked dongle logs once a minute what the trip start rule sees (the last fix's age, speed and satellites, the distance from where it's parked, fast fixes in a row, the last movement felt), so a drive that never became a trip can be explained.
 
+### Fixed
+
+- A log upload on weak Wi-Fi could run the dongle out of memory and crash it: each stalled write held its data for about 2 minutes and the upload tried again every 10 s. Now each chunk waits until there's memory to spare, a stalled write makes the chunks smaller, and failures in a row wait longer each time (10 s doubling, up to 5 minutes).
+
 ### Internal
 
 - `freematics_link`'s actions declare themselves synchronous (ESPHome 2026.11 warned at every build); the OBD value for a plug-in's or an EV's battery is "Hybrid/EV battery" (`hybrid_ev_battery`), the standard's own name for it.

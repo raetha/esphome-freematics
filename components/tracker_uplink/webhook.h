@@ -158,6 +158,13 @@ class WebhookTransport final : public Transport {
   // faster: this one and its base64 copy are 19 KB of RAM.
   static constexpr size_t LOG_CHUNK = 8192;
   static constexpr size_t LOG_CHUNK_MIN = 512;
+  // A chunk waits until there's this much memory: a new TLS connection takes
+  // about 30 KB, a stalled one holds its unsent data too, and the rest of the
+  // device needs some (with less, one stall ran the heap out: an abort).
+  static constexpr size_t LOG_MEMORY_FREE = 32 * 1024;
+  static constexpr size_t LOG_MEMORY_BLOCK = 16 * 1024;
+  // After a failed chunk the next try waits 10 s, doubling up to this.
+  static constexpr uint32_t LOG_RETRY_MAX = 5 * 60 * 1000;
   // A paused upload keeps the device awake this long; after that it may sleep
   // (Home Assistant keeps the upload's place for the next wake).
   static constexpr uint32_t LOG_PAUSE_AWAKE = 120000;
@@ -186,6 +193,7 @@ class WebhookTransport final : public Transport {
     uint32_t retry_at{0};
     uint32_t started{0};
     uint32_t bytes{0};
+    uint8_t failures{0};  // chunks failed in a row (the retry waits longer)
   } upload_;
 #endif
 };

@@ -279,6 +279,7 @@ void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
   this->upload_.retry_at = now;
   this->upload_.started = now;
   this->upload_.bytes = 0;
+  this->upload_.failures = 0;
   ESP_LOGI(TAG, "Uploading the log to Home Assistant over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", this->upload_.size,
            std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
 }
@@ -374,17 +375,29 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       return;
     }
     if (status < 200 || status >= 300) {
+      // Each failure in a row waits twice as long, so a link that keeps
+      // stalling isn't tried every few seconds for hours
+      if (up.failures < 16)
+        up.failures++;
+      uint32_t wait = std::min<uint32_t>(10000u << std::min<uint8_t>(up.failures - 1, 5), LOG_RETRY_MAX);
       if (status < 0) {
-        ESP_LOGW(TAG, "Log upload: %s after %" PRIu32 " s (free memory %u, largest block %u); next try in 10 s",
+        ESP_LOGW(TAG,
+                 "Log upload: %s after %" PRIu32 " s (free memory %u, largest block %u); next try in %" PRIu32 " s",
                  esp_err_to_name(this->poster_.last_error()), this->poster_.took_ms() / 1000,
-                 (unsigned) this->poster_.heap_free(), (unsigned) this->poster_.heap_block());
+                 (unsigned) this->poster_.heap_free(), (unsigned) this->poster_.heap_block(), wait / 1000);
+        // A write that stalled held its whole chunk in memory meanwhile: smaller ones hold less
+        if (this->poster_.last_error() != ESP_ERR_HTTP_CONNECT && this->chunk_max_ > 2048) {
+          this->chunk_max_ /= 2;
+          ESP_LOGI(TAG, "Log upload: sending %u bytes at a time", (unsigned) this->chunk_max_);
+        }
       } else {
-        ESP_LOGW(TAG, "Log upload: HTTP %d from Home Assistant after %" PRIu32 " s; next try in 10 s", status,
-                 this->poster_.took_ms() / 1000);
+        ESP_LOGW(TAG, "Log upload: HTTP %d from Home Assistant after %" PRIu32 " s; next try in %" PRIu32 " s", status,
+                 this->poster_.took_ms() / 1000, wait / 1000);
       }
-      up.retry_at = now + 10000;
+      up.retry_at = now + wait;
       return;
     }
+    up.failures = 0;
     this->take_answer_(answer);
     up.fresh = false;
     up.len = static_cast<uint32_t>(this->poster_.last_filled());
@@ -434,6 +447,15 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
   }
   if (!may_start || !this->poster_.idle() || static_cast<int32_t>(now - up.retry_at) < 0)
     return;
+  size_t free_now = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+  size_t block_now = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  if (free_now < LOG_MEMORY_FREE || block_now < LOG_MEMORY_BLOCK) {
+    // Records and the rest of the device come first: the log waits
+    ESP_LOGI(TAG, "Log upload: waiting for memory (free %u, largest block %u); next try in 30 s", (unsigned) free_now,
+             (unsigned) block_now);
+    up.retry_at = now + 30000;
+    return;
+  }
   if (this->log_->generation() != up.generation) {
     // The files were rotated or cleared: offsets mean something else now.
     ESP_LOGI(TAG, "The log rotated during its upload: beginning again");
