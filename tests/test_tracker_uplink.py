@@ -882,6 +882,20 @@ def test_base64_matches_python(cli, data):
     assert (out[0] if out else "") == expected
 
 
+@pytest.mark.parametrize("head_len", [0, 1, 10, 14])
+@pytest.mark.parametrize("fill_len", [0, 1, 2, 3, 299, 300, 301, 1000])
+@pytest.mark.parametrize("piece", [3, 12, 300])
+def test_streamed_body_matches_python(cli, head_len, fill_len, piece):
+    """A body sent in pieces (a log chunk's header, then the file, never in
+    memory whole) is the same base64 text as the whole body encoded at once."""
+    import base64
+
+    head = bytes((7 * i + 1) % 256 for i in range(head_len))
+    fill = bytes((13 * i + 5) % 256 for i in range(fill_len))
+    out = cli(f"stream {head.hex() or '-'} {fill.hex() or '-'} {piece}\n")
+    assert (out[0] if out else "") == base64.b64encode(head + fill).decode()
+
+
 def test_extras_in_every_format(cli):
     """Temperature, signal, impact and the next report ride along where each
     format has room for them, and old readers skip what they don't know."""

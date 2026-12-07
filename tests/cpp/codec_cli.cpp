@@ -13,6 +13,7 @@
 //     -> nothing; every record after it (packet, compact, freematics) carries these
 //   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
 //   base64 <hex>  -> the base64 text of those bytes
+//   stream <head hex> <fill hex> <piece> -> the same text sent in pieces of <piece> bytes, as the webhook does
 //   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty)
 //   logheader <file> <offset> <size>  -> a log chunk's header, as hex
 //   logfresh  -> the file byte of a fresh chunk of file 1, as hex
@@ -177,6 +178,35 @@ int main() {
       char out[1400];
       size_t len = base64_encode(in, n, out);
       std::printf("%.*s\n", static_cast<int>(len), out);
+    } else if (!std::strcmp(cmd, "stream")) {
+      char head_hex[200], fill_hex[2100];
+      size_t piece = 0;
+      std::scanf("%199s %2099s %zu", head_hex, fill_hex, &piece);
+      uint8_t head[100], fill[1050];
+      size_t head_len = std::strcmp(head_hex, "-") ? std::strlen(head_hex) / 2 : 0;
+      size_t fill_len = std::strcmp(fill_hex, "-") ? std::strlen(fill_hex) / 2 : 0;
+      for (size_t i = 0; i < head_len; i++)
+        std::sscanf(head_hex + 2 * i, "%2hhx", &head[i]);
+      for (size_t i = 0; i < fill_len; i++)
+        std::sscanf(fill_hex + 2 * i, "%2hhx", &fill[i]);
+      size_t total = head_len + fill_len;
+      uint8_t raw[300];
+      char text[400];
+      for (size_t pos = 0; pos < total; pos += piece) {
+        size_t n = std::min(piece, total - pos);
+        bool ok = gather_body(head, head_len, pos, n, raw, [&](size_t at, uint8_t *out, size_t len) {
+          if (at + len > fill_len)
+            return false;
+          std::memcpy(out, fill + at, len);
+          return true;
+        });
+        if (!ok) {
+          std::printf("fill failed");
+          break;
+        }
+        std::printf("%.*s", static_cast<int>(base64_encode(raw, n, text)), text);
+      }
+      std::printf("\n");
     } else if (!std::strcmp(cmd, "identity")) {
       static char model[64], firmware[64];
       std::scanf("%63s %63s", model, firmware);

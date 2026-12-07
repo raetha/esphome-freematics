@@ -14,6 +14,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "compact.h"
 #include "transport.h"
 
 #ifdef USE_FILE_LOGGER
@@ -26,25 +27,24 @@ namespace esphome::tracker_uplink {
 /// own, so the main loop never waits for DNS, TCP, TLS or the server. One
 /// request at a time; the connection is kept open between requests when the
 /// server allows, and a TLS session ticket shortens the next handshake when it
-/// doesn't.
+/// doesn't. The body goes out as base64 text (see compact.h) written in small
+/// pieces as it's encoded: it's never in memory whole, so its size costs no RAM.
 class WebhookPoster {
  public:
-  /// Allocate the body buffer and start the task. Call once, from setup().
-  bool start(const std::string &url, size_t max_body);
+  /// Start the task. Call once, from setup().
+  bool start(const std::string &url);
   /// Whether a post can be made now.
   bool idle() const { return this->state_.load() == IDLE; }
-  /// Post the body as base64 text (see compact.h). False when a post is under
-  /// way or it's too big.
+  /// Post body[0..len), which must stay unchanged until the result is taken.
+  /// False when a post is under way.
   bool post(const uint8_t *body, size_t len);
-  /// Fills the rest of a body, in the poster's task (a read from a card, kept
-  /// off the main loop): the bytes written to out (at most max), or -1.
-  using Fill = int (*)(void *ctx, uint8_t *out, size_t max);
-  /// Post body's first head bytes and what fill adds after them (body has
-  /// room for head + max). The result is FILL_FAILED when fill fails;
-  /// last_filled() says how much it added.
-  bool post_filled(uint8_t *body, size_t head, size_t max, Fill fill, void *ctx);
+  /// Gives the rest of a body, in the poster's task (a read from a card, kept
+  /// off the main loop): exactly len bytes from position pos, or false.
+  using Fill = bool (*)(void *ctx, size_t pos, uint8_t *out, size_t len);
+  /// Post head[0..head_len) (unchanged until the result is taken), then
+  /// fill_len bytes from fill. The result is FILL_FAILED when fill fails.
+  bool post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx);
   static constexpr int FILL_FAILED = -2;
-  size_t last_filled() const { return this->filled_.load(); }
   /// Free memory, and its largest block, when the last post failed.
   size_t heap_free() const { return this->heap_free_.load(); }
   size_t heap_block() const { return this->heap_block_.load(); }
@@ -70,21 +70,23 @@ class WebhookPoster {
   static esp_err_t on_event_(esp_http_client_event_t *event);
   int perform_();
   int perform_once_();
+  esp_err_t stream_();
+  // Raw bytes encoded and written at a time (a multiple of 3, so the pieces'
+  // base64 joins up): on the poster task's stack, with their text.
+  static constexpr size_t PIECE = 768;
+  // stream_()'s own error when fill fails: no use sending it again.
+  static constexpr esp_err_t FILL_ERROR = ESP_ERR_INVALID_SIZE;
 
   std::atomic<uint8_t> state_{IDLE};
   std::atomic<int> status_{0};
   std::atomic<esp_err_t> error_{ESP_OK};
   uint8_t connects_{0};  // counted by on_event_, in the poster's task
   std::atomic<uint8_t> last_connects_{0};
-  std::unique_ptr<uint8_t[]> body_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  size_t max_body_{0};
-  size_t len_{0};
-  uint8_t *raw_{nullptr};  // a body to fill, in the poster's task
-  size_t head_{0};
-  size_t fill_max_{0};
+  const uint8_t *head_{nullptr};  // the body: head_len_ bytes here, then fill_len_ from fill_
+  size_t head_len_{0};
+  size_t fill_len_{0};
   Fill fill_{nullptr};
   void *fill_ctx_{nullptr};
-  std::atomic<size_t> filled_{0};
   std::atomic<size_t> heap_free_{0};
   std::atomic<size_t> heap_block_{0};
   std::atomic<uint32_t> took_ms_{0};
@@ -153,10 +155,14 @@ class WebhookTransport final : public Transport {
   uint8_t buf_[1024];
 #ifdef USE_FILE_LOGGER
   // Uploads go in chunks of up to this much of a file, one post at a time;
-  // a body too large for something on the way (HTTP 413) halves it. Each
-  // post costs a round trip through Home Assistant Cloud, so the bigger the
-  // faster: this one and its base64 copy are 19 KB of RAM.
-  static constexpr size_t LOG_CHUNK = 8192;
+  // a body too large for something on the way (HTTP 413), or a write that
+  // stalls, halves it. Each post costs a round trip through Home Assistant
+  // Cloud, so the bigger the faster; it's streamed from the card, so its size
+  // costs no RAM (Home Assistant's integration takes up to 48 KB a chunk).
+  static constexpr size_t LOG_CHUNK = 32768;
+  // The size known to pass through Home Assistant Cloud: above it, any
+  // failure halves the chunk first (the Cloud's own limit is unknown).
+  static constexpr size_t LOG_CHUNK_PROVEN = 8192;
   static constexpr size_t LOG_CHUNK_MIN = 512;
   // A chunk waits until there's this much memory: a new TLS connection takes
   // about 30 KB, a stalled one holds its unsent data too, and the rest of the
@@ -172,12 +178,12 @@ class WebhookTransport final : public Transport {
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
   void begin_file_(uint8_t file);
-  static int fill_chunk_(void *ctx, uint8_t *out, size_t max);
+  static bool fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len);
   void start_upload_(uint32_t now, bool fresh = false);
   void go_on_at_(uint32_t now, uint8_t file, uint32_t offset);
   void end_upload_(uint32_t now, const char *why, bool pause = false);
   file_logger::FileLogger *log_{nullptr};
-  std::unique_ptr<uint8_t[]> chunk_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
+  uint8_t log_head_[::trackcodec::COMPACT_LOG_HEADER]{};  // the chunk in flight's header
   struct {
     bool active{false};
     bool paused{false};  // stopped off Wi-Fi: goes on from where it was

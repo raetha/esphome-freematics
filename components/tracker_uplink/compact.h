@@ -109,6 +109,20 @@ inline uint8_t clamp_byte(float v) {
 /// The base64 length of n bytes.
 inline constexpr size_t base64_size(size_t n) { return (n + 2) / 3 * 4; }
 
+/// Bytes [pos, pos + n) of a body made of head[0..head_len) followed by what
+/// fill(pos_in_fill, out, len) gives (exactly len bytes, or false), into out:
+/// a body sent in pieces, so it never needs to be in memory whole. Pieces of a
+/// multiple of 3 bytes encode to base64 that joins up exactly.
+template<typename Fill>
+inline bool gather_body(const uint8_t *head, size_t head_len, size_t pos, size_t n, uint8_t *out, Fill &&fill) {
+  size_t k = 0;
+  if (pos < head_len) {
+    k = std::min(n, head_len - pos);
+    std::memcpy(out, head + pos, k);
+  }
+  return k == n || fill(pos + k - head_len, out + k, n - k);
+}
+
 /// Base64 (RFC 4648, with padding) of in[0..n) into out, which must hold
 /// base64_size(n) characters; returns that size.
 inline size_t base64_encode(const uint8_t *in, size_t n, char *out) {

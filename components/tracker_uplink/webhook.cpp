@@ -23,10 +23,7 @@ namespace esphome::tracker_uplink {
 
 static const char *const TAG = "tracker_uplink.webhook";
 
-bool WebhookPoster::start(const std::string &url, size_t max_body) {
-  this->body_ =
-      std::make_unique<uint8_t[]>(::trackcodec::base64_size(max_body));  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  this->max_body_ = max_body;
+bool WebhookPoster::start(const std::string &url) {
   esp_http_client_config_t config{};
   config.url = url.c_str();  // copied by esp_http_client_init
   config.method = HTTP_METHOD_POST;
@@ -47,30 +44,19 @@ bool WebhookPoster::start(const std::string &url, size_t max_body) {
   if (this->client_ == nullptr)
     return false;
   esp_http_client_set_header(this->client_, "Content-Type", "text/plain");
-  return xTaskCreate(WebhookPoster::task_, "webhook", 8192, this, 1, &this->task_handle_) == pdPASS;
+  return xTaskCreate(WebhookPoster::task_, "webhook", 10240, this, 1, &this->task_handle_) == pdPASS;
 }
 
-bool WebhookPoster::post(const uint8_t *body, size_t len) {
-  if (this->state_.load() != IDLE || len > this->max_body_)
-    return false;
-  this->len_ = ::trackcodec::base64_encode(body, len, reinterpret_cast<char *>(this->body_.get()));
-  this->fill_ = nullptr;
-  this->filled_.store(0);
-  this->status_.store(0);
-  this->state_.store(QUEUED);
-  xTaskNotifyGive(this->task_handle_);
-  return true;
-}
+bool WebhookPoster::post(const uint8_t *body, size_t len) { return this->post_filled(body, len, 0, nullptr, nullptr); }
 
-bool WebhookPoster::post_filled(uint8_t *body, size_t head, size_t max, Fill fill, void *ctx) {
-  if (this->state_.load() != IDLE || head + max > this->max_body_)
+bool WebhookPoster::post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx) {
+  if (this->state_.load() != IDLE)
     return false;
-  this->raw_ = body;
   this->head_ = head;
-  this->fill_max_ = max;
-  this->fill_ctx_ = ctx;
+  this->head_len_ = head_len;
+  this->fill_len_ = fill_len;
   this->fill_ = fill;
-  this->filled_.store(0);
+  this->fill_ctx_ = ctx;
   this->status_.store(0);
   this->state_.store(QUEUED);
   xTaskNotifyGive(this->task_handle_);
@@ -109,19 +95,50 @@ int WebhookPoster::perform_() {
   return status;
 }
 
+// One request: the body encoded and written piece by piece, then the answer.
+esp_err_t WebhookPoster::stream_() {
+  size_t total = this->head_len_ + this->fill_len_;
+  esp_err_t err = esp_http_client_open(this->client_, static_cast<int>(::trackcodec::base64_size(total)));
+  if (err != ESP_OK)
+    return err;
+  uint8_t raw[PIECE];
+  char text[::trackcodec::base64_size(PIECE)];
+  for (size_t pos = 0; pos < total; pos += PIECE) {
+    size_t n = std::min(PIECE, total - pos);
+    bool ok = ::trackcodec::gather_body(this->head_, this->head_len_, pos, n, raw,
+                                        [this](size_t at, uint8_t *out, size_t len) {
+                                          return this->fill_ != nullptr && this->fill_(this->fill_ctx_, at, out, len);
+                                        });
+    if (!ok)
+      return FILL_ERROR;
+    int len = static_cast<int>(::trackcodec::base64_encode(raw, n, text));
+    if (esp_http_client_write(this->client_, text, len) != len)
+      return ESP_ERR_HTTP_WRITE_DATA;
+  }
+  int64_t length = esp_http_client_fetch_headers(this->client_);
+  if (length == -ESP_ERR_HTTP_EAGAIN)
+    return ESP_ERR_HTTP_EAGAIN;
+  if (length < 0)
+    return ESP_ERR_HTTP_FETCH_HEADER;
+  // The answer's body reaches on_event_ as it's read
+  if (esp_http_client_flush_response(this->client_, nullptr) != ESP_OK)
+    return ESP_ERR_HTTP_FETCH_HEADER;
+  if (!esp_http_client_is_persistent_connection(this->client_))
+    esp_http_client_close(this->client_);
+  return ESP_OK;
+}
+
 int WebhookPoster::perform_once_() {
   this->answer_len_ = 0;
   this->answer_[0] = '\0';
-  esp_http_client_set_post_field(this->client_, reinterpret_cast<const char *>(this->body_.get()),
-                                 static_cast<int>(this->len_));
-  esp_err_t err = esp_http_client_perform(this->client_);
+  esp_err_t err = this->stream_();
   this->first_error_.store(err);
-  if (err != ESP_OK) {
+  if (err != ESP_OK && err != FILL_ERROR) {
     // A kept connection the server has since closed fails here: once more on a new one.
     esp_http_client_close(this->client_);
     this->answer_len_ = 0;
     this->answer_[0] = '\0';
-    err = esp_http_client_perform(this->client_);
+    err = this->stream_();
   }
   if (err != ESP_OK) {
     this->error_.store(err);
@@ -129,8 +146,9 @@ int WebhookPoster::perform_once_() {
     // much there was (memory or the network?).
     this->heap_free_.store(heap_caps_get_free_size(MALLOC_CAP_8BIT));
     this->heap_block_.store(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    // A request cut off partway leaves the connection unusable
     esp_http_client_close(this->client_);
-    return -1;
+    return err == FILL_ERROR ? FILL_FAILED : -1;
   }
   return esp_http_client_get_status_code(this->client_);
 }
@@ -141,18 +159,6 @@ void WebhookPoster::task_(void *arg) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     if (self->state_.load() != QUEUED)
       continue;
-    if (self->fill_ != nullptr) {
-      int n = self->fill_(self->fill_ctx_, self->raw_ + self->head_, self->fill_max_);
-      self->fill_ = nullptr;
-      if (n < 0) {
-        self->status_.store(FILL_FAILED);
-        self->state_.store(DONE);
-        continue;
-      }
-      self->filled_.store(static_cast<size_t>(n));
-      self->len_ =
-          ::trackcodec::base64_encode(self->raw_, self->head_ + n, reinterpret_cast<char *>(self->body_.get()));
-    }
     uint32_t began = millis();  // the poster's own task: not the loop's time
     self->status_.store(self->perform_());
     self->took_ms_.store(millis() - began);
@@ -164,14 +170,7 @@ bool WebhookTransport::setup(size_t batch_max) {
   // A new start begins at a random batch number, so Home Assistant never
   // mistakes the first batches after a restart for ones it has seen.
   this->sequence_ = static_cast<uint16_t>(random_uint32());
-  size_t max_body = sizeof(this->buf_);
-#ifdef USE_FILE_LOGGER
-  if (this->log_ != nullptr) {
-    max_body = ::trackcodec::COMPACT_LOG_HEADER + LOG_CHUNK;
-    this->chunk_ = std::make_unique<uint8_t[]>(max_body);  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  }
-#endif
-  if (!this->poster_.start(this->url_, max_body)) {
+  if (!this->poster_.start(this->url_)) {
     ESP_LOGE(TAG, "Could not start the webhook client");
     return false;
   }
@@ -284,11 +283,11 @@ void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
            std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
 }
 
-int WebhookTransport::fill_chunk_(void *ctx, uint8_t *out, size_t max) {
+bool WebhookTransport::fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len) {
   auto *self = static_cast<WebhookTransport *>(ctx);
   const auto &up = self->upload_;
-  int n = self->log_->read(up.file, up.base + up.offset, out, max);
-  return n > 0 ? n : -1;  // nothing where the file had bytes: it can't be read
+  // Less than asked where the file had bytes: it can't be read
+  return self->log_->read(up.file, up.base + up.offset + pos, out, len) == static_cast<int>(len);
 }
 
 void WebhookTransport::begin_file_(uint8_t file) {
@@ -355,6 +354,14 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       }
       return;
     }
+    if (status != 429 && (status < 200 || status >= 300) && this->chunk_max_ > LOG_CHUNK_PROVEN) {
+      // Larger than chunks known to get through: maybe too large for something on the way
+      this->chunk_max_ /= 2;
+      ESP_LOGW(TAG, "Log upload: a %u-byte chunk failed (%d); sending %u bytes at a time",
+               (unsigned) (2 * this->chunk_max_), status, (unsigned) this->chunk_max_);
+      up.retry_at = now + 10000;
+      return;
+    }
     if (status == 413 && this->chunk_max_ > LOG_CHUNK_MIN) {
       this->chunk_max_ /= 2;
       ESP_LOGW(TAG, "Log upload: a chunk was too large on its way to Home Assistant; sending %u bytes at a time",
@@ -400,7 +407,6 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     up.failures = 0;
     this->take_answer_(answer);
     up.fresh = false;
-    up.len = static_cast<uint32_t>(this->poster_.last_filled());
     if (this->poster_.first_error() != ESP_OK) {
       ESP_LOGD(TAG, "Log chunk at file %u, %" PRIu32 " KB: %" PRIu32 " ms, sent again on a new connection after %s",
                up.file, up.offset / 1024, this->poster_.took_ms(), esp_err_to_name(this->poster_.first_error()));
@@ -463,14 +469,10 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
   }
   // The poster's task reads the chunk from the card (a few ms to tens of ms),
   // so the main loop doesn't wait for it; an empty file is the header alone.
-  uint8_t *p = this->chunk_.get();
-  size_t header = ::trackcodec::compact_log_header(p, up.file, up.offset, up.size, up.fresh);
-  bool posted = up.offset < up.size
-                    ? this->poster_.post_filled(p, header, std::min<size_t>(this->chunk_max_, up.size - up.offset),
-                                                &WebhookTransport::fill_chunk_, this)
-                    : this->poster_.post(p, header);
-  if (posted) {
-    up.len = 0;
+  size_t header = ::trackcodec::compact_log_header(this->log_head_, up.file, up.offset, up.size, up.fresh);
+  size_t len = up.offset < up.size ? std::min<size_t>(this->chunk_max_, up.size - up.offset) : 0;
+  if (this->poster_.post_filled(this->log_head_, header, len, &WebhookTransport::fill_chunk_, this)) {
+    up.len = static_cast<uint32_t>(len);
     up.in_flight = true;
   }
 }
