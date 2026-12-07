@@ -64,7 +64,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 ### Internal
 
 - Backlog: impacts or "moved while parked" reported while asleep set aside (the hardware can't measure them asleep, and leaving out charging would leave a blind spot); checked against the motion sensor's datasheet.
-- `freematics_link`'s actions declare themselves synchronous (ESPHome 2026.11 warned at every build); the OBD value for a plug-in's or an EV's battery is "Hybrid or EV battery" (`hybrid_ev_battery`), after the standard's "hybrid/EV battery" (ESPHome warns of a `/` in a name). After a listen, the co-processor's reset no longer garbles the reply to the GNSS command that follows.
+- `freematics_link`'s actions declare themselves synchronous (ESPHome 2026.11 warned at every build); the OBD value for a plug-in's or an EV's battery is "Hybrid or EV battery" (`hybrid_ev_battery`), after the standard's "hybrid/EV battery" (ESPHome warns of a `/` in a name). After a listen, the co-processor's reset no longer garbles the reply to the GNSS command that follows. A reading no longer sends the GNSS on command again after its first set-up (the GNSS keeps its fix).
 - Backlog: ESPHome pull requests 23889 (the modem in `network: priority`) and 23890 (moving traffic off an interface that passes none) noted, to revisit once merged.
 - CI builds with ESPHome 2026.11.2; `modem_supervisor` loses `restore_full_functionality` (ESPHome's modem component powers the SIM up itself).
 - The co-processor's partial answer to the first `ATI` after its reset, at every boot, is logged at debug instead of as a warning; a second miss still warns.

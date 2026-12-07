@@ -836,10 +836,8 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       this->obd_stop_("the co-processor refused its OBD set-up", reply);
       return;
     }
-    // The co-processor runs the GNSS too: after its reset, turn it on again
-    // (harmless if it stayed on) before the pass goes on
-    if (cmd == Command::OBD_RESET && this->gnss_interval_ != 0)
-      this->state_ = State::GNSS_STARTING;
+    // ATZ resets only the OBD side: the GNSS keeps its fix (Freematics'
+    // telelogger sends it mid-drive and never restarts the GNSS after)
     if (cmd == Command::OBD_PROTOCOL)
       this->obd_ready_ = true;
     this->obd_next_at_ = now_ms();
