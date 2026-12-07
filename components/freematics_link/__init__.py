@@ -8,8 +8,9 @@ freematics_link.obd_listen action also gets the commands that make the
 co-processor listen to the OBD port (ATZ, ATE0, ATH1, ATCSM1, ATSP<n>, ATM1,
 ATM0): still no request to the car. Its obd: block and freematics_link.obd_read
 action add standard OBD-II requests (read-only services 01, 03, 07 and 09),
-which do reach the car: see docs/vehicle-data.md. obd_protocol fixes the bus
-both use (ATSP<n>): never detected, since detecting sends requests.
+which do reach the car: see docs/vehicle-data.md. obd_protocol picks the bus
+both use (ATSP<n>); "auto" finds it with one 0100 request on each of the two
+500 kbit/s formats, never ELM327's own search.
 """
 
 import subprocess
@@ -38,8 +39,11 @@ CONF_VOLTAGE = "voltage"
 CONF_MIN_VOLTAGE = "min_voltage"
 CONF_OBD_PROTOCOL = "obd_protocol"
 
-# ELM327 protocol numbers (ATSP<n>) for the OBD-II CAN buses (ISO 15765-4)
+# ELM327 protocol numbers (ATSP<n>) for the OBD-II CAN buses (ISO 15765-4); 0:
+# found by asking 0100 on 11-bit, then 29-bit IDs at 500 kbit/s. 250 kbit/s only
+# when chosen: asking at the wrong bit rate puts errors on the car's bus.
 OBD_PROTOCOLS = {
+    "auto": 0,
     "can_11bit_500k": 6,
     "can_29bit_500k": 7,
     "can_29bit_250k": 8,
@@ -78,8 +82,8 @@ CONFIG_SCHEMA = (
             # No fix this long: the GNSS is switched off and on again (0s: never)
             cv.Optional(CONF_GNSS_RESTART, default="10min"): _interval_or_off,
             cv.Optional(CONF_ON_FIX): automation.validate_automation({}),
-            # The car's OBD bus, for listening and asking: fixed, never detected
-            cv.Optional(CONF_OBD_PROTOCOL, default="can_11bit_500k"): cv.enum(
+            # The car's OBD bus, for listening and asking
+            cv.Optional(CONF_OBD_PROTOCOL, default="auto"): cv.enum(
                 OBD_PROTOCOLS, lower=True
             ),
             # Standard OBD-II requests: off unless this block is given
@@ -144,7 +148,7 @@ async def to_code(config):
     cg.add(var.set_gnss_interval(config[CONF_GNSS_INTERVAL].total_milliseconds))
     cg.add(var.set_gnss_restart(config[CONF_GNSS_RESTART].total_milliseconds))
     cg.add(var.set_battery_interval(config[CONF_BATTERY_INTERVAL].total_milliseconds))
-    # Compiled into the ATSP command's text, so it costs no RAM
+    # 0: found by asking (auto)
     cg.add_define("FREEMATICS_OBD_PROTOCOL", config[CONF_OBD_PROTOCOL])
     if obd := config.get(CONF_OBD):
         cg.add_define("USE_FREEMATICS_OBD")

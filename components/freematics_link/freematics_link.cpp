@@ -19,11 +19,10 @@ namespace esphome::freematics_link {
 
 static const char *const TAG = "freematics_link";
 
-#ifndef FREEMATICS_OBD_PROTOCOL
-#define FREEMATICS_OBD_PROTOCOL 6
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+// ATSP<n>: send_() writes the digit in place, from obd_protocol_
+static char obd_protocol_text[] = "ATSP6\r";
 #endif
-#define FREEMATICS_STR_(x) #x
-#define FREEMATICS_STR(x) FREEMATICS_STR_(x)
 
 // Timing uses the loop's start time, as ESPHome asks of components.
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
@@ -48,7 +47,7 @@ static const char *command_text(Command cmd) {
     case Command::OBD_RESET:
       return "ATZ\r";
     case Command::OBD_PROTOCOL:
-      return "ATSP" FREEMATICS_STR(FREEMATICS_OBD_PROTOCOL) "\r";
+      return obd_protocol_text;
 #endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
     case Command::OBD_HEADERS_ON:
@@ -86,6 +85,21 @@ static const char *command_text(Command cmd) {
 }
 
 // For logs: the command without its "\r".
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+static const char *obd_protocol_name(uint8_t protocol) {
+  switch (protocol) {
+    case 7:
+      return "29-bit IDs, 500 kbit/s";
+    case 8:
+      return "29-bit IDs, 250 kbit/s";
+    case 9:
+      return "11-bit IDs, 250 kbit/s";
+    default:
+      return "11-bit IDs, 500 kbit/s";
+  }
+}
+#endif
+
 static int command_len(Command cmd) { return std::max<int>(0, static_cast<int>(strlen(command_text(cmd))) - 1); }
 
 // How long to wait for a reply: the library's own timeouts, with room to spare.
@@ -152,6 +166,11 @@ void FreematicsLink::setup() {
   this->obd_pref_ = global_preferences->make_preference<ObdCar>(fnv1_hash("freematics_link_obd_car"));
   if (!this->obd_pref_.load(&this->obd_car_))
     this->obd_car_ = ObdCar{};
+  if (FREEMATICS_OBD_PROTOCOL != 0) {
+    this->obd_found_ = true;  // set, not asked for
+  } else if (this->obd_car_.protocol == 6 || this->obd_car_.protocol == 7) {
+    this->obd_protocol_ = this->obd_car_.protocol;  // asked first: one request, most times
+  }
   // Moving a dongle to another car takes unplugging it: after a power-on, the
   // first pass asks which car this is
   this->obd_vin_check_ = esp_reset_reason() == ESP_RST_POWERON || this->obd_car_.list_count == 0;
@@ -173,8 +192,14 @@ void FreematicsLink::dump_config() {
       "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
       this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
 #ifdef USE_FREEMATICS_OBD_LISTEN
-  ESP_LOGCONFIG(TAG, "  Listens to the OBD port when asked (ATZ, ATE0, ATH1, ATCSM1, ATSP" FREEMATICS_STR(
-                         FREEMATICS_OBD_PROTOCOL) ", ATM1, ATM0): no requests to the car");
+  ESP_LOGCONFIG(TAG, "  Listens to the OBD port when asked (ATZ, ATE0, ATH1, ATCSM1, ATSP<n>, ATM1, ATM0): no "
+                     "requests to the car");
+#endif
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+  ESP_LOGCONFIG(TAG, "  OBD bus: %s%s", obd_protocol_name(this->obd_protocol_),
+                FREEMATICS_OBD_PROTOCOL != 0
+                    ? LOG_STR_LITERAL(" (set)")
+                    : LOG_STR_LITERAL(" (auto: found by asking 0100 on 11-, then 29-bit IDs)"));
 #endif
   LOG_PIN("  Reset pin: ", this->reset_pin_);
   // Shown whenever a log viewer connects, so it says how the link is doing now.
@@ -200,6 +225,10 @@ void FreematicsLink::dump_config() {
 
 void FreematicsLink::send_(Command cmd) {
   this->rx_len_ = 0;
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+  if (cmd == Command::OBD_PROTOCOL)
+    obd_protocol_text[4] = static_cast<char>('0' + this->obd_protocol_);
+#endif
 #ifdef USE_FREEMATICS_OBD
   if (cmd == Command::OBD_SUPPORTED) {
     // 0100, 0120 ... 01A0: the list after the last one read
@@ -315,8 +344,8 @@ void FreematicsLink::loop() {
       }
       return;
     case State::IDENTIFYING:
-      if (this->version_number_ != 0 || this->identify_tries_ >= 3) {
-        if (this->version_number_ == 0)
+      if (this->identified_ || this->identify_tries_ >= 3) {
+        if (!this->identified_)
           ESP_LOGW(TAG, "The co-processor didn't identify itself; carrying on");
         this->state_ = this->gnss_interval_ != 0 ? State::GNSS_STARTING : State::RUNNING;
         return;
@@ -429,7 +458,11 @@ void FreematicsLink::log_no_reply_() {
 void FreematicsLink::handle_reply_(Command cmd, const char *reply) {
   switch (cmd) {
     case Command::IDENTIFY: {
-      this->version_number_ = ::freematics::parse_version(reply);
+      int version = ::freematics::parse_version(reply);
+      this->identified_ = version != 0;
+      if (version == this->version_number_)
+        break;  // the same co-processor again, after a reset
+      this->version_number_ = version;
       ESP_LOGI(TAG, "Co-processor: %s (version %d)", reply, this->version_number_);
 #ifdef USE_TEXT_SENSOR
       if (this->version_ != nullptr && this->version_number_ != 0) {
@@ -577,6 +610,10 @@ void FreematicsLink::obd_step_(uint32_t now) {
       if (this->reset_pin_ != nullptr) {
         this->reset_pin_->digital_write(false);
         this->state_ = State::RESETTING;
+        // Identify again before the GNSS command: a second after a reset the
+        // co-processor may answer the first command with stray bytes
+        this->identified_ = false;
+        this->identify_tries_ = 0;
         this->state_since_ = now;
       } else {
         this->state_ = this->gnss_interval_ != 0 ? State::GNSS_STARTING : State::RUNNING;
@@ -687,8 +724,9 @@ void FreematicsLink::obd_send_next_() {
       case ObdStep::OBD_STEP_IDLE:
         return;
       case ObdStep::OBD_STEP_RESET:
+        this->obd_tries_ = 0;
         if (this->obd_ready_) {
-          this->obd_pass_ = ObdStep::OBD_STEP_VIN;
+          this->obd_pass_ = ObdStep::OBD_STEP_PROBE;
           continue;
         }
         this->obd_pass_ = ObdStep::OBD_STEP_ECHO;
@@ -703,8 +741,18 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::OBD_HEADERS_OFF);
         return;
       case ObdStep::OBD_STEP_PROTOCOL:
-        this->obd_pass_ = ObdStep::OBD_STEP_VIN;
+        this->obd_pass_ = ObdStep::OBD_STEP_PROBE;
         this->send_(Command::OBD_PROTOCOL);
+        return;
+      case ObdStep::OBD_STEP_PROBE:
+        // auto: once a boot (a wake may be in another car), 0100 says whether
+        // the car answers on this format, as ISO 15765-4's own start-up asks
+        this->obd_pass_ = ObdStep::OBD_STEP_VIN;
+        if (this->obd_found_)
+          continue;
+        this->obd_probing_ = true;
+        this->obd_list_ = 0;
+        this->send_(Command::OBD_SUPPORTED);
         return;
       case ObdStep::OBD_STEP_VIN:
         this->obd_list_ = 0;
@@ -832,6 +880,34 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     case Command::OBD_SUPPORTED: {
       uint32_t bits = 0;
       uint8_t base = static_cast<uint8_t>(this->obd_list_ * 0x20);
+      if (this->obd_probing_) {
+        this->obd_probing_ = false;
+        if (!none && ::freematics::obd_supported(msgs, 0, &bits)) {
+          this->obd_found_ = true;
+          ESP_LOGI(TAG, "OBD: the car answers on %s", obd_protocol_name(this->obd_protocol_));
+          if (this->obd_car_.protocol != this->obd_protocol_) {
+            this->obd_car_.protocol = this->obd_protocol_;
+            this->obd_pref_.save(&this->obd_car_);
+          }
+          break;
+        }
+        // The other 500 kbit/s format: same bit rate, so a request the car
+        // doesn't use is ignored, not an error on its bus
+        if (++this->obd_tries_ < 2) {
+          uint8_t other = this->obd_protocol_ == 6 ? 7 : 6;
+          ESP_LOGI(TAG, "OBD: no answer on %s; trying %s", obd_protocol_name(this->obd_protocol_),
+                   obd_protocol_name(other));
+          this->obd_protocol_ = other;
+          this->obd_pass_ = ObdStep::OBD_STEP_PROTOCOL;
+          break;
+        }
+        ESP_LOGW(TAG,
+                 "OBD: the car didn't answer 0100 on 11- or 29-bit IDs at 500 kbit/s (\"%s\"): is its ignition on? "
+                 "Nothing more asked this time (a 250 kbit/s car needs obd_protocol set)",
+                 reply);
+        this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+        return;
+      }
       if (none || !::freematics::obd_supported(msgs, base, &bits)) {
         if (this->obd_list_ == 0) {
           // Silence, not an error: the car's diagnostics may be asleep (a remote start, the ignition off)

@@ -61,7 +61,7 @@ sensor:
     fuel_level:
       name: Fuel level
     hybrid_ev_battery:
-      name: Hybrid/EV battery
+      name: Hybrid or EV battery
     odometer:
       name: Odometer
     fault_count:

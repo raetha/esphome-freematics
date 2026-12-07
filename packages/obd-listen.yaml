@@ -13,17 +13,19 @@
 #
 # What goes to the co-processor (docs/vehicle-data.md): ATE0 and ATH1 (how it
 # prints frames), ATCSM1 (silent monitoring, if its firmware has it: an answer
-# of "?" means it doesn't), ATSP<n> (the bus in obd_protocol, fixed rather than
-# detected, since detecting sends a request), ATM1 to listen and ATM0 to stop. None of them is a request to the
+# of "?" means it doesn't), ATSP<n> (the bus in obd_protocol; with auto, the one the
+# car last answered on, else 11-bit 500 kbit/s: listening never asks), ATM1 to listen and ATM0 to stop. None of them is a request to the
 # car. Without silent mode its CAN controller acknowledges the frames it hears,
 # as every device on the bus does; at the right bit rate that's harmless.
 
 substitutions:
   obd_listen_time: 60s   # how long one press listens (1s to 10min)
-  # The car's OBD bus (ISO 15765-4), as its scan tools see it: can_11bit_500k
-  # (most cars from 2008 on), can_29bit_500k (some, Volvo's SPA cars likely),
-  # can_11bit_250k, can_29bit_250k
-  obd_protocol: can_11bit_500k
+  # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
+  # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
+  # answer first, so one request most times), as a scan tool finds it. Or set
+  # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
+  # set, never tried: asking at the wrong bit rate puts errors on the bus).
+  obd_protocol: auto
 
 freematics_link:
   obd_protocol: ${obd_protocol}

@@ -19,6 +19,10 @@
 #include "obd_parse.h"
 #include "esphome/core/preferences.h"
 
+#ifndef FREEMATICS_OBD_PROTOCOL
+#define FREEMATICS_OBD_PROTOCOL 0  // auto
+#endif
+
 namespace esphome::freematics_link {
 
 using ::freematics::Fix;
@@ -39,7 +43,7 @@ enum class Command : uint8_t {
 #if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
   OBD_ECHO_OFF,  // ATE0 (every OBD_* command comes after this one)
   OBD_RESET,     // ATZ: resets the co-processor's OBD side, as Freematics' library does before anything else
-  OBD_PROTOCOL,  // ATSP<n> (obd_protocol, ISO 15765-4): fixed rather than detected
+  OBD_PROTOCOL,  // ATSP<n> (obd_protocol, ISO 15765-4): set, or found by asking 0100 on each 500 kbit/s format
 #endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
   OBD_HEADERS_ON,    // ATH1: each frame with its CAN ID
@@ -216,6 +220,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint32_t last_gnss_{0};
   uint32_t last_battery_{0};
   uint8_t identify_tries_{0};
+  bool identified_{false};  // ATI answered since the co-processor's last reset
   // Diagnostics: every byte received since boot, and GNSS reads in a row with no reply.
   uint32_t rx_total_{0};
   uint32_t gnss_replies_{0};
@@ -234,6 +239,11 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 
   Trigger<Fix> fix_trigger_;
 
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+  // ATSP number in use: the one set, or (auto) the car's last, else 11-bit 500 kbit/s first
+  uint8_t obd_protocol_{FREEMATICS_OBD_PROTOCOL != 0 ? FREEMATICS_OBD_PROTOCOL : 6};
+#endif
+
 #ifdef USE_FREEMATICS_OBD
   enum class ObdStep : uint8_t {
     OBD_STEP_IDLE,
@@ -241,6 +251,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_ECHO,
     OBD_STEP_HEADERS,
     OBD_STEP_PROTOCOL,
+    OBD_STEP_PROBE,
     OBD_STEP_VIN,
     OBD_STEP_SUPPORTED,
     OBD_STEP_STATUS,
@@ -258,6 +269,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     uint32_t lists[OBD_LISTS];
     char vin[18];
     uint8_t list_count;  // 0: not read yet for this car
+    uint8_t protocol;    // ATSP number the car last answered on (auto), 0: none yet
   };
   ObdCar obd_car_{};
   ESPPreferenceObject obd_pref_;
@@ -283,6 +295,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_ready_{false};         // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
   bool obd_vin_check_{false};     // read the VIN on this boot's first pass (a power-on: maybe another car)
   bool obd_stopped_{false};       // an error answer: no more requests until a restart
+  bool obd_found_{false};         // the car answered 0100 on obd_protocol_ since boot (or it was set)
+  bool obd_probing_{false};       // the 0100 in flight is the probe
+  uint8_t obd_tries_{0};          // formats tried this pass without an answer
   bool obd_usb_logged_{false};
 #endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
