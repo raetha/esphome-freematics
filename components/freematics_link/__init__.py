@@ -5,7 +5,7 @@ This component sends it only commands it answers itself (ATI, ATRV, ATGPSON,
 ATGPS, and ATGPSOFF and ATLP before sleeping); there is no way to send it
 anything else, so nothing reaches the bus. A config that uses the
 freematics_link.obd_listen action also gets the commands that make the
-co-processor listen to the OBD port (ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0):
+co-processor listen to the OBD port (ATZ, ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0):
 still no request to the car. Its obd: block and freematics_link.obd_read
 action add standard OBD-II requests (read-only services 01, 03, 07 and 09),
 which do reach the car: see docs/vehicle-data.md.

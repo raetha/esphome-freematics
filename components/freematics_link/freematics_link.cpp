@@ -39,6 +39,8 @@ static const char *command_text(Command cmd) {
 #if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
     case Command::OBD_ECHO_OFF:
       return "ATE0\r";
+    case Command::OBD_RESET:
+      return "ATZ\r";
     case Command::OBD_PROTOCOL:
       return "ATSP6\r";
 #endif
@@ -86,6 +88,10 @@ static uint32_t command_timeout(Command cmd) {
   // Requests to the car: the library allows OBD_TIMEOUT_LONG for a long answer
   if (cmd >= Command::OBD_HEADERS_OFF)
     return 3000;
+#endif
+#if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
+  if (cmd == Command::OBD_RESET)
+    return 2000;  // a reset answers once it's done
 #endif
   return cmd == Command::GNSS_READ ? 300 : 1000;
 }
@@ -161,8 +167,8 @@ void FreematicsLink::dump_config() {
       "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
       this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
 #ifdef USE_FREEMATICS_OBD_LISTEN
-  ESP_LOGCONFIG(TAG,
-                "  Listens to the OBD port when asked (ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0): no requests to the car");
+  ESP_LOGCONFIG(
+      TAG, "  Listens to the OBD port when asked (ATZ, ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0): no requests to the car");
 #endif
   LOG_PIN("  Reset pin: ", this->reset_pin_);
   // Shown whenever a log viewer connects, so it says how the link is doing now.
@@ -524,8 +530,8 @@ void FreematicsLink::obd_listen(uint32_t ms) {
 
 // The set-up, listening and stopping steps; called from loop() with no command waiting.
 void FreematicsLink::obd_step_(uint32_t now) {
-  static constexpr Command SETUP[] = {Command::OBD_ECHO_OFF, Command::OBD_HEADERS_ON, Command::OBD_SILENT,
-                                      Command::OBD_PROTOCOL};
+  static constexpr Command SETUP[] = {Command::OBD_RESET, Command::OBD_ECHO_OFF, Command::OBD_HEADERS_ON,
+                                      Command::OBD_SILENT, Command::OBD_PROTOCOL};
   switch (this->state_) {
     case State::OBD_SETTING_UP:
       if (this->obd_standby_after_) {
@@ -651,7 +657,7 @@ void FreematicsLink::obd_read() {
     return;
   }
   ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", volts);
-  this->obd_pass_ = ObdStep::OBD_STEP_ECHO;
+  this->obd_pass_ = ObdStep::OBD_STEP_RESET;
   this->obd_next_at_ = now_ms();
 }
 
@@ -674,11 +680,15 @@ void FreematicsLink::obd_send_next_() {
     switch (this->obd_pass_) {
       case ObdStep::OBD_STEP_IDLE:
         return;
-      case ObdStep::OBD_STEP_ECHO:
+      case ObdStep::OBD_STEP_RESET:
         if (this->obd_ready_) {
           this->obd_pass_ = ObdStep::OBD_STEP_VIN;
           continue;
         }
+        this->obd_pass_ = ObdStep::OBD_STEP_ECHO;
+        this->send_(Command::OBD_RESET);
+        return;
+      case ObdStep::OBD_STEP_ECHO:
         this->obd_pass_ = ObdStep::OBD_STEP_HEADERS;
         this->send_(Command::OBD_ECHO_OFF);
         return;
@@ -766,11 +776,16 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   this->obd_next_at_ = now_ms() + 1000;
   if (cmd < Command::OBD_HEADERS_OFF || cmd == Command::OBD_HEADERS_OFF) {
-    // ATE0, ATSP6, ATH0: set-up, answered "OK" by the co-processor itself
-    if (std::strstr(reply, "OK") == nullptr) {
+    // ATZ, ATE0, ATSP6, ATH0: set-up, answered by the co-processor itself (ATZ
+    // with its name, the others "OK")
+    if (cmd != Command::OBD_RESET && std::strstr(reply, "OK") == nullptr) {
       this->obd_stop_("the co-processor refused its OBD set-up", reply);
       return;
     }
+    // The co-processor runs the GNSS too: after its reset, turn it on again
+    // (harmless if it stayed on) before the pass goes on
+    if (cmd == Command::OBD_RESET && this->gnss_interval_ != 0)
+      this->state_ = State::GNSS_STARTING;
     if (cmd == Command::OBD_PROTOCOL)
       this->obd_ready_ = true;
     this->obd_next_at_ = now_ms();
