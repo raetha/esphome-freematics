@@ -33,6 +33,8 @@ CONF_ALTITUDE = "altitude"
 CONF_FILE_QUEUE_ID = "file_queue_id"
 CONF_TRIP_TRACKER_ID = "trip_tracker_id"
 CONF_ON_KEEP_AWAKE_REQUEST = "on_keep_awake_request"
+CONF_ON_VEHICLE_READ_REQUEST = "on_vehicle_read_request"
+CONF_ON_VEHICLE_LISTEN_REQUEST = "on_vehicle_listen_request"
 CONF_ON_LOG_UPLOAD = "on_log_upload"
 
 # Bump when trackcodec::Record's layout changes, so stored files start afresh.
@@ -74,6 +76,9 @@ BASE_SCHEMA = cv.Schema(
         # The server's answer to a batch asked the device to stay awake (Home
         # Assistant's integration can: the device can't be reached otherwise)
         cv.Optional(CONF_ON_KEEP_AWAKE_REQUEST): automation.validate_automation({}),
+        # The server asks for the vehicle's values, or a listen to its bus
+        cv.Optional(CONF_ON_VEHICLE_READ_REQUEST): automation.validate_automation({}),
+        cv.Optional(CONF_ON_VEHICLE_LISTEN_REQUEST): automation.validate_automation({}),
         # An upload the server asked for started (x: true) or ended (false)
         cv.Optional(CONF_ON_LOG_UPLOAD): automation.validate_automation({}),
     }
@@ -107,6 +112,10 @@ async def to_code(config):
     cg.add(var.set_batch_max(config[CONF_BATCH_MAX]))
     for conf in config.get(CONF_ON_KEEP_AWAKE_REQUEST, []):
         await automation.build_automation(var.get_keep_awake_trigger(), [], conf)
+    for conf in config.get(CONF_ON_VEHICLE_READ_REQUEST, []):
+        await automation.build_automation(var.get_vehicle_read_trigger(), [], conf)
+    for conf in config.get(CONF_ON_VEHICLE_LISTEN_REQUEST, []):
+        await automation.build_automation(var.get_vehicle_listen_trigger(), [], conf)
     for conf in config.get(CONF_ON_LOG_UPLOAD, []):
         await automation.build_automation(
             var.get_log_upload_trigger(), [(cg.bool_, "x")], conf

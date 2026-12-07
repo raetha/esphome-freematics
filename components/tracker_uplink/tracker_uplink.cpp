@@ -245,8 +245,13 @@ void TrackerUplink::loop() {
                    (this->flush_requested_ || this->backlog_.memory().size() >= this->batch_max_ ||
                     now - this->last_send_ >= this->send_interval_);
   this->transport_->background(now, !batch_due || !network::is_connected());
-  if (this->transport_->take_requests() & REQUEST_KEEP_AWAKE)
+  uint8_t requests = this->transport_->take_requests();
+  if (requests & REQUEST_KEEP_AWAKE)
     this->keep_awake_trigger_.trigger();
+  if (requests & REQUEST_VEHICLE_READ)
+    this->vehicle_read_trigger_.trigger();
+  if (requests & REQUEST_VEHICLE_LISTEN)
+    this->vehicle_listen_trigger_.trigger();
   bool uploading = this->transport_->uploading(now);
   if (uploading != this->uploading_) {
     this->uploading_ = uploading;

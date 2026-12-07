@@ -57,6 +57,10 @@ tracker_uplink:
     url: https://hooks.nabu.casa/test-webhook-id
     send_interval: 2min
     batch_max: 60
+    on_vehicle_read_request:
+      - logger.log: "asked for the vehicle's values"
+    on_vehicle_listen_request:
+      - logger.log: "asked to listen to the vehicle's bus"
 
 interval:
   - interval: 2s
