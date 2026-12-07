@@ -62,6 +62,7 @@ substitutions:
   # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
+  # sd_log_flush: 10s         # how long lines may wait before they're safe on the card from a power cut (warnings and errors go at once); shorter for chasing a sudden stop
   # End of the settings.
 
 packages:

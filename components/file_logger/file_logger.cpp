@@ -65,6 +65,9 @@ void FileLogger::on_log(uint8_t level, const char *tag, const char *message, siz
   }
   if (this->dropped_ != 0 || !this->ring_.push(line, n))
     this->dropped_++;
+  // A warning or an error may come just before a power cut or a hang: onto the card at once
+  if (level <= ESPHOME_LOG_LEVEL_WARN)
+    this->sync_now_.store(true);
 }
 
 // The main loop only reports the writer task's state.
