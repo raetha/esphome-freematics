@@ -147,9 +147,18 @@ void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip
     why = Decision::RECORD;
   }
   // A stop is dated when the car stopped, or just after a record sent since
-  Record r = this->base_record_(why == Decision::STOP ? this->sampler_.last_record() : fix.time, why);
+  Record r = this->base_record_(why == Decision::STOP ? this->sampler_.stop_time() : fix.time, why);
   this->set_location_(r, fix);
   this->enqueue_(r);
+  // The stop's fix is dated when the car stopped; the fix that decided it is now
+  uint32_t decided = this->parent_->last_fix().time;
+  if (why == Decision::STOP && this->sampler_.confirm_stop(decided)) {
+    // Parked now, where it stopped: confirms the stop to a server that waits
+    // for a later parked position, before the car can drive off again
+    Record parked = this->base_record_(decided, Decision::HEARTBEAT);
+    this->set_location_(parked, fix);
+    this->enqueue_(parked);
+  }
   // The parking spot and heartbeats go out at once.
   if (why == Decision::STOP || why == Decision::HEARTBEAT)
     this->flush_requested_ = true;

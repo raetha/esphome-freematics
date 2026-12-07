@@ -40,8 +40,9 @@ class Sampler {
     if (trip == Trip::STOP) {
       // Never dated before a record already sent (an impact during the stop):
       // servers ignore a position older than the newest they have
-      uint32_t at = this->has_record_ && now <= this->last_record_ ? this->last_record_ + 1 : now;
-      return this->recorded_(at, course_deg, Decision::STOP);
+      this->stop_time_ = this->has_record_ && now <= this->last_record_ ? this->last_record_ + 1 : now;
+      this->recorded_(this->stop_time_, course_deg, Decision::STOP);
+      return Decision::STOP;
     }
     if (!moving) {
       if (this->config_.heartbeat_s &&
@@ -82,8 +83,19 @@ class Sampler {
     this->has_record_ = true;
   }
 
-  /// The time of the last record decided (a stop's may be moved past the one before).
+  /// The time of the last record decided.
   uint32_t last_record() const { return this->last_record_; }
+  /// The last stop's time: when the car stopped, or just past a record sent since.
+  uint32_t stop_time() const { return this->stop_time_; }
+  /// A stop dated before now: a parked record at now goes with it, so a
+  /// server that confirms a stop only by a later parked position (Traccar,
+  /// after 300 s) does so at once, before the car drives off. Records it.
+  bool confirm_stop(uint32_t now) {
+    if (this->stop_time_ >= now)
+      return false;
+    this->recorded(now);
+    return true;
+  }
 
   static float angle_between(float a, float b) {
     float d = std::fabs(a - b);
@@ -104,6 +116,7 @@ class Sampler {
   bool has_record_{false};
   uint32_t last_fix_{0};
   uint32_t last_record_{0};
+  uint32_t stop_time_{0};
   float last_course_{0};
 };
 
@@ -121,15 +134,22 @@ class Tracker {
   Decision on_fix(uint32_t now, float speed_kmh, float course_deg, float latitude = NAN, float longitude = NAN) {
     Trip trip = this->trip_.on_fix(now, speed_kmh, latitude, longitude);
     uint32_t at = trip == Trip::STOP ? this->trip_.stopped_at() : now;
-    return this->sampler_.on_fix(at, course_deg, trip, this->trip_.moving(), this->trip_.going());
+    Decision d = this->sampler_.on_fix(at, course_deg, trip, this->trip_.moving(), this->trip_.going());
+    if (d == Decision::STOP)
+      this->confirmed_ = this->sampler_.confirm_stop(now);
+    return d;
   }
+  /// Whether the last stop went out with a parked record at the time it was decided.
+  bool confirmed() const { return this->confirmed_; }
   Decision on_tick(uint32_t now) { return this->sampler_.on_tick(now, this->trip_.moving()); }
   uint32_t last_record() const { return this->sampler_.last_record(); }
+  uint32_t stop_time() const { return this->sampler_.stop_time(); }
   void recorded(uint32_t now) { this->sampler_.recorded(now); }
 
  protected:
   TripDetector trip_;
   Sampler sampler_;
+  bool confirmed_{false};
 };
 
 }  // namespace trackcodec

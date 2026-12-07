@@ -344,9 +344,19 @@ def test_trip(cli):
         ("fix", 25, 40, 180),  # turn, but too soon
         ("fix", 30, 0, 180),  # stopped: the car stopped here
         ("fix", 34, 0, 180),  # standing still on a trip: nothing recorded
-        ("fix", 205, 0, 180),  # 180 s since the last fast fix (25): stop, dated 30
-        ("last", 206),
-        ("fix", 210, 0, 180),
+        (
+            "fix",
+            205,
+            0,
+            180,
+        ),  # 180 s since the last fast fix (25), but 175 since it stopped
+        (
+            "fix",
+            210,
+            0,
+            180,
+        ),  # 180 s standing: stop, dated 30, a parked record at 210 with it
+        ("last", 211),
     ]
     assert track(cli, events) == [
         "HEARTBEAT",
@@ -358,9 +368,10 @@ def test_trip(cli):
         "NONE",
         "NONE",
         "NONE",
+        "NONE",
         "STOP",
         "30",
-        "NONE",
+        "parked",
     ]
 
 
@@ -374,7 +385,7 @@ def test_a_stop_follows_records_sent_while_standing(cli):
         ("fix", 200, 0, 90),  # stop, dated 51
         ("last", 201),
     ]
-    assert track(cli, events) == ["START", "NONE", "NONE", "STOP", "51"]
+    assert track(cli, events) == ["START", "NONE", "NONE", "STOP", "51", "parked"]
 
 
 def test_no_records_on_turns(cli):
@@ -483,12 +494,14 @@ def test_parked_position_moves_with_each_stop(cli):
     events = [
         ("at", 0, 0, 0, lat, lon),
         ("at", 2, 30, 0, far, lon),  # start (one fast fix needed here)
-        ("at", 200, 0, 0, far, lon),  # 198 s slow: stop, parked at far
-        ("at", 202, 9, 0, far + 0.0001, lon),  # drift 11 m from there: no trip
+        ("at", 200, 0, 0, far, lon),  # stopped at far
+        ("at", 380, 0, 0, far, lon),  # 180 s standing: stop, parked at far
+        ("at", 382, 9, 0, far + 0.0001, lon),  # drift 11 m from there: no trip
     ]
     assert track(cli, events, start_fixes=1, start_distance=50) == [
         "HEARTBEAT",
         "START",
+        "NONE",
         "STOP",
         "NONE",
     ]
@@ -740,7 +753,7 @@ def test_creeping_traffic_is_still_driving(cli):
     events += [("fix", t, 1, 90) for t in range(620, 820, 20)]  # a full stop
     out = track(cli, events)
     assert out[1] == "START"
-    assert stop_times(events, out) == [780]  # 180 s after the last creeping fix
+    assert stop_times(events, out) == [800]  # 180 s after the car stopped (620)
 
 
 def test_creeping_speed_alone_is_not_driving(cli):
@@ -1065,10 +1078,10 @@ def test_a_resumed_trip_goes_on_while_driving(cli):
         ("resfrom", 1000, 990),
         ("fix", 1000, 50, 90),  # still driving: no new start, the trip goes on
         ("fix", 1010, 50, 90),
-        ("fix", 1200, 0, 90),  # 190 s since the last fast fix: stop
-        ("fix", 1400, 0, 90),
+        ("fix", 1200, 0, 90),  # stopped
+        ("fix", 1400, 0, 90),  # 200 s standing: stop
     ]
-    assert track(cli, events) == ["NONE", "RECORD", "RECORD", "STOP", "NONE"]
+    assert track(cli, events) == ["NONE", "RECORD", "RECORD", "NONE", "STOP"]
 
 
 def test_a_trip_begins_at_its_first_fast_fix_without_earlier_motion(cli):
@@ -1105,9 +1118,14 @@ def test_a_trip_resumed_from_its_last_fast_fix_stops_on_time(cli):
         ("fix", 1000, 0, 90),  # standing in traffic after the restart: nothing recorded
         ("fix", 1100, 0, 90),
         ("fix", 1170, 0, 90),  # 180 s since the last fast fix, before the restart
-        ("fix", 1180, 0, 90),
+        (
+            "fix",
+            1180,
+            0,
+            90,
+        ),  # 180 s since it stopped (taken as just after that fix): stop
     ]
-    assert track(cli, events) == ["NONE", "NONE", "NONE", "STOP", "NONE"]
+    assert track(cli, events) == ["NONE", "NONE", "NONE", "NONE", "STOP"]
 
 
 def ackwin(cli, ops):

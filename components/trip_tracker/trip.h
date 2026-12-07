@@ -152,7 +152,8 @@ class TripDetector {
     this->moving_ = true;
     this->fast_fixes_ = 0;
     this->last_fast_ = last_fast;
-    this->still_since_ = 0;
+    // When it stopped isn't known: just after its last moving fix, until a fix says it's moving
+    this->still_since_ = last_fast + 1;
   }
   /// The trip under way ended without a stop from this detector (it ended
   /// while the device was off): parked again.
@@ -183,7 +184,10 @@ class TripDetector {
       }
       return Trip::NONE;
     }
-    if (!is_fast && !creeping && elapsed(now, this->last_fast_) >= this->config_.stop_delay_s) {
+    // Standing still the stop delay, counted from when the car stopped: the
+    // stop and the parked record sent with it are that far apart, which
+    // confirms the stop for servers that wait for it (Traccar: 300 s)
+    if (!this->going_ && this->still_since_ != 0 && elapsed(now, this->still_since_) >= this->config_.stop_delay_s) {
       this->moving_ = false;
       this->anchor_(now, latitude, longitude);
       return Trip::STOP;
