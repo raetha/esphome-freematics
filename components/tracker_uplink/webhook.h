@@ -158,10 +158,12 @@ class WebhookTransport final : public Transport {
   // a body too large for something on the way (HTTP 413), or a write that
   // stalls, halves it. Each post costs a round trip through Home Assistant
   // Cloud, so the bigger the faster; it's streamed from the card, so its size
-  // costs no RAM (Home Assistant's integration takes up to 48 KB a chunk).
-  static constexpr size_t LOG_CHUNK = 32768;
-  // The size known to pass through Home Assistant Cloud: above it, any
-  // failure halves the chunk first (the Cloud's own limit is unknown).
+  // costs no RAM. The largest the integration takes: its 64 KB of base64 hold
+  // 48 KB, the header included (Home Assistant Cloud passed bodies past that,
+  // 2026-12-07, and a 413 halves it should either limit shrink).
+  static constexpr size_t LOG_CHUNK = 49152 - ::trackcodec::COMPACT_LOG_HEADER;
+  // Above this, any failure halves the chunk first, in case something on the
+  // way starts refusing large bodies without saying 413.
   static constexpr size_t LOG_CHUNK_PROVEN = 8192;
   static constexpr size_t LOG_CHUNK_MIN = 512;
   // A chunk waits until there's this much memory: a new TLS connection takes
