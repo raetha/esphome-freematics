@@ -63,6 +63,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- Backlog: impacts or "moved while parked" reported while asleep set aside (the hardware can't measure them asleep, and leaving out charging would leave a blind spot).
 - `freematics_link`'s actions declare themselves synchronous (ESPHome 2026.11 warned at every build); the OBD value for a plug-in's or an EV's battery is "Hybrid/EV battery" (`hybrid_ev_battery`), the standard's own name for it.
 - Backlog: ESPHome pull requests 23889 (the modem in `network: priority`) and 23890 (moving traffic off an interface that passes none) noted, to revisit once merged.
 - CI builds with ESPHome 2026.11.2; `modem_supervisor` loses `restore_full_functionality` (ESPHome's modem component powers the SIM up itself).
