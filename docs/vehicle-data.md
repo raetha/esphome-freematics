@@ -80,6 +80,18 @@ The owner's decision (2026-12-06): start reading vehicle data for real, the Volv
 
 **Order:** the listen package first (it may make requests unnecessary for some values). Then the requests on the Volvo, parked and on, with a "Read the OBD values" button for one logged pass; then automatic on the Volvo's drives; the Subaru only after its plug-in drive has settled the 11-27 light. The co-processor's answer format is ELM327's as far as Freematics' library shows; the first test's DEBUG log (each raw answer) confirms it, and the parser (`obd_parse.h`, host-tested) adapts if it differs.
 
+## Ignition from OBD: staying awake and whole trips (designed 2026-12-06, built once reading works)
+
+The owner (2026-12-06): the dongle shouldn't doze at a long light, in a jam, in construction or idling in a drive-through, but keep GNSS and cellular up; and a trip should run from engine start to engine stop (his trips split today: on 12-05 a drive ended after a stop of just over 3 minutes near home and the next began 24 s later, 0.6 km on). Voltage can't tell whether the Volvo is on (12.6 to 13.3 V while on, above 13.2 V while charging off) and RPM can't either (0 while the hybrid drives on its battery); a car answering standard requests can: it answers whenever its ignition is on, engine running or not.
+
+**The signal: the car answers.** Once a trip is under way, the dongle asks a cheap request whenever the car has been below moving speed for a minute, and every minute after while it stays below: `0101` (the check engine status it reads anyway). An answer means the ignition is on. The first unanswered request means it's off: the dongle stops asking until a trip starts again. So a parked car is asked once at most, right after it's switched off, while its own modules are still awake; that one request is the only exception to "never ask a parked car" (the owner's go, 2026-12-06).
+
+**Sleep (`standby.yaml`):** while the car answers, it counts as on whatever its voltage: parked time doesn't add up, so the dongle doesn't sleep. After the first silence, the usual rule (still and off for `standby_after`). Without the OBD package, or on USB, nothing changes.
+
+**Trips (`trip_tracker`):** with the OBD package, a trip under way doesn't stop while the car answers, however long it stands; it stops at the first silence (the ignition off), dated then, not 3 minutes later. A dongle without answers (USB, no package, a car that doesn't answer) keeps today's rule, improved as in [plan.md](plan.md) → Decisions → "Trips". Starting stays as it is (GNSS and motion), since nothing is asked before a trip. Ignition could also go to the tracking server as Teltonika's ignition element (239), which Traccar's trip reports can use; to check against its decoder when this is built.
+
+**Order:** after bench test 4b shows the car answering: first sleep, then trips; both on the Volvo first.
+
 ## More standard values, for later
 
 Standard service 01 PIDs (SAE J1979) and other read-only services worth having, so they can be added one at a time, or as optional groups users turn on. Each costs a request per reading and a byte or two per record that carries it; whether a car has one shows in its supported-PID lists, which the dongle already reads. Values that only make sense watched while driving (RPM, throttle, speed) aren't here: nobody watches while driving, and GPS gives speed.
