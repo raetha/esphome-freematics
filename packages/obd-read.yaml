@@ -12,9 +12,8 @@
 # - A "Read the OBD values" button asks once now, for a first test: the car
 #   parked, its ignition on with the key (a remote start from an app may
 #   leave its diagnostics asleep: "NO DATA" to everything).
-# - One request at a time, a second apart; the protocol fixed (ATSP6: 500
-#   kbit/s, 11-bit IDs), never detected; read-only services only (01, 03, 07,
-#   09). Any error answer stops all requests until the dongle restarts; a car
+# - One request at a time, a second apart; the protocol fixed (obd_protocol:
+#   ATSP<n>), never detected; read-only services only (01, 03, 07, 09). Any error answer stops all requests until the dongle restarts; a car
 #   that doesn't answer at all ends that reading only.
 # - On USB power (below obd_min_voltage) nothing is ever asked: the log says so
 #   once.
@@ -30,8 +29,13 @@ substitutions:
   obd_read_delay: "60"          # s: into a trip before the first reading
   obd_read_interval: "300"      # s: then this often while the trip goes on
   obd_min_voltage: "9.0"        # V: below, the dongle is on USB power and nothing is asked
+  # The car's OBD bus (ISO 15765-4), as its scan tools see it: can_11bit_500k
+  # (most cars from 2008 on), can_29bit_500k (some, Volvo's SPA cars likely),
+  # can_11bit_250k, can_29bit_250k
+  obd_protocol: can_11bit_500k
 
 freematics_link:
+  obd_protocol: ${obd_protocol}
   obd:
     voltage: battery_voltage
     min_voltage: ${obd_min_voltage}

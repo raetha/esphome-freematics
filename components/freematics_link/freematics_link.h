@@ -39,7 +39,7 @@ enum class Command : uint8_t {
 #if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
   OBD_ECHO_OFF,  // ATE0 (every OBD_* command comes after this one)
   OBD_RESET,     // ATZ: resets the co-processor's OBD side, as Freematics' library does before anything else
-  OBD_PROTOCOL,  // ATSP6: ISO 15765-4, 500 kbit/s, 11-bit IDs, fixed rather than detected
+  OBD_PROTOCOL,  // ATSP<n> (obd_protocol, ISO 15765-4): fixed rather than detected
 #endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
   OBD_HEADERS_ON,    // ATH1: each frame with its CAN ID
@@ -280,7 +280,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
   uint8_t obd_list_{0};           // which supported-PID list is being read
   uint8_t obd_stored_faults_{0};  // this pass's 0101 count
-  bool obd_ready_{false};         // ATZ, ATE0, ATH0, ATSP6 sent since the co-processor's last reset
+  bool obd_ready_{false};         // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
   bool obd_vin_check_{false};     // read the VIN on this boot's first pass (a power-on: maybe another car)
   bool obd_stopped_{false};       // an error answer: no more requests until a restart
   bool obd_usb_logged_{false};

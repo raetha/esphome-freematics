@@ -29,6 +29,7 @@ freematics_link:
     number: GPIO15
     ignore_strapping_warning: true
   gnss_interval: 2s
+  obd_protocol: can_29bit_500k
   battery_interval: 60s
   obd:
     voltage: battery_volts

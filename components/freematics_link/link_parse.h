@@ -129,7 +129,7 @@ struct CanFrame {
 
 // A line of hex as the co-processor prints a frame with headers on: "7E8 03 41
 // 0D 00" (ELM327's layout) or "7E803410D00". A first group of 8 hex digits is a
-// 29-bit ID; otherwise the ID is the first 3 digits (11-bit, as ATSP6 sets).
+// 29-bit ID; otherwise the ID is the first 3 digits (11-bit, as ATSP6 and ATSP9 set).
 // False for anything else ("OK", "?", "BUFFER FULL", a cut-off line).
 inline bool parse_can_line(const char *line, CanFrame *frame) {
   char hex[2 * 8 + 8 + 1];

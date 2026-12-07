@@ -19,6 +19,12 @@ namespace esphome::freematics_link {
 
 static const char *const TAG = "freematics_link";
 
+#ifndef FREEMATICS_OBD_PROTOCOL
+#define FREEMATICS_OBD_PROTOCOL 6
+#endif
+#define FREEMATICS_STR_(x) #x
+#define FREEMATICS_STR(x) FREEMATICS_STR_(x)
+
 // Timing uses the loop's start time, as ESPHome asks of components.
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
@@ -42,7 +48,7 @@ static const char *command_text(Command cmd) {
     case Command::OBD_RESET:
       return "ATZ\r";
     case Command::OBD_PROTOCOL:
-      return "ATSP6\r";
+      return "ATSP" FREEMATICS_STR(FREEMATICS_OBD_PROTOCOL) "\r";
 #endif
 #ifdef USE_FREEMATICS_OBD_LISTEN
     case Command::OBD_HEADERS_ON:
@@ -167,8 +173,8 @@ void FreematicsLink::dump_config() {
       "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
       this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
 #ifdef USE_FREEMATICS_OBD_LISTEN
-  ESP_LOGCONFIG(
-      TAG, "  Listens to the OBD port when asked (ATZ, ATE0, ATH1, ATCSM1, ATSP6, ATM1, ATM0): no requests to the car");
+  ESP_LOGCONFIG(TAG, "  Listens to the OBD port when asked (ATZ, ATE0, ATH1, ATCSM1, ATSP" FREEMATICS_STR(
+                         FREEMATICS_OBD_PROTOCOL) ", ATM1, ATM0): no requests to the car");
 #endif
   LOG_PIN("  Reset pin: ", this->reset_pin_);
   // Shown whenever a log viewer connects, so it says how the link is doing now.
@@ -776,7 +782,7 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   this->obd_next_at_ = now_ms() + 1000;
   if (cmd < Command::OBD_HEADERS_OFF || cmd == Command::OBD_HEADERS_OFF) {
-    // ATZ, ATE0, ATSP6, ATH0: set-up, answered by the co-processor itself (ATZ
+    // ATZ, ATE0, ATSP<n>, ATH0: set-up, answered by the co-processor itself (ATZ
     // with its name, the others "OK")
     if (cmd != Command::OBD_RESET && std::strstr(reply, "OK") == nullptr) {
       this->obd_stop_("the co-processor refused its OBD set-up", reply);
