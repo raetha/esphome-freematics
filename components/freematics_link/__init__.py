@@ -35,7 +35,6 @@ CONF_ON_FIX = "on_fix"
 CONF_OBD = "obd"
 CONF_VOLTAGE = "voltage"
 CONF_MIN_VOLTAGE = "min_voltage"
-CONF_CAR_ON_VOLTAGE = "car_on_voltage"
 
 freematics_link_ns = cg.esphome_ns.namespace("freematics_link")
 FreematicsLink = freematics_link_ns.class_(
@@ -76,8 +75,6 @@ CONFIG_SCHEMA = (
                     cv.Required(CONF_VOLTAGE): cv.use_id(sensor.Sensor),
                     # Below: powered over USB, no car to ask
                     cv.Optional(CONF_MIN_VOLTAGE, default=9.0): cv.float_,
-                    # Below: the car is off; nothing is asked
-                    cv.Optional(CONF_CAR_ON_VOLTAGE, default=13.2): cv.float_,
                 }
             ),
         }
@@ -136,11 +133,7 @@ async def to_code(config):
     if obd := config.get(CONF_OBD):
         cg.add_define("USE_FREEMATICS_OBD")
         voltage = await cg.get_variable(obd[CONF_VOLTAGE])
-        cg.add(
-            var.set_obd_voltage(
-                voltage, obd[CONF_MIN_VOLTAGE], obd[CONF_CAR_ON_VOLTAGE]
-            )
-        )
+        cg.add(var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE]))
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
 

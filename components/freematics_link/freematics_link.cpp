@@ -250,8 +250,11 @@ void FreematicsLink::loop() {
         ESP_LOGV(TAG, "GNSS: %s", this->rx_);  // every couple of seconds: verbose only
 #ifdef USE_FREEMATICS_OBD
       } else if (cmd >= Command::OBD_HEADERS_OFF) {
-        ESP_LOGD(TAG, "OBD: %.*s answered: %s", cmd == Command::OBD_SUPPORTED ? 0 : command_len(cmd), command_text(cmd),
-                 this->rx_);
+        if (cmd == Command::OBD_SUPPORTED) {
+          ESP_LOGD(TAG, "OBD: 01%02X answered: %s", this->obd_list_ * 0x20, this->rx_);
+        } else {
+          ESP_LOGD(TAG, "OBD: %.*s answered: %s", command_len(cmd), command_text(cmd), this->rx_);
+        }
 #endif
 #if defined(USE_FREEMATICS_OBD_LISTEN) || defined(USE_FREEMATICS_OBD)
       } else if (cmd >= Command::OBD_ECHO_OFF) {
@@ -642,10 +645,6 @@ void FreematicsLink::obd_read() {
     this->obd_usb_logged_ = true;
     return;
   }
-  if (volts < this->obd_car_on_voltage_) {
-    ESP_LOGI(TAG, "OBD: not asking: the car looks off (%.1f V, on from %.1f V)", volts, this->obd_car_on_voltage_);
-    return;
-  }
   if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&
       this->state_ != State::GNSS_RESTARTING) {
     ESP_LOGI(TAG, "OBD: not asking: the co-processor link isn't running (starting, listening or in standby)");
@@ -814,7 +813,10 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       uint8_t base = static_cast<uint8_t>(this->obd_list_ * 0x20);
       if (none || !::freematics::obd_supported(msgs, base, &bits)) {
         if (this->obd_list_ == 0) {
-          this->obd_stop_("no list of supported values", reply);
+          // Silence, not an error: the car's diagnostics may be asleep (a remote start, the ignition off)
+          ESP_LOGW(TAG, "OBD: the car didn't answer 0100 (\"%s\"): is its ignition on? Nothing more asked this time",
+                   reply);
+          this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
           return;
         }
         bits = 0;

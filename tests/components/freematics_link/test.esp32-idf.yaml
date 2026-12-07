@@ -33,7 +33,6 @@ freematics_link:
   obd:
     voltage: battery_volts
     min_voltage: 9.0
-    car_on_voltage: 13.2
   on_fix:
     - logger.log:
         format: "Fix %.6f,%.6f at %lu"

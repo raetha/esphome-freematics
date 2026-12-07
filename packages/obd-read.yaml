@@ -5,15 +5,17 @@
 # how to try it, docs/vehicle-data.md how it's built and why.
 #
 # What it asks, and when:
-# - During a trip only (the car moving, its 12 V at or above
-#   obd_car_on_voltage): obd_read_delay after the trip starts, then every
-#   obd_read_interval. Never parked, off or before sleeping, so no request
-#   wakes a sleeping car.
-# - A "Read the OBD values" button asks once now (for a first test: the car
-#   parked and on); the same voltage checks apply.
+# - During a trip only (the car moving): obd_read_delay after the trip
+#   starts, then every obd_read_interval. Never parked, off or before
+#   sleeping, so no request wakes a sleeping car. (Voltage can't tell: a
+#   plug-in hybrid that's on read 12.6 to 13.3 V on the dongle.)
+# - A "Read the OBD values" button asks once now, for a first test: the car
+#   parked, its ignition on with the key (a remote start from an app may
+#   leave its diagnostics asleep: "NO DATA" to everything).
 # - One request at a time, a second apart; the protocol fixed (ATSP6: 500
 #   kbit/s, 11-bit IDs), never detected; read-only services only (01, 03, 07,
-#   09). Any error answer stops all requests until the dongle restarts.
+#   09). Any error answer stops all requests until the dongle restarts; a car
+#   that doesn't answer at all ends that reading only.
 # - On USB power (below obd_min_voltage) nothing is ever asked: the log says so
 #   once.
 # - The VIN after each power-on (moving the dongle to another car means
@@ -27,14 +29,12 @@
 substitutions:
   obd_read_delay: "60"          # s: into a trip before the first reading
   obd_read_interval: "300"      # s: then this often while the trip goes on
-  obd_car_on_voltage: "13.2"    # V: below, the car is off and nothing is asked
   obd_min_voltage: "9.0"        # V: below, the dongle is on USB power and nothing is asked
 
 freematics_link:
   obd:
     voltage: battery_voltage
     min_voltage: ${obd_min_voltage}
-    car_on_voltage: ${obd_car_on_voltage}
 
 sensor:
   - platform: freematics_link

@@ -57,7 +57,7 @@ The owner's decision (2026-12-06): start reading vehicle data for real, the Volv
 **The rules it would follow:**
 
 - The protocol fixed (`ATSP6`: 500 kbit/s, 11-bit IDs), never detected; requests to the standard functional address (`7DF`), as scan tools send them, one at a time, waiting for the answer or 1 s, at least a second apart.
-- Only during a trip (`trip_tracker` has seen the car move) with the 12 V at or above `standby_voltage`, starting a minute after the trip began; never parked, off or about to sleep, so no request wakes a sleeping car. Voltage alone isn't enough: the Volvo's 12 V stays above 13.2 V while it charges with the car off.
+- Only during a trip (`trip_tracker` has seen the car move), starting a minute after the trip began; never parked, off or about to sleep, so no request wakes a sleeping car. Voltage can't tell whether the car is on: the Volvo's 12 V stays above 13.2 V while it charges with the car off, and read 12.6 to 13.3 V on the dongle while it was on (2026-12-06), so the 13.2 V check first built was taken out; only the USB check (below 9 V) stays.
 - First the supported-PID lists (`0100`, `0120`, ... until a list says no more), once per car, kept in flash: nothing unsupported is ever asked for.
 - Read-only modes only: 01 (current values), 03 and 07 (stored and pending fault codes), 09 (VIN). Never mode 04 (clearing codes) or anything that writes; like `freematics_link`'s commands, the requests would be a fixed list with no way to send other text.
 - Optional for good, even after testing: off unless `packages/obd-read.yaml` is added (it isn't in the examples while it's tested; bench test 4 has the steps), with a "Read the OBD values" button for one pass before anything automatic.

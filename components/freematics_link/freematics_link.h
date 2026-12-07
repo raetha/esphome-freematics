@@ -115,12 +115,13 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
 
 #ifdef USE_FREEMATICS_OBD
-  /// The 12 V reading that tells the OBD port's power from USB, and the levels:
-  /// below min_v the dongle is on USB (no car to ask); below car_on_v the car is off.
-  void set_obd_voltage(sensor::Sensor *s, float min_v, float car_on_v) {
+  /// The 12 V reading that tells the OBD port's power from USB: below min_v
+  /// the dongle is on USB, with no car to ask. (Whether the car is on isn't
+  /// told by voltage: a plug-in hybrid running reads 12.6 to 13.3 V. Automatic
+  /// reads happen during trips; a button press is the user's call.)
+  void set_obd_voltage(sensor::Sensor *s, float min_v) {
     this->obd_voltage_ = s;
     this->obd_min_voltage_ = min_v;
-    this->obd_car_on_voltage_ = car_on_v;
   }
   void set_fuel_level_sensor(sensor::Sensor *s) { this->fuel_level_ = s; }
   void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
@@ -136,7 +137,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
   /// One pass of standard OBD-II requests, one at a time, a second apart: the
   /// VIN after a power-on, the supported-PID lists for a new car, then the
-  /// values with an entity. Refused on USB power, with the car off, in standby,
+  /// values with an entity. Refused on USB power, in standby,
   /// while listening, or after an error answer (until the next restart).
   void obd_read();
 #endif
@@ -273,7 +274,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *pending_fault_codes_{nullptr};
 #endif
   float obd_min_voltage_{9.0f};
-  float obd_car_on_voltage_{13.2f};
   uint32_t obd_next_at_{0};  // loop time the next request may go out
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
   uint8_t obd_list_{0};           // which supported-PID list is being read
