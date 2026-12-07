@@ -25,6 +25,8 @@
 //     then n lines: fix <time> <speed> <course> | at <time> <speed> <course> <lat> <lon> | tick <time>
 //       | car <time> <0|1> (whether a trip may start; prints NONE)
 //       | felt <time> <0|1> (whether the car is felt moving: creeping goes on; prints NONE)
+//       | note <time> (something else recorded then, an impact; prints NONE)
+//       | last <time> (prints the time of the last record decided)
 //       | resume <time> (a trip was under way before a restart; prints NONE)
 //       | resfrom <time> <last_fast> (the same, its last fast fix known; prints NONE)
 //   -> one decision per line: NONE RECORD START STOP HEARTBEAT
@@ -349,6 +351,12 @@ int main() {
           unsigned last;
           std::scanf("%u", &last);
           tr.resume(last);
+          d = Decision::NONE;
+        } else if (!std::strcmp(kind, "last")) {
+          std::printf("%u\n", static_cast<unsigned>(tr.last_record()));
+          continue;
+        } else if (!std::strcmp(kind, "note")) {
+          tr.recorded(t);
           d = Decision::NONE;
         } else if (!std::strcmp(kind, "felt")) {
           unsigned on;

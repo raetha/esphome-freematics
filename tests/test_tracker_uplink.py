@@ -342,9 +342,10 @@ def test_trip(cli):
         ("fix", 20, 40, 92),  # interval
         ("fix", 24, 40, 140),  # turn
         ("fix", 25, 40, 180),  # turn, but too soon
-        ("fix", 30, 0, 180),  # slow, not yet stopped
-        ("fix", 34, 0, 180),  # interval while slowing
-        ("fix", 205, 0, 180),  # 180 s since the last fast fix (25): stop
+        ("fix", 30, 0, 180),  # stopped: the car stopped here
+        ("fix", 34, 0, 180),  # standing still on a trip: nothing recorded
+        ("fix", 205, 0, 180),  # 180 s since the last fast fix (25): stop, dated 30
+        ("last", 206),
         ("fix", 210, 0, 180),
     ]
     assert track(cli, events) == [
@@ -356,10 +357,24 @@ def test_trip(cli):
         "RECORD",
         "NONE",
         "NONE",
-        "RECORD",
+        "NONE",
         "STOP",
+        "30",
         "NONE",
     ]
+
+
+def test_a_stop_follows_records_sent_while_standing(cli):
+    """A record during the stop (an impact) moves the stop just past it:
+    servers ignore a position older than the newest they have."""
+    events = [
+        ("fix", 0, 30, 90),  # start
+        ("fix", 10, 0, 90),  # stopped here
+        ("note", 50),  # an impact recorded while standing
+        ("fix", 200, 0, 90),  # stop, dated 51
+        ("last", 201),
+    ]
+    assert track(cli, events) == ["START", "NONE", "NONE", "STOP", "51"]
 
 
 def test_no_records_on_turns(cli):
@@ -1087,12 +1102,12 @@ def test_a_trip_goes_on_through_a_restart_only_if_the_car_moves_again_soon(cli):
 def test_a_trip_resumed_from_its_last_fast_fix_stops_on_time(cli):
     events = [
         ("resfrom", 1000, 990),
-        ("fix", 1000, 0, 90),  # in traffic after the restart
+        ("fix", 1000, 0, 90),  # standing in traffic after the restart: nothing recorded
         ("fix", 1100, 0, 90),
         ("fix", 1170, 0, 90),  # 180 s since the last fast fix, before the restart
         ("fix", 1180, 0, 90),
     ]
-    assert track(cli, events) == ["NONE", "RECORD", "RECORD", "STOP", "NONE"]
+    assert track(cli, events) == ["NONE", "NONE", "NONE", "STOP", "NONE"]
 
 
 def ackwin(cli, ops):

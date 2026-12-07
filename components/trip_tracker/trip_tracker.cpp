@@ -158,7 +158,7 @@ void TripTracker::process_fix_(Fix fix) {
                                static_cast<int32_t>(now_ms() - this->last_motion_ms_) < CREEP_MOTION_MS);
   Trip trip = this->detector_.on_fix(fix.time, fix.speed_kmh, fix.latitude, fix.longitude);
   bool moving = this->detector_.moving();
-  bool fast = this->detector_.fast(fix.speed_kmh);
+  bool going = this->detector_.going();
   // The first fix of a run at moving speed: if the run becomes a trip, the
   // trip began there, or when the motion sensor's run of movement still going
   // on at that fix began, if that's earlier. (With start_fixes 1, the fix that
@@ -192,8 +192,14 @@ void TripTracker::process_fix_(Fix fix) {
     this->totals_.add(fix.latitude, fix.longitude, fix.speed_kmh);
   }
   this->fix_trigger_.trigger(fix);
+  // A stop is dated when the car stopped (its first still fix), where it stands now
+  Fix stop = fix;
+  if (trip == Trip::STOP) {
+    stop.time = this->detector_.stopped_at();
+    stop.speed_kmh = 0;
+  }
   for (auto *l : this->listeners_)
-    l->on_trip_fix(fix, trip, moving, fast, trip == Trip::START ? &start : nullptr);
+    l->on_trip_fix(trip == Trip::STOP ? stop : fix, trip, moving, going, trip == Trip::START ? &start : nullptr);
   if (trip == Trip::START) {
     ESP_LOGI(TAG, "Trip started %" PRIu32 " s before GPS confirmed it (%s)", fix.time - start.time,
              start.at_first_fix ? "its first fix at moving speed" : "when the motion sensor first felt it");
@@ -207,8 +213,8 @@ void TripTracker::process_fix_(Fix fix) {
     this->save_trip_(true);
     this->trip_start_trigger_.trigger();
   } else if (trip == Trip::STOP) {
-    ESP_LOGI(TAG, "Trip stopped: %.1f km, top speed %.0f km/h", this->totals_.distance_m() / 1000.0f,
-             this->totals_.max_speed_kmh());
+    ESP_LOGI(TAG, "Trip stopped: %.1f km, top speed %.0f km/h; the car stopped %" PRIu32 " s ago",
+             this->totals_.distance_m() / 1000.0f, this->totals_.max_speed_kmh(), fix.time - stop.time);
     this->trip_ = SavedTrip{};
     this->save_trip_(true);
     this->trip_stop_trigger_.trigger();
@@ -262,13 +268,12 @@ void TripTracker::settle_trip_(const Fix *fix) {
     ESP_LOGI(TAG, "The trip from before the restart goes on");
     return;  // the detector resumed it from its last fast fix
   }
-  // The car parked, then the power went: the stop is what the detector would
-  // have reported with the power on, the stop delay after the last fix at
-  // moving speed, where the car was last seen. Dated then, it follows every
-  // record sent before the power went (servers ignore a stop older than the
-  // newest position they have).
+  // The car parked, then the power went: the stop is dated just after the
+  // trip's last moving fix, where the car was last seen. Nothing is recorded
+  // while a trip stands still, so it follows every record sent before the
+  // power went (servers ignore a stop older than the newest position they have).
   Fix stop{};
-  stop.time = this->trip_.last_fast + stop_delay_s;
+  stop.time = this->trip_.last_fast + 1;
   stop.latitude = this->trip_.latitude;
   stop.longitude = this->trip_.longitude;
   stop.course_deg = 0;

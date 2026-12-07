@@ -49,7 +49,7 @@ CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(TripTracker),
         cv.Optional(CONF_MOVING_SPEED, default=6.0): cv.float_range(min=1, max=50),
-        cv.Optional(CONF_STOP_DELAY, default="180s"): cv.positive_time_period_seconds,
+        cv.Optional(CONF_STOP_DELAY, default="300s"): cv.positive_time_period_seconds,
         cv.Optional(CONF_START_FIXES, default=3): cv.int_range(min=1, max=30),
         cv.Optional(CONF_START_DISTANCE, default="50m"): cv.All(
             cv.distance, cv.Range(min=0, max=1000)

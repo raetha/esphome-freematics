@@ -52,9 +52,11 @@ struct TripStart {
 /// An uplink (tracker_uplink) that reports this car's trips.
 class Listener {
  public:
-  /// A fix, with what the trip detector made of it; start is set only when
-  /// trip is START.
-  virtual void on_trip_fix(const Fix &fix, Trip trip, bool moving, bool fast, const TripStart *start) = 0;
+  /// A fix, with what the trip detector made of it; going: it counted as
+  /// moving (fast, or creeping while felt moving). start is set only when
+  /// trip is START. A STOP's fix is dated when the car stopped (the first
+  /// still fix), with the position where it stands now.
+  virtual void on_trip_fix(const Fix &fix, Trip trip, bool moving, bool going, const TripStart *start) = 0;
   /// Something to report now, out of the usual sampling: an impact (peak in
   /// tenths of g), or that the device goes to sleep and reports again within
   /// next_report_min minutes.

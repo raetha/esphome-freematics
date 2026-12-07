@@ -123,9 +123,9 @@ void TrackerUplink::set_location_(Record &r, const trip_tracker::Fix &fix) const
   }
 }
 
-void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip trip, bool moving, bool fast,
+void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip trip, bool moving, bool going,
                                 const trip_tracker::TripStart *start) {
-  Decision why = this->sampler_.on_fix(fix.time, fix.course_deg, trip, moving, fast);
+  Decision why = this->sampler_.on_fix(fix.time, fix.course_deg, trip, moving, going);
   if (why == Decision::NONE)
     return;
   if (why == Decision::START && start != nullptr && start->time < fix.time) {
@@ -146,7 +146,8 @@ void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip
     }
     why = Decision::RECORD;
   }
-  Record r = this->base_record_(fix.time, why);
+  // A stop is dated when the car stopped, or just after a record sent since
+  Record r = this->base_record_(why == Decision::STOP ? this->sampler_.last_record() : fix.time, why);
   this->set_location_(r, fix);
   this->enqueue_(r);
   // The parking spot and heartbeats go out at once.

@@ -28,27 +28,33 @@ class Sampler {
   const SampleConfig &config() const { return this->config_; }
 
   /// A fix at time now, with what the trip detector made of it (trip), whether
-  /// the car is on a trip after it (moving) and whether the fix was at moving
-  /// speed (fast). Returns whether to record it, and why.
-  Decision on_fix(uint32_t now, float course_deg, Trip trip, bool moving, bool fast) {
+  /// the car is on a trip after it (moving) and whether the fix counted as
+  /// moving (going: fast, or creeping while felt moving). A trip's stop is
+  /// dated now too: when the car stopped. Returns whether to record it, and
+  /// why; last_record() is the record's time.
+  Decision on_fix(uint32_t now, float course_deg, Trip trip, bool moving, bool going) {
     this->last_fix_ = now;
     this->has_fix_ = true;
     if (trip == Trip::START)
       return this->recorded_(now, course_deg, Decision::START);
-    if (trip == Trip::STOP)
-      return this->recorded_(now, course_deg, Decision::STOP);
+    if (trip == Trip::STOP) {
+      // Never dated before a record already sent (an impact during the stop):
+      // servers ignore a position older than the newest they have
+      uint32_t at = this->has_record_ && now <= this->last_record_ ? this->last_record_ + 1 : now;
+      return this->recorded_(at, course_deg, Decision::STOP);
+    }
     if (!moving) {
       if (this->config_.heartbeat_s &&
           (!this->has_record_ || elapsed(now, this->last_record_) >= this->config_.heartbeat_s))
         return this->recorded_(now, course_deg, Decision::HEARTBEAT);
       return Decision::NONE;
     }
-    if (this->config_.moving_interval_s == 0)
-      return Decision::NONE;  // trip starts, stops and heartbeats only
+    if (this->config_.moving_interval_s == 0 || !going)
+      return Decision::NONE;  // trip starts, stops and heartbeats only; nothing while it stands still
     uint32_t since = elapsed(now, this->last_record_);
     if (since >= this->config_.moving_interval_s)
       return this->recorded_(now, course_deg, Decision::RECORD);
-    if (fast && this->config_.turn_angle_deg > 0 && since >= this->config_.min_turn_interval_s &&
+    if (this->config_.turn_angle_deg > 0 && since >= this->config_.min_turn_interval_s &&
         angle_between(course_deg, this->last_course_) >= this->config_.turn_angle_deg)
       return this->recorded_(now, course_deg, Decision::RECORD);
     return Decision::NONE;
@@ -75,6 +81,9 @@ class Sampler {
     this->last_record_ = now;
     this->has_record_ = true;
   }
+
+  /// The time of the last record decided (a stop's may be moved past the one before).
+  uint32_t last_record() const { return this->last_record_; }
 
   static float angle_between(float a, float b) {
     float d = std::fabs(a - b);
@@ -111,9 +120,12 @@ class Tracker {
   void resume(uint32_t last_fast) { this->trip_.resume(last_fast); }
   Decision on_fix(uint32_t now, float speed_kmh, float course_deg, float latitude = NAN, float longitude = NAN) {
     Trip trip = this->trip_.on_fix(now, speed_kmh, latitude, longitude);
-    return this->sampler_.on_fix(now, course_deg, trip, this->trip_.moving(), this->trip_.fast(speed_kmh));
+    uint32_t at = trip == Trip::STOP ? this->trip_.stopped_at() : now;
+    return this->sampler_.on_fix(at, course_deg, trip, this->trip_.moving(), this->trip_.going());
   }
   Decision on_tick(uint32_t now) { return this->sampler_.on_tick(now, this->trip_.moving()); }
+  uint32_t last_record() const { return this->sampler_.last_record(); }
+  void recorded(uint32_t now) { this->sampler_.recorded(now); }
 
  protected:
   TripDetector trip_;

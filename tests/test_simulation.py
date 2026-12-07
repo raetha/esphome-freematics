@@ -56,7 +56,8 @@ def test_an_hour_of_driving_is_about_12_kb(sim):
 
 def test_a_workday_stays_near_the_stock_firmware(sim):
     day = sim(60, 8)  # an hour of driving, 8 hours parked on LTE
-    assert day["parked"]["records"] == 32  # a heartbeat every 15 minutes
+    # A heartbeat every 15 minutes, counted from the stop (dated when the car stopped)
+    assert 32 <= day["parked"]["records"] <= 33
     assert day["drive"]["bytes"] + day["parked"]["bytes"] <= 16_000
 
 
