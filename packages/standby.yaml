@@ -3,7 +3,7 @@
 # switches the cellular module off (AT+CPOWD=1, AT+CPOF on a SIM7600), puts the GNSS and co-processor
 # in low power (ATGPSOFF, ATLP) and puts the ESP32 into deep sleep.
 #
-# Every standby_check it wakes for a fraction of a second, reads the battery
+# Every minute it wakes for a fraction of a second, reads the battery
 # voltage and, unless the car is on, sleeps again before Wi-Fi or the modem
 # start. Awake, the car counts as on while its 12 V system is charging (at or
 # above standby_voltage, about 13.2 V: the alternator, or a hybrid's DC-DC
@@ -17,11 +17,11 @@
 # report one record, then sleeps again; a full wake logs the range of voltages
 # the checks read.
 #
-# A GNSS fix at trip_moving_speed or more counts as driving too, so it never
+# A GNSS fix at 6 km/h or more (the trip tracker's moving speed) counts as driving too, so it never
 # sleeps as a drive begins, before the trip is confirmed.
 #
 # Powered over USB instead of the OBD port (the voltage reads below
-# standby_min_voltage), there's no 12 V to tell whether the car is on: it
+# the board's usb_voltage), there's no 12 V to tell whether the car is on: it
 # sleeps once the motion sensor has felt nothing for standby_after (and no trip
 # is under way), and only motion or a heartbeat wakes it; standby_on_usb:
 # "false" keeps it awake on USB (a bench). While it sleeps it can't be updated
@@ -38,7 +38,7 @@
 #
 # An update over Wi-Fi (Device Builder, including one it queued for the next
 # time the device is online) holds off sleep until it ends, and a heartbeat
-# wake on Wi-Fi stays up for standby_report_time, so a queued update can find
+# wake on Wi-Fi stays up for three minutes, so a queued update can find
 # it. Needs the configuration's ota entry to have id: device_ota.
 #
 # A "Stay awake for 30min" switch (Home Assistant, through the native API,
@@ -52,7 +52,7 @@
 # (sd-logs-upload.yaml) holds off sleep until it's done.
 #
 # While the cellular module waits for a SIM's first registration (the board
-# package's modem_new_sim_wait: after a power-on, until the first connection),
+# package's 20-minute wait after a power-on, until the first connection),
 # it doesn't sleep: a new SIM takes longer to register the first time, and
 # a module switched off starts its search over.
 #
@@ -66,13 +66,10 @@
 substitutions:
   standby_voltage: "13.2"       # V: at or above, the car is on (its 12 V system is charging) while the dongle is awake
   standby_voltage_rise: "0.5"   # V: asleep, a rise this big above the lowest voltage since sleeping means the car is on
-  standby_min_voltage: "9.0"    # V: below, the dongle is powered over USB, not the OBD port
   standby_on_usb: "true"        # on USB power, sleep once the motion sensor has felt nothing for standby_after; "false": stay awake (a bench)
   standby_after: "600"          # s: car off and still this long, then sleep (the stop record goes out at 180 s)
-  standby_check: "60"           # s: deep sleep between voltage checks (each costs about half a second awake)
   standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
   standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
-  standby_report_time: "180"    # s: how long a heartbeat wake waits to report before sleeping again
   standby_stay_awake: 30min     # the "Stay awake for ..." switch turns itself off after this (its name says how long)
 
 deep_sleep:
@@ -154,7 +151,7 @@ esphome:
                 high = NAN;
               }
               // On USB power there's no 12 V to read: only motion or a heartbeat wakes it.
-              bool usb = !std::isnan(v) && v < ${standby_min_voltage};
+              bool usb = !std::isnan(v) && v < ${usb_voltage};
               // Starting the car lifts its 12 V above where it rested (the
               // lowest reading since sleeping, as a battery settles after a drive)
               bool car_on = std::isnan(v) || (usb ? !${standby_on_usb} : !std::isnan(low) && v >= low + ${standby_voltage_rise});
@@ -165,7 +162,7 @@ esphome:
               // The motion sensor's wake-on-motion flag (cleared by reading)
               bool moved = id(motion_sensor).woke_by_motion();
               checks++;
-              const uint32_t check_s = ${standby_check};
+              const uint32_t check_s = 60;  // a check a minute (each about half a second awake)
               bool heartbeat = ${standby_heartbeat} > 0 &&
                                checks * check_s >= static_cast<uint32_t>(${standby_heartbeat}) * 3600;
               if (!car_on && !moved && !heartbeat) {
@@ -199,7 +196,7 @@ esphome:
             if (id(wake_reason) != 0) {
               ESP_LOGI("standby", "Woke: %.2f V, %s", id(wake_voltage), REASONS[id(wake_reason)]);
               ESP_LOGI("standby", "Asleep %" PRIu32 " min: %.2f V at sleep, checks read %.2f to %.2f V",
-                       id(checks_count) * ${standby_check} / 60, id(sleep_voltage), id(checks_low), id(checks_high));
+                       id(checks_count), id(sleep_voltage), id(checks_low), id(checks_high));
             }
 
 interval:
@@ -226,7 +223,7 @@ interval:
           bool still;
           if (std::isnan(v))
             still = false;
-          else if (v < ${standby_min_voltage})
+          else if (v < ${usb_voltage})
             still = ${standby_on_usb} && id(car_motion).has_state() && !id(car_motion).state;
           else
             still = v < ${standby_voltage};
@@ -235,7 +232,7 @@ interval:
           // plug-in hybrid has read 13.15 V while driving).
           uint32_t fix_ms = id(trips).last_fix_ms();
           bool driving = fix_ms != 0 && millis() - fix_ms < 30000 &&
-                         id(trips).last_fix().speed_kmh >= ${trip_moving_speed};
+                         id(trips).last_fix().speed_kmh >= 6;  // km/h: the trip tracker's moving speed
           if (still && !driving && !id(trips).is_moving())
             id(parked_s) += 10;
           else
@@ -252,10 +249,10 @@ interval:
                 return false;
               }
               // A heartbeat wake sleeps once it has reported, but on Wi-Fi it
-              // stays the full standby_report_time, so an update Device
+              // stays the full three minutes, so an update Device
               // Builder queued for the device can find it (no data on Wi-Fi).
               if (id(heartbeat_wake))
-                return id(parked_s) >= ${standby_report_time} ||
+                return id(parked_s) >= 180 ||
                        (id(parked_s) >= 60 && !wifi::global_wifi_component->is_connected() &&
                         id(trips).queued() == 0 && id(trips).all_delivered());
               return id(parked_s) >= ${standby_after};
@@ -290,7 +287,7 @@ script:
       # car is started or moved); without heartbeats, nothing is promised.
       - lambda: |-
           if (${standby_heartbeat} > 0)
-            id(trips).going_to_sleep(static_cast<uint32_t>(${standby_heartbeat}) * 3600 + ${standby_check});
+            id(trips).going_to_sleep(static_cast<uint32_t>(${standby_heartbeat}) * 3600 + 60);
           id(trips).flush();
       - wait_until:
           condition:
@@ -360,4 +357,4 @@ script:
                 gpio_deep_sleep_hold_en();
             - deep_sleep.enter:
                 id: sleeper
-                sleep_duration: ${standby_check}s
+                sleep_duration: 60s

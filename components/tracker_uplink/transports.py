@@ -17,7 +17,6 @@ from esphome.core import CORE
 tracker_uplink_ns = cg.esphome_ns.namespace("tracker_uplink")
 Transport = tracker_uplink_ns.class_("Transport")
 TeltonikaTransport = tracker_uplink_ns.class_("TeltonikaTransport", Transport)
-FreematicsTransport = tracker_uplink_ns.class_("FreematicsTransport", Transport)
 WebhookTransport = tracker_uplink_ns.class_("WebhookTransport", Transport)
 
 TRANSPORT_ID = "transport_id"
@@ -142,12 +141,6 @@ PROTOCOLS: dict[str, Protocol] = {
         schema=_TELTONIKA_SCHEMA,
         validate=_udp_validate,
         to_code=_teltonika(Codec.CODEC_8),
-    ),
-    # Freematics' text protocol: unacknowledged, about 4 times GH3000's data
-    "freematics": Protocol(
-        schema=_udp_schema(FreematicsTransport, 5170),
-        validate=_udp_validate,
-        to_code=_udp_transport,
     ),
     # Home Assistant's Freematics integration: compact batches to a webhook
     "home_assistant": Protocol(

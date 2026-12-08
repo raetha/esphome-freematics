@@ -1,16 +1,29 @@
 # Freematics ONE+ Model B board package for ESPHome 2026.11.2+
 #
-# What every dongle has, whatever it reports to: pins, the cellular modem and
-# its power key, the co-processor link with the internal GNSS, the motion
-# sensor, battery voltage, and the trip tracker (trips), which decides when a
-# trip starts and stops for every uplink package (packages/uplink-*.yaml). See
-# the examples/ configs, docs/hardware.md (pins and sources) and
-# docs/configurations.md.
+# What every dongle has, whatever it reports to: pins (every pin the packages
+# use is here), the cellular modem and its power key, Wi-Fi first (below), the
+# co-processor link with the internal GNSS, the motion sensor, battery voltage,
+# and the trip tracker (trips), which decides when a trip starts and stops for
+# every uplink package (packages/uplink-*.yaml). See the examples/ configs,
+# docs/hardware.md (pins and sources) and docs/configurations.md.
+#
+# Wi-Fi first: while a known Wi-Fi network is connected, LTE is switched off;
+# when Wi-Fi drops, LTE comes back, as the stock telelogger does. While the car
+# is moving with no Wi-Fi connected, the Wi-Fi search pauses (it finds nothing
+# on the road and is radio noise beside the GNSS antenna); a connection made
+# before moving (a phone hotspot) is kept. Parked where no known network
+# answers, the search stops after two minutes until the car moves, except while
+# records wait with no connection at all (a garage without coverage). A network
+# that was connected here and dropped (an access point restarting) is searched
+# for in windows spaced 1, 2, 4, 8 and then every 15 minutes, until it's back
+# or the car moves. While a new SIM waits for its first registration, LTE stays
+# on beside Wi-Fi so it can register at home (Wi-Fi keeps the traffic).
 #
 # The device config loads the components (external_components: components:
 # [freematics_link, icm426xx, trip_tracker, ...]).
 #
-# Substitutions a device config must set: name, friendly_name, cell_apn.
+# Substitutions a device config must set: name, friendly_name, cell_apn; and
+# it needs a wifi: block with networks.
 
 substitutions:
   # name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
@@ -19,32 +32,20 @@ substitutions:
   modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
   modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
   modem_tx_pin: GPIO2           # ...and GPIO33
+  sd_clk_pin: GPIO18            # the microSD slot (SPI), for the sd-* packages
+  sd_mosi_pin: GPIO23
+  sd_miso_pin: GPIO19
+  sd_cs_pin: GPIO5
   beep_on_boot: "true"          # a 200 ms beep when the firmware has started
   beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
   modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
   modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
   modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
-  modem_restart_on_boot: "true" # restart the module the first time it answers after an ESP32 restart it may have stayed on through (not after a power-on or a wake)
-  modem_pwrkey_press: 200ms     # the Freematics library's press
-  modem_pwrkey_tries: "6"       # presses until the module answers; every third try first switches it off (a stuck module)
-  modem_wifi_wait: 10s          # at start, wait this long for Wi-Fi before starting the module (at home it isn't started at all)
-  modem_boot_wait: 8s           # after a press, before ESPHome's modem component starts talking to the module
-  modem_pwrkey_wait: 10s        # then this long for it to answer before the next try
-  modem_test_lose_sim: "false"  # testing only: "true" restarts the module right after starting it, which can leave its SIM unread (ESPHome then restarts it after 60 s)
-  modem_restart_after: 15min    # restart the module when it answers but hasn't connected this long (a safety net: a module that keeps searching where it should find a network); 0s: never
-  modem_new_sim_wait: 20min     # after a power-on (the only way to change the SIM) until the first connection: the module isn't restarted while it searches, LTE stays on beside Wi-Fi, and standby doesn't sleep, for up to this long after each start or wake; 0s: never
-  modem_reboot_timeout: 0s      # restart the device when LTE stays down this long; 0s: never (LTE is off at home on Wi-Fi)
-  gnss_poll_interval: 2s        # reading the GNSS is local: costs no data
-  sntp_interval: 12h            # SNTP is the fallback clock; each sync is about 300 bytes over LTE (GPS time is free)
   logger_level: INFO            # the device's log: INFO (what happened: trips, sends, networks, sleep), DEBUG (to troubleshoot), VERBOSE, WARN
-  coproc_log_level: ${logger_level}  # the co-processor link's log; VERBOSE also logs every GPS reply (with logger_level: VERBOSE)
   motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
   impact_threshold: 4g          # acceleration beyond gravity that counts as an impact, reported at once (0g: none); hard braking is under 1 g
-  gnss_restart: 10min           # no GNSS fix this long: the GNSS is switched off and on again, as the stock firmware does (0s: never)
-  trip_moving_speed: "6"        # km/h: at or above, the car is moving
-  trip_start_fixes: "3"         # a trip starts after this many fast fixes in a row (2 s apart)...
-  trip_start_distance: 50m      # ...this far from where the car was parked (GPS drift doesn't start trips)
-  trip_start_motion: 300s       # a trip starts only this soon after the motion sensor felt the car move (getting in, driving), and is dated at most this much earlier than GPS first saw it moving; 0s: GPS alone
+  usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
+  wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
   trip_stop_delay: 300s         # standing still this long: the trip is over; its stop is dated when the car stopped (telelogger: 180 s)
 
 esphome:
@@ -63,6 +64,21 @@ esphome:
               lambda: return ${beep_on_boot};
             then:
               - script.execute: { id: beep, ms: 200 }
+    # The power-on above leaves LTE on; once it's done, Wi-Fi first turns LTE
+    # off again if Wi-Fi is already up.
+    - priority: -300
+      then:
+        - wait_until:
+            condition:
+              not:
+                script.is_running: modem_power_on
+        - if:
+            condition:
+              and:
+                - wifi.connected:
+                - lambda: return !id(cell_supervisor).waiting_first_registration();
+            then:
+              - modem.disable:
 
 esp32:
   board: esp32dev
@@ -79,8 +95,6 @@ esp32:
 logger:
   level: ${logger_level}
   baud_rate: 115200
-  logs:
-    freematics_link: ${coproc_log_level}
 
 # Both set the same system clock. GPS time is free and checked every minute once
 # there's a fix; SNTP covers the time before the first fix, at boot and then
@@ -90,7 +104,7 @@ time:
     id: gps_time
   - platform: sntp
     id: sntp_time
-    update_interval: ${sntp_interval}
+    update_interval: 12h               # each sync is about 300 bytes over LTE; GPS time is free
 
 # Logs uptime and why the last restart happened (power-on, brownout, panic,
 # watchdog...) whenever a log viewer connects.
@@ -111,6 +125,136 @@ button:
   - platform: restart
     name: Restart
 
+# ---------- Wi-Fi first (see the top of this file) ----------
+wifi:
+  reboot_timeout: 0s      # never reboot because the car is away from home
+  power_save_mode: ${wifi_power_save}
+  on_connect:
+    - script.execute: network_beep
+    - lambda: |-
+        id(wifi_dropped) = false;
+        id(wifi_retry_s) = 60;
+    - if:
+        condition:
+          lambda: return id(cell_supervisor).waiting_first_registration();
+        then:
+          - logger.log: { format: "Wi-Fi up: LTE stays on until the SIM's first registration", level: INFO }
+        else:
+          - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
+          - globals.set: { id: lte_blocked, value: "true" }
+          - if:
+              condition:
+                not:
+                  script.is_running: modem_power_on
+              then:
+                - modem.disable:
+  on_disconnect:
+    - lambda: |-
+        // A known network was just here: keep searching for it (with pauses).
+        id(wifi_search_ms) = millis();
+        id(wifi_dropped) = true;
+    - delay: 30s                     # gone this long: LTE back on
+    - if:
+        condition:
+          not:
+            wifi.connected:
+        then:
+          - logger.log: { format: "Wi-Fi gone: turning LTE on", level: INFO }
+          - globals.set: { id: lte_blocked, value: "false" }
+          - if:
+              condition:
+                lambda: return id(cell_supervisor).answered();
+              then:
+                - modem.enable:
+              else:
+                # The module was never started (Wi-Fi was up from the start)
+                - if:
+                    condition:
+                      not:
+                        script.is_running: modem_power_on
+                    then:
+                      - script.execute: modem_power_on
+
+interval:
+  - interval: 5s
+    then:
+      # LTE kept on beside Wi-Fi for a SIM's first registration: off once
+      # that's over (the SIM connected, or the wait ran out).
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - lambda: return !id(lte_blocked) && !id(cell_supervisor).waiting_first_registration();
+              - not:
+                  script.is_running: modem_power_on
+          then:
+            - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
+            - globals.set: { id: lte_blocked, value: "true" }
+            - modem.disable:
+      - lambda: |-
+          uint32_t now = millis();
+          uint32_t fix_ms = id(trips).last_fix_ms();
+          bool fresh = fix_ms != 0 && now - fix_ms < 30000;
+          if (fresh && id(trips).last_fix().speed_kmh >= 10) {  // km/h: the Wi-Fi search pauses
+            id(wifi_moving_ms) = now;
+            id(wifi_gave_up) = false;  // a new place: search there afresh
+            id(wifi_dropped) = false;
+            id(wifi_retry_s) = 60;
+            id(wifi_retry_ms) = 0;
+          }
+      - if:
+          condition:
+            and:
+              - wifi.enabled:
+              - not:
+                  wifi.connected:
+              - lambda: return id(wifi_moving_ms) != 0 && millis() - id(wifi_moving_ms) < 1000;
+          then:
+            - logger.log: { format: "Moving: Wi-Fi search paused until the car stops", level: INFO }
+            - wifi.disable:
+      - if:
+          condition:
+            and:
+              - wifi.enabled:
+              - not:
+                  wifi.connected:
+              - lambda: |-
+                  return millis() - id(wifi_search_ms) >= 120000UL;  // parked: two minutes
+          then:
+            - lambda: |-
+                // Searched again later in growing windows: a dropped network,
+                // or records with no connection to send them (the check below).
+                id(wifi_retry_ms) = (millis() + id(wifi_retry_s) * 1000) | 1;
+                if (id(wifi_dropped)) {
+                  ESP_LOGI("wifi_first", "Wi-Fi still gone: searching again in %u s", (unsigned) id(wifi_retry_s));
+                } else {
+                  ESP_LOGI("wifi_first", "No known Wi-Fi here after 120 s: searching again once the car has moved");
+                  id(wifi_gave_up) = true;
+                }
+                id(wifi_retry_s) = std::min<uint32_t>(id(wifi_retry_s) * 2, 900);
+            - wifi.disable:
+      - if:
+          condition:
+            and:
+              - not:
+                  wifi.enabled:
+              - lambda: |-
+                  uint32_t now = millis();
+                  // Records waiting and no connection to send them (no cellular either)
+                  bool stranded = !network::is_connected() && (id(trips).queued() > 0 || !id(trips).all_delivered());
+                  return (!id(wifi_gave_up) || stranded) &&
+                         now - id(wifi_moving_ms) >= 30 * 1000UL &&  // still this long
+                         (id(wifi_retry_ms) == 0 || static_cast<int32_t>(now - id(wifi_retry_ms)) >= 0);
+          then:
+            - lambda: |-
+                if (id(wifi_gave_up))
+                  ESP_LOGI("wifi_first", "Records waiting with no connection: searching for Wi-Fi again");
+                else
+                  ESP_LOGI("wifi_first", "Still: searching for Wi-Fi again");
+                id(wifi_search_ms) = millis();
+                id(wifi_retry_ms) = 0;
+            - wifi.enable:
+
 # ---------- Cellular (xBee socket) ----------
 modem:
   id: cell
@@ -120,7 +264,7 @@ modem:
   tx_pin: ${modem_tx_pin}             # GPIO2 is a strapping pin: ESPHome warns, harmlessly (only matters at boot)
   baud_rate: 115200
   enable_on_boot: false               # powered on by modem_power_on
-  reboot_timeout: ${modem_reboot_timeout}
+  reboot_timeout: 0s                  # LTE is off at home on Wi-Fi
   update_interval: 120s
   on_connect:
     - logger.log: { format: "Cellular: PPP up", level: INFO }
@@ -140,10 +284,10 @@ modem:
 # - A dropped connection doesn't restart it: the module finds the network
 #   again by itself and the modem component dials again. One that refuses to
 #   connect is restarted at its next answer, and one that answers but never
-#   connects after modem_restart_after.
-# - After a power-on, until the first connection, modem_new_sim_wait with no
+#   connects after 15 minutes.
+# - After a power-on, until the first connection, 20 minutes with no
 #   restarts: a SIM's first registration can take far longer than later ones.
-#   packages/wifi-first.yaml and packages/standby.yaml hold off meanwhile too.
+#   Wi-Fi first (below) and packages/standby.yaml hold off meanwhile too.
 # - A SIM the module didn't read is ESPHome's job (2026.11.2): its modem
 #   component powers the SIM up when AT+CFUN=4 leaves it off, and restarts a
 #   module whose SIM stays unready for a minute, then less often.
@@ -157,13 +301,11 @@ modem:
 modem_supervisor:
   id: cell_supervisor
   modem_id: cell
-  restart_on_boot: ${modem_restart_on_boot}
-  restart_on_power_on: ${modem_test_lose_sim}
-  restart_after: ${modem_restart_after}
+  restart_after: 15min               # a module that answers but keeps searching where it should find a network
   # After a dropped connection a SIM7070 refused every PPP start until it was restarted (13 of 13 drops on 2026-11-30
   # and 12-01), and PPP is only tried once the module has found a network, so a dead zone counts nothing
   restart_after_syncs: 1
-  first_registration_wait: ${modem_new_sim_wait}
+  first_registration_wait: 20min     # after a power-on (the only way to change the SIM): standby, Wi-Fi first and restarts wait
   first_answer_commands:
     - "AT+IPR=115200"
   settings:
@@ -232,22 +374,22 @@ script:
   # short press doesn't switch off a module that's already on. Every third try
   # first holds the key 2.5 s, which switches a stuck module off (as the
   # library's end() does), so the next press starts it afresh.
-  # packages/wifi-first.yaml sets lte_blocked while Wi-Fi is up: then the
-  # module isn't started, or the modem component isn't enabled.
+  # Wi-Fi first sets lte_blocked while Wi-Fi is up: then the module isn't
+  # started, or the modem component isn't enabled.
   - id: modem_power_on
     mode: single
     then:
       - wait_until:
           condition:
             lambda: return id(lte_blocked);
-          timeout: ${modem_wifi_wait}
+          timeout: 10s                   # at home on Wi-Fi the module isn't started at all
       - if:
           condition:
             lambda: return id(lte_blocked);
           then:
             - logger.log: { format: "Cellular: Wi-Fi is up; the module stays off", level: INFO }
       - repeat:
-          count: ${modem_pwrkey_tries}
+          count: 6
           then:
             - if:
                 condition:
@@ -265,27 +407,45 @@ script:
                         - delay: 5s
                   - logger.log: "Cellular: pressing PWRKEY"
                   - output.turn_on: modem_pwrkey
-                  - delay: ${modem_pwrkey_press}
+                  - delay: 200ms
                   - output.turn_off: modem_pwrkey
-                  - delay: ${modem_boot_wait}
+                  - delay: 8s                   # before ESPHome's modem component talks to it
                   - if:
                       condition:
                         lambda: return !id(lte_blocked);
                       then:
                         - modem.enable:
-                  - delay: ${modem_pwrkey_wait}
+                  - delay: 10s                         # for it to answer before the next try
 
 globals:
   - id: last_network_beep        # millis() of the last network beep; 0: none yet
     type: uint32_t
     initial_value: "0"
-  - id: lte_blocked              # set by packages/wifi-first.yaml while Wi-Fi is up
+  - id: lte_blocked              # set by Wi-Fi first while Wi-Fi is up
     type: bool
     initial_value: "false"
   - id: keep_awake_requested     # set by an uplink whose server asked it to stay awake; packages/standby.yaml acts on it on Wi-Fi
     type: bool
     restore_value: true          # waits through sleep for Wi-Fi (written only when it changes)
     initial_value: "false"
+  - id: wifi_moving_ms             # millis() when the car was last seen moving; 0: not yet
+    type: uint32_t
+    initial_value: "0"
+  - id: wifi_search_ms             # millis() when the current search began (0: at start)
+    type: uint32_t
+    initial_value: "0"
+  - id: wifi_gave_up               # no known network where the car stopped: search again once it has moved
+    type: bool
+    initial_value: "false"
+  - id: wifi_dropped               # a network was connected where the car is now: keep looking for it
+    type: bool
+    initial_value: "false"
+  - id: wifi_retry_s               # the next pause between searches for a dropped network
+    type: uint32_t
+    initial_value: "60"
+  - id: wifi_retry_ms              # millis() when the next search for it may start; 0: any time
+    type: uint32_t
+    initial_value: "0"
   - id: log_uploading            # set while packages/sd-logs-upload.yaml sends the log; packages/standby.yaml doesn't sleep
     type: bool
     initial_value: "false"
@@ -320,10 +480,6 @@ sensor:
 trip_tracker:
   id: trips
   model: ONE+ Model B             # sent to Home Assistant once per boot, with the firmware version
-  moving_speed: ${trip_moving_speed}
-  start_fixes: ${trip_start_fixes}
-  start_distance: ${trip_start_distance}
-  start_motion: ${trip_start_motion}
   stop_delay: ${trip_stop_delay}
   motion: car_motion
   battery_voltage: battery_voltage
@@ -351,8 +507,6 @@ freematics_link:
   reset_pin:
     number: GPIO15
     ignore_strapping_warning: true
-  gnss_interval: ${gnss_poll_interval}
   battery_interval: 0s               # the ADC reads battery voltage; ATRV is the alternative
-  gnss_restart: ${gnss_restart}
   on_fix:
     - lambda: id(trips).add_fix(fix);

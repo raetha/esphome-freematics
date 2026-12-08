@@ -13,5 +13,4 @@
 #include "ring_file.h"
 #include "pending_ops.h"
 #include "log_line.h"
-#include "freematics_text.h"
 #include "supervisor.h"

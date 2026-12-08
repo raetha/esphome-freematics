@@ -37,9 +37,6 @@ class Transport {
   virtual void dump_config() = 0;
   /// The server's name, for the log.
   virtual const char *server() const = 0;
-  /// Whether the server says what arrived; otherwise records count as
-  /// delivered once sent.
-  virtual bool acknowledged() const { return true; }
   /// Whether the transport is ready to send now (an address resolved, the
   /// previous request finished); may start what that takes.
   virtual bool ready() = 0;

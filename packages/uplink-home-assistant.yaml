@@ -6,10 +6,10 @@
 # Needs the board package. The device config sets api: encryption: key.
 
 substitutions:
-  api_batch_delay: 2s      # state updates within this window share one packet
+  obd_entities_internal: "false"  # obd-read.yaml's values show as entities (this configuration's only way to show them)
 
 api:
-  batch_delay: ${api_batch_delay}
+  batch_delay: 2s          # state updates within this window share one packet
   reboot_timeout: 0s       # never reboot just because HA isn't connected
   outgoing_connection:
     delay: 60s

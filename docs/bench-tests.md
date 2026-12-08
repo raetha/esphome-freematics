@@ -50,8 +50,12 @@ Away from home, Home Assistant's "Request OBD reading" switch (in the integratio
 
 Whether ESPHome's own restart for the SIM (esphome/esphome#23166, in 2026.11.2) and `modem_supervisor` work together on this board. The supervisor can't tell that restart from a refused connection, so the expected log has a second restart right after ESPHome's ([plan.md](plan.md) → "Adopting 2026.11.2", step 4). At home, no coverage needed: it's about the SIM, not the network, and uses no data.
 
-1. On the test dongle, the normal config on the current `dev` built with ESPHome 2026.11.2, `logger_level: DEBUG` and `modem_test_lose_sim: "true"` in the substitutions. Install, then unplug it and plug it back in (the test acts after a power-on).
-2. Leave it 10 minutes, then set `modem_test_lose_sim` back to `"false"` and install again.
+1. On the test dongle, the normal config on the current `dev` built with ESPHome 2026.11.2, `logger_level: DEBUG` in the substitutions, and these two lines added at the end of the config (they restart the module right after starting it, which can leave its SIM unread). Install, then unplug it and plug it back in (the test acts after a power-on).
+   ```yaml
+   modem_supervisor:
+     restart_on_power_on: true
+   ```
+2. Leave it 10 minutes, then remove those two lines and install again.
 
 **Look for:** "Restarting the module (first answer since a restart it may have stayed on through)" right after the power-on (the test's own restart), then "SIM not ready" warnings; about 60 s later "SIM not ready after 60 s; restarting the modem (AT+CFUN=1,1)", the modem's next sync, and whether "Restarting the module (stuck)" follows about a second later. If it does: whether the SIM comes back ready, or ESPHome restarts it again about 2 minutes later ("SIM not ready after 120 s") with no "stuck" restart after that one, and the SIM ready after it.
 

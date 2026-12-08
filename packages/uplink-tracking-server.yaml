@@ -29,9 +29,8 @@
 substitutions:
   # tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
   tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
-  tracking_server_name: Tracking server  # what the logs call the server (Traccar, say)
-  tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar; freematics: the stock firmware's text protocol, unacknowledged, for checking a server
-  tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027); 5170 for freematics in Traccar
+  tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
+  tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
   tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
   tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
   tracking_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
@@ -44,7 +43,6 @@ tracker_uplink:
     host: ${tracking_host}
     port: ${tracking_port}
     device_id: ${tracking_device_id}
-    server_name: ${tracking_server_name}
     send_interval: ${tracking_send_interval}
     moving_interval: ${tracking_moving_interval}
     turn_angle: ${tracking_turn_angle}

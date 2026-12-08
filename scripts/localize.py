@@ -12,7 +12,7 @@ of packages/ and the external components from components/. Copy the secrets file
 next to it (CI copies examples/secrets.example.yaml).
 
 With --optional it also writes build/local/car-optional.yaml, with the
-package files the example lists commented out ("# - packages/sd-card.yaml")
+package files the example lists commented out ("# - packages/sd-logs.yaml")
 included as well, so CI builds the optional packages too, and the settings an
 optional package needs from the device config (REQUIRED below) filled in when
 the example doesn't set them.

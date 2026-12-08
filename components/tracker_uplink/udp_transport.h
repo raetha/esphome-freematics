@@ -93,23 +93,6 @@ class TeltonikaTransport final : public UdpTransport {
   uint8_t failures_{0};
 };
 
-/// Freematics' text protocol (freematics_text.h), what the stock firmware
-/// sent: unacknowledged, so records count as delivered once sent; a login
-/// event, which the server answers, shows it's listening.
-class FreematicsTransport final : public UdpTransport {
- public:
-  bool acknowledged() const override { return false; }
-  bool set_device_id(const char *id) override;
-  void dump_config() override;
-  size_t send(const RecordQueue &records, size_t max) override;
-  SendResult poll(uint32_t now) override { return SendResult::ACKED; }
-  void receive() override;
-
- protected:
-  bool login_answered_{false};
-  uint32_t last_login_{0};
-};
-
 }  // namespace esphome::tracker_uplink
 
 #endif  // USE_UPLINK_UDP

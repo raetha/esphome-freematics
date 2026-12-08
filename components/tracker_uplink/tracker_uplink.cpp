@@ -73,9 +73,7 @@ void TrackerUplink::dump_config() {
   // Shown whenever a log viewer connects, so it says how the uplink is doing now.
   ESP_LOGCONFIG(TAG, "  Waiting: %u records; delivered since boot: %" PRIu32 " (%" PRIu32 " bytes sent)",
                 (unsigned) this->queued(), this->records_sent_, this->transport_->bytes_sent());
-  if (!this->transport_->acknowledged()) {
-    return;
-  } else if (this->last_ack_at_ != 0) {
+  if (this->last_ack_at_ != 0) {
     ESP_LOGCONFIG(TAG, "  Last answer from %s: %" PRIu32 " s ago", this->transport_->server(),
                   (now_ms() - this->last_ack_at_) / 1000);
   } else {
@@ -236,10 +234,8 @@ void TrackerUplink::loop() {
         size_t n = std::min({this->in_flight_, this->transport_->acked(), this->backlog_.memory().size()});
         this->backlog_.acknowledged(n);
         this->records_sent_ += n;
-        if (this->transport_->acknowledged()) {
-          this->last_ack_at_ = now | 1;  // never 0
-          ESP_LOGI(TAG, "%s took %u records%s", this->transport_->server(), (unsigned) n, this->transport_->ack_note());
-        }
+        this->last_ack_at_ = now | 1;  // never 0
+        ESP_LOGI(TAG, "%s took %u records%s", this->transport_->server(), (unsigned) n, this->transport_->ack_note());
         break;
       }
       case SendResult::RETRY:

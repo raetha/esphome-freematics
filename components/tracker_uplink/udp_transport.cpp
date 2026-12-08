@@ -9,8 +9,6 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
-#include "freematics_text.h"
-
 namespace esphome::tracker_uplink {
 
 static const char *const TAG = "tracker_uplink.udp";
@@ -162,68 +160,6 @@ SendResult TeltonikaTransport::poll(uint32_t now) {
     return SendResult::FAILED;
   }
   return SendResult::RETRY;
-}
-
-// ---- Freematics text ----
-
-void FreematicsTransport::dump_config() {
-  ESP_LOGCONFIG(
-      TAG,
-      "  Protocol: Freematics text over UDP, unacknowledged\n"
-      "  Server: %s:%u\n"
-      "  Device ID: set, %u characters (not logged: it's all a server needs to take positions as this device)\n"
-      "  Login answered: %s",
-      this->host_.c_str(), this->port_, (unsigned) std::strlen(this->device_id_), YESNO(this->login_answered_));
-}
-
-bool FreematicsTransport::set_device_id(const char *id) {
-  if (!UdpTransport::set_device_id(id))
-    return false;
-  // A new identifier logs in again, so the server shows it's listening for it.
-  this->login_answered_ = false;
-  this->last_login_ = 0;
-  return true;
-}
-
-void FreematicsTransport::receive() {
-  uint8_t buf[32];
-  for (int i = 0; i < 4; i++) {
-    ssize_t len = this->socket_->recvfrom(buf, sizeof(buf), nullptr, nullptr);
-    if (len <= 0)
-      return;
-    if (::trackcodec::is_freematics_login_reply(buf, len)) {
-      if (!this->login_answered_)
-        ESP_LOGI(TAG, "%s answered the login: the server is reachable", this->server());
-      this->login_answered_ = true;
-    }
-  }
-}
-
-size_t FreematicsTransport::send(const RecordQueue &records, size_t max) {
-  uint32_t now = now_ms();
-  char *out = reinterpret_cast<char *>(this->buf_);
-  // A login until the server answers one (then every hour), to show it's listening.
-  if (!this->login_answered_ ? now - this->last_login_ >= 60000 || this->last_login_ == 0
-                             : now - this->last_login_ >= 3600000) {
-    size_t len = ::trackcodec::encode_freematics_login(out, sizeof(this->buf_), this->device_id_, now);
-    if (len != 0 && this->send_bytes_(this->buf_, len)) {
-      ESP_LOGD(TAG, "Sent a login (%u bytes)", (unsigned) len);
-    }
-    this->last_login_ = now | 1;
-  }
-  size_t count = this->take_(records, max);
-  size_t len = 0;
-  while (count > 0 && (len = ::trackcodec::encode_freematics(out, sizeof(this->buf_), this->device_id_,
-                                                             this->batch_.get(), count)) == 0)
-    count--;
-  if (len == 0) {
-    ESP_LOGE(TAG, "Could not encode a packet (device ID too long?)");
-    return 0;
-  }
-  if (!this->send_bytes_(this->buf_, len))
-    return 0;
-  ESP_LOGD(TAG, "Sent %u records in %u bytes (Freematics, unacknowledged)", (unsigned) count, (unsigned) len);
-  return count;
 }
 
 }  // namespace esphome::tracker_uplink
