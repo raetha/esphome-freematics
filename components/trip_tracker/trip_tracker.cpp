@@ -145,6 +145,37 @@ bool TripTracker::has_motion_sensor() const {
 #endif
 }
 
+void TripTracker::set_ignition(bool on) {
+  uint32_t t;
+  if (!this->detector_.moving() || !this->now(&t))
+    return;
+  bool was = this->detector_.ignition_on(t);
+  this->detector_.ignition(t, on);
+  // A reading's answer while driving says so too, every few minutes: only
+  // standing still is it news
+  if (on == was) {
+    return;
+  } else if (on && this->detector_.going()) {
+    ESP_LOGD(TAG, "The car says its ignition is on");
+  } else {
+    ESP_LOGI(TAG, "The car says its ignition is %s%s", ONOFF(on),
+             on ? ": the trip goes on while it stands" : ": the trip stops from its last answer");
+  }
+}
+
+bool TripTracker::ignition_on() const {
+  uint32_t t;
+  return this->now(&t) && this->detector_.ignition_on(t);
+}
+
+uint32_t TripTracker::still_s() const {
+  uint32_t t;
+  if (!this->detector_.moving() || this->detector_.going() || !this->now(&t))
+    return 0;
+  uint32_t still = this->detector_.last_moving();
+  return t > still ? t - still : 0;
+}
+
 bool TripTracker::now(uint32_t *unix) const {
   if (this->last_fix_ms_ != 0 && this->last_fix_.time != 0) {
     *unix = this->last_fix_.time + (now_ms() - this->last_fix_ms_) / 1000;

@@ -19,6 +19,13 @@
 #   to go by) once a trip, at its first reading. Any error answer stops all
 #   requests until the dongle restarts; a car that doesn't answer at all ends
 #   that reading only.
+# - Ignition: while a trip stands still (a light, a jam, a drive-through),
+#   from a minute after it stopped, one 0101 a minute: an answer means the
+#   ignition is on, so the trip goes on however long it stands (and standby
+#   doesn't sleep); the first "NO DATA" means it's off, and nothing more is
+#   asked until the next trip. The stop is then dated at the car's last
+#   answer, and decided the trip tracker's stop delay after it, as always.
+#   So a parked car is asked once at most, right after it's switched off.
 # - On USB power (below the board's usb_voltage) nothing is ever asked: the log says so
 #   once.
 # - The VIN after each power-on (moving the dongle to another car means
@@ -42,6 +49,8 @@ freematics_link:
   obd:
     voltage: battery_voltage
     min_voltage: ${usb_voltage}
+    on_ignition:
+      - lambda: id(trips).set_ignition(x);
 
 # The values go to the servers with each trip's stop (trip_tracker's vehicle:
 # the Home Assistant integration's sensors, Traccar's attributes), not as
@@ -116,6 +125,9 @@ globals:
   - id: obd_last_read            # loop time of this trip's last reading; 0: none yet
     type: uint32_t
     initial_value: "0"
+  - id: obd_last_check           # loop time of this trip's last ignition check; 0: none yet
+    type: uint32_t
+    initial_value: "0"
 
 interval:
   - interval: 10s
@@ -125,6 +137,16 @@ interval:
           if (!id(trips).is_moving()) {
             id(obd_trip_since) = 0;
             id(obd_last_read) = 0;
+            id(obd_last_check) = 0;
+            return;
+          }
+          if (id(trips).ignition_off())
+            return;  // the car is off: nothing more asked this trip
+          // Standing still a minute or more: is the ignition still on? Once a
+          // minute, between readings
+          if (id(trips).still_s() >= 60 && (id(obd_last_check) == 0 || now - id(obd_last_check) >= 60 * 1000u)) {
+            id(obd_last_check) = now | 1;
+            id(coproc_link).obd_check_ignition();
             return;
           }
           if (id(obd_trip_since) == 0)
