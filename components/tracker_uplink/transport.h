@@ -11,9 +11,8 @@ using ::trackcodec::RecordQueue;
 
 /// What a server can ask of the device in its answer to a batch (bits).
 enum Request : uint8_t {
-  REQUEST_KEEP_AWAKE = 1 << 0,    // stay awake a while (the server can't reach it otherwise)
-  REQUEST_UPLOAD_LOG = 1 << 1,    // send the log (the transport does, between batches)
-  REQUEST_VEHICLE_READ = 1 << 2,  // read the vehicle's values (what's installed decides how)
+  REQUEST_KEEP_AWAKE = 1 << 0,  // stay awake a while (the server can't reach it otherwise)
+  REQUEST_UPLOAD_LOG = 1 << 1,  // send the log (the transport does, between batches)
 };
 
 /// How a send turned out.

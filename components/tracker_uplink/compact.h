@@ -351,7 +351,6 @@ class CompactEncoder {
 /// Requests in Home Assistant's answer to a batch (bits).
 inline constexpr uint8_t COMPACT_REQUEST_KEEP_AWAKE = 1 << 0;
 inline constexpr uint8_t COMPACT_REQUEST_UPLOAD_LOG = 1 << 1;
-inline constexpr uint8_t COMPACT_REQUEST_VEHICLE_READ = 1 << 2;
 
 /// The requests in an answer's body (nul-terminated).
 inline uint8_t compact_requests(const char *answer) {
@@ -363,9 +362,6 @@ inline uint8_t compact_requests(const char *answer) {
         break;
       case 'L':
         requests |= COMPACT_REQUEST_UPLOAD_LOG;
-        break;
-      case 'V':
-        requests |= COMPACT_REQUEST_VEHICLE_READ;
         break;
       default:
         break;

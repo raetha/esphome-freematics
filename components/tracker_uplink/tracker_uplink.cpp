@@ -256,8 +256,6 @@ void TrackerUplink::loop() {
   uint8_t requests = this->transport_->take_requests();
   if (requests & REQUEST_KEEP_AWAKE)
     this->keep_awake_trigger_.trigger();
-  if (requests & REQUEST_VEHICLE_READ)
-    this->vehicle_read_trigger_.trigger();
   bool uploading = this->transport_->uploading(now);
   if (uploading != this->uploading_) {
     this->uploading_ = uploading;

@@ -92,16 +92,6 @@ substitutions:
   # SD card: Home Assistant's records (sd-ha-webhook.yaml): to use it, uncomment it under packages: below
   # ha_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving at a 10 s moving interval
 
-  # WireGuard tunnel home (wireguard.yaml): to use it, uncomment it under packages: below
-  # wireguard_address: !secret car1_wg_address        # required with wireguard.yaml: this dongle's tunnel address, e.g. 10.66.0.11
-  # wireguard_private_key: !secret car1_wg_private_key  # required with wireguard.yaml: this dongle's private key
-  # wireguard_peer_endpoint: !secret wg_endpoint      # required with wireguard.yaml: the home server's public name or address
-  # wireguard_peer_public_key: !secret wg_peer_public_key  # required with wireguard.yaml: the home server's public key
-  # wireguard_allowed_ip: !secret wg_allowed_ip       # required with wireguard.yaml: what goes through the tunnel, e.g. 192.168.1.0/24
-  # wireguard_on_wifi: "true"       # tunnel up on Wi-Fi
-  # wireguard_ssids: ""             # only on these Wi-Fi networks, comma-separated ("home,office"); "": any
-  # wireguard_on_cellular: "false"  # tunnel up on cellular too (a handshake about every 2 minutes while it carries traffic)
-
   # The car's own values over OBD-II (obd-read.yaml): to use it, uncomment it under packages: below
   # obd_read_interval: "300"      # s: a reading this often during a trip (the first comes a minute in)
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
@@ -132,9 +122,6 @@ packages:
       # Optional: send that log to Home Assistant's integration when it asks
       # (its Upload log switch), over Wi-Fi: needs uplink-ha-webhook.yaml
       # - packages/sd-logs-upload.yaml
-      # Optional: a WireGuard tunnel home on chosen Wi-Fi networks (or cellular),
-      # for updates from Device Builder away from home
-      # - packages/wireguard.yaml
       # Optional: the car's own values (fuel, odometer, hybrid or EV battery,
       # check engine light, fault codes, VIN), read with standard read-only
       # OBD-II requests during trips, as a scan tool does. The only package that

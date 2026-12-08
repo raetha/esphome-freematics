@@ -11,6 +11,8 @@
 # Add the device to Home Assistant once while it's on home Wi-Fi.
 
 substitutions:
+  wireguard_on_cellular: "true"  # this configuration's Home Assistant is reached through the tunnel on cellular too
+
   # Settings by package. Uncommented lines must be set; uncomment any other to change its default.
 
   # The device and the board: pins, cellular module, Wi-Fi, beeps, logs, trips
@@ -45,6 +47,15 @@ substitutions:
   # standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
   # standby_stay_awake: 30min     # the "Stay awake for ..." switch turns itself off after this (its name says how long)
 
+  # WireGuard tunnel home (wireguard.yaml)
+  wireguard_address: !secret car1_wg_address        # required with wireguard.yaml: this dongle's tunnel address, e.g. 10.66.0.11
+  wireguard_private_key: !secret car1_wg_private_key  # required with wireguard.yaml: this dongle's private key
+  wireguard_peer_endpoint: !secret wg_endpoint      # required with wireguard.yaml: the home server's public name or address
+  wireguard_peer_public_key: !secret wg_peer_public_key  # required with wireguard.yaml: the home server's public key
+  wireguard_allowed_ip: !secret wg_allowed_ip       # required with wireguard.yaml: what goes through the tunnel, e.g. 192.168.1.0/24
+  # wireguard_on_wifi: "true"       # tunnel up on Wi-Fi
+  # wireguard_ssids: ""             # only on these Wi-Fi networks, comma-separated ("home,office"); "": any
+
   # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
@@ -70,6 +81,8 @@ packages:
       # the dongle stays fully awake on the car's battery
       - packages/standby.yaml
       - packages/uplink-home-assistant.yaml
+      # The tunnel home that keeps Home Assistant private
+      - packages/wireguard.yaml
       # Optional: the device's log on the SD card
       # - packages/sd-logs.yaml
       # Optional: the car's own values as entities, read with standard
@@ -98,14 +111,7 @@ ota:
     id: device_ota                    # standby.yaml holds off sleep during an update
     encryption:                       # uses the API key above
 
-# Tunnel home so Home Assistant stays private. Only HA's address goes through
-# it; everything else, including SNTP, goes direct.
+# The tunnel's preshared key (wireguard.yaml takes the rest from the
+# substitutions above). Only Home Assistant's address goes through it.
 wireguard:
-  address: !secret wg_address
-  private_key: !secret wg_private_key
-  peer_endpoint: !secret wg_endpoint
-  peer_public_key: !secret wg_peer_public_key
   peer_preshared_key: !secret wg_preshared_key
-  peer_allowed_ips:
-    - !secret wg_allowed_ip       # Home Assistant's address, e.g. 192.168.1.10/32
-  peer_persistent_keepalive: 25s  # sent only when nothing else was; keeps the carrier's NAT open

@@ -41,9 +41,9 @@ A WireGuard tunnel lets the dongle reach what's at home with nothing at home ope
 - **The integration's webhook without Home Assistant Cloud:** the webhook address can be Home Assistant's address at home, reached through the tunnel, instead of a cloudhook or a public HTTPS address.
 - **Updates and logs away from home:** ESPHome Device Builder reaches the dongle while it's parked on another Wi-Fi network (an office), so a queued update installs there too.
 
-`packages/wireguard.yaml` adds the tunnel to the Traccar and integration configurations and brings it up only on chosen networks: on Wi-Fi (any network, or only those in `wireguard_ssids`, comma-separated), on cellular (`wireguard_on_cellular`), or both. The defaults are any Wi-Fi and not cellular, which costs no cellular data. It checks every 5 seconds and logs each change ("Tunnel up on this network"). It never restarts the dongle when the tunnel can't connect (`reboot_timeout: 0s`), so a network that blocks WireGuard costs nothing but the tunnel.
+`packages/wireguard.yaml` is part of the native API configuration (`examples/car-home-assistant.yaml`, which turns it on for cellular too); the other configurations can add it under `packages:` the same way, though `examples/car.yaml` doesn't list it (the owner, 2026-12-08: the webhook goes through Home Assistant Cloud or its own address, so few would want it). It brings the tunnel up only on chosen networks: on Wi-Fi (any network, or only those in `wireguard_ssids`, comma-separated), on cellular (`wireguard_on_cellular`), or both. The defaults are any Wi-Fi and not cellular, which costs no cellular data. It checks every 5 seconds and logs each change ("Tunnel up on this network"). It never restarts the dongle when the tunnel can't connect (`reboot_timeout: 0s`), so a network that blocks WireGuard costs nothing but the tunnel.
 
-Device side (the package's substitutions, or the `wireguard:` block in `examples/car-home-assistant.yaml`):
+Device side (the package's substitutions):
 
 - `address`: the dongle's tunnel address, one per dongle (for example `10.66.0.11` and `10.66.0.12`).
 - `peer_endpoint`: the home WireGuard server's public name or address; `peer_public_key` and an optional `peer_preshared_key` (with the package, add `wireguard: peer_preshared_key: !secret ...` to the device config).

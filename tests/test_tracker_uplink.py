@@ -794,15 +794,14 @@ def compact(cli, records, capacity=1024, sequence=7, base=1_700_000_000):
         ("A", 1),
         ("L", 2),
         ("AL", 3),
-        ("V", 4),
-        ("ALV", 7),
+        ("ALV", 3),
         ("B", 0),
         ("ZA", 1),
         ("x", 0),
     ],
 )
 def test_requests_in_home_assistants_answer(cli, answer, bits):
-    # A letter each; letters newer than the firmware are skipped.
+    # A letter each; letters the firmware doesn't know (or no longer does) are skipped.
     assert cli(f"requests {answer}\n") == [str(bits)]
 
 
