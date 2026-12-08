@@ -222,11 +222,19 @@ class TripTracker : public Component {
     bool on;
     float distance_m;  // the totals so far
     float max_speed_kmh;
+    // The vehicle's latest values (vehicle:), so a stop reported after a
+    // restart (the dongle unplugged once parked) still carries them
+    uint32_t odometer_m;
+    uint8_t fuel_pct;
+    uint8_t ev_battery_pct;
+    uint8_t fault_count;
+    int8_t check_engine;
   };
   ESPPreferenceObject pref_;
   SavedTrip trip_{};            // as last saved, or to be saved
   uint32_t trip_saved_ms_{0};   // when trip_ was last saved
   bool trip_unsettled_{false};  // trip_ is from before the restart: went on, or ended then?
+  Extras restored_{};           // the vehicle's values saved before the restart, until the sensors have their own
   void save_trip_(bool sync);
   void settle_trip_(const Fix *fix);
   void settle_without_fix_();

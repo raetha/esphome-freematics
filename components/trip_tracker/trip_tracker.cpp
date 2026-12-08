@@ -25,6 +25,11 @@ void TripTracker::setup() {
   this->pref_ = global_preferences->make_preference<SavedTrip>(fnv1_hash("trip_tracker_saved"));
   if (this->pref_.load(&this->trip_) && this->trip_.on && this->trip_.last_fast != 0) {
     this->trip_unsettled_ = true;
+    this->restored_.fuel_pct = this->trip_.fuel_pct;
+    this->restored_.ev_battery_pct = this->trip_.ev_battery_pct;
+    this->restored_.fault_count = this->trip_.fault_count;
+    this->restored_.check_engine = this->trip_.check_engine;
+    this->restored_.odometer_m = this->trip_.odometer_m;
     this->detector_.resume(this->trip_.last_fast);
     this->totals_.resume(this->trip_.distance_m, this->trip_.max_speed_kmh, this->trip_.latitude,
                          this->trip_.longitude);
@@ -148,6 +153,18 @@ Extras TripTracker::extras() const {
   if (this->check_engine_ != nullptr && this->check_engine_->has_state())
     e.check_engine = this->check_engine_->state ? 1 : 0;
 #endif
+  // Not read since a restart: the values saved with the trip before it
+  const Extras &r = this->restored_;
+  if (e.fuel_pct == VEHICLE_NONE)
+    e.fuel_pct = r.fuel_pct;
+  if (e.ev_battery_pct == VEHICLE_NONE)
+    e.ev_battery_pct = r.ev_battery_pct;
+  if (e.fault_count == VEHICLE_NONE)
+    e.fault_count = r.fault_count;
+  if (e.check_engine < 0)
+    e.check_engine = r.check_engine;
+  if (e.odometer_m == 0)
+    e.odometer_m = r.odometer_m;
   return e;
 }
 
@@ -292,6 +309,14 @@ void TripTracker::log_parked_status_() {
 }
 
 void TripTracker::save_trip_(bool sync) {
+  if (this->trip_.on) {
+    Extras e = this->extras();
+    this->trip_.odometer_m = e.odometer_m;
+    this->trip_.fuel_pct = e.fuel_pct;
+    this->trip_.ev_battery_pct = e.ev_battery_pct;
+    this->trip_.fault_count = e.fault_count;
+    this->trip_.check_engine = e.check_engine;
+  }
   this->pref_.save(&this->trip_);
   this->trip_saved_ms_ = now_ms();
   // A start or stop is written at once: a restart soon after must still find it.
