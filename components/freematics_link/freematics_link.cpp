@@ -683,6 +683,8 @@ void FreematicsLink::obd_summary_() {
 
 #ifdef USE_FREEMATICS_OBD
 void FreematicsLink::obd_read(bool pending) {
+  if (pending)
+    this->obd_pending_due_ = true;
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
     return;
   if (this->obd_stopped_) {
@@ -707,7 +709,6 @@ void FreematicsLink::obd_read(bool pending) {
     return;
   }
   ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", volts);
-  this->obd_with_pending_ = pending;
   this->obd_pass_ = ObdStep::OBD_STEP_RESET;
   this->obd_next_at_ = now_ms();
 }
@@ -795,7 +796,7 @@ void FreematicsLink::obd_send_next_() {
       case ObdStep::OBD_STEP_PENDING:
         this->obd_pass_ = ObdStep::OBD_STEP_FUEL;
 #ifdef USE_TEXT_SENSOR
-        if (this->pending_fault_codes_ != nullptr && this->obd_with_pending_) {
+        if (this->pending_fault_codes_ != nullptr && this->obd_pending_due_) {
           this->send_(Command::OBD_PENDING);
           return;
         }
@@ -970,6 +971,7 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       this->obd_publish_codes_(this->fault_codes_, 0x03);
       break;
     case Command::OBD_PENDING:
+      this->obd_pending_due_ = false;
       this->obd_publish_codes_(this->pending_fault_codes_, 0x07);
       break;
 #endif
