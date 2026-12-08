@@ -1044,13 +1044,14 @@ def test_compact_carries_the_vehicle_on_the_stop(cli):
     stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
     lines = (
         "vehicle 84 51 2 1 101070200\n"
-        "vehicletext WP0ZZZ99ZTS392124 P0420_P0171\n"
+        "vehicletext WP0ZZZ99ZTS392124 P0420_P0171 P0300\n"
         f"compact 1024 7 {t} 1\n{stop}\n"
     )
     _, (got,) = decode_compact(bytes.fromhex(cli(lines)[1]))
     assert (got.fuel_level, got.ev_battery, got.fault_count) == (84, 51, 2)
     assert got.check_engine is True and got.odometer_m == 101_070_200
     assert got.fault_codes == "P0420 P0171" and got.vin == "WP0ZZZ99ZTS392124"
+    assert got.pending_codes == "P0300"
 
 
 def test_compact_sends_no_codes_without_a_count(cli):
@@ -1058,10 +1059,24 @@ def test_compact_sends_no_codes_without_a_count(cli):
 
     t = 1_700_000_000
     stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
-    lines = f"vehicle 84 255 0 0 0\nvehicletext - P0420\ncompact 1024 7 {t} 1\n{stop}\n"
+    text = "vehicle 84 255 0 0 0\nvehicletext - P0420 ~\n"
+    lines = f"{text}compact 1024 7 {t} 1\n{stop}\n"
     _, (got,) = decode_compact(bytes.fromhex(cli(lines)[1]))
     assert got.fault_count == 0 and got.check_engine is False
     assert got.fault_codes is None and got.vin is None and got.ev_battery is None
+    assert got.pending_codes is None  # not read
+
+
+def test_compact_says_when_no_codes_are_pending(cli):
+    """Read and none pending: an empty text, so Home Assistant clears them."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
+    fix = f"0 {t} 1 43.8 -72.3 30 0 9 9 0"
+    lines = f"vehicletext - - -\ncompact 1024 7 {t} 2\n{fix}\n{stop}\n"
+    _, (moving, got) = decode_compact(bytes.fromhex(cli(lines)[1]))
+    assert got.pending_codes == "" and moving.pending_codes is None
 
 
 def test_compact_carries_the_identity_on_the_first_record(cli):

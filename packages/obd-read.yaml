@@ -14,8 +14,11 @@
 #   leave its diagnostics asleep: "NO DATA" to everything).
 # - One request at a time, a second apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
-#   the co-processor's own search); read-only services only (01, 03, 09). Any error answer stops all requests until the dongle restarts; a car
-#   that doesn't answer at all ends that reading only.
+#   the co-processor's own search); read-only services only (01, 03, 07, 09).
+#   Stored fault codes only when the car counts some; pending ones (no count
+#   to go by) once a trip, at its first reading. Any error answer stops all
+#   requests until the dongle restarts; a car that doesn't answer at all ends
+#   that reading only.
 # - On USB power (below obd_min_voltage) nothing is ever asked: the log says so
 #   once.
 # - The VIN after each power-on (moving the dongle to another car means
@@ -84,6 +87,10 @@ text_sensor:
       id: obd_fault_codes
       name: Fault codes
       internal: ${obd_entities_internal}
+    pending_fault_codes:
+      id: obd_pending_codes
+      name: Pending fault codes
+      internal: ${obd_entities_internal}
 
 trip_tracker:
   id: trips
@@ -95,6 +102,7 @@ trip_tracker:
     check_engine: obd_check_engine
     vin: obd_vin
     fault_codes: obd_fault_codes
+    pending_fault_codes: obd_pending_codes
 
 button:
   - platform: template
@@ -127,5 +135,6 @@ interval:
             return;
           if (id(obd_last_read) != 0 && now - id(obd_last_read) < ${obd_read_interval} * 1000u)
             return;
+          bool first = id(obd_last_read) == 0;  // pending codes once a trip
           id(obd_last_read) = now | 1;
-          id(coproc_link).obd_read();
+          id(coproc_link).obd_read(first);

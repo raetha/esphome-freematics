@@ -57,6 +57,8 @@ text_sensor:
     id: vin
   - platform: template
     id: fault_codes
+  - platform: template
+    id: pending_codes
 
 trip_tracker:
   id: trips
@@ -79,6 +81,7 @@ trip_tracker:
     check_engine: check_engine
     vin: vin
     fault_codes: fault_codes
+    pending_fault_codes: pending_codes
   on_trip_start:
     - logger.log: "trip started"
   on_trip_stop:

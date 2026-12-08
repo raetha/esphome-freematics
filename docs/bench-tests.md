@@ -64,7 +64,7 @@ Whether ESPHome's own restart for the SIM (esphome/esphome#23166, in 2026.11.2) 
 Results in [plan.md](plan.md) → Log; each test's full steps are in this file's history (`git log -p docs/bench-tests.md`).
 
 - Traccar reachable from outside, and answering the device over Wi-Fi (was 1, 2).
-- The cellular module answering (was 3, with `examples/bench-modem-probe.yaml`, still there for a module that doesn't), ESPHome's modem component on its own (3b) and bringing LTE up (4), everything over LTE (5).
+- The cellular module answering (was 3, with a probe config since removed: the module answers on the pins `hardware.md` gives), ESPHome's modem component on its own (3b) and bringing LTE up (4), everything over LTE (5).
 - The SD card (6), drives (7), sleep while parked (7b), impact, temperature and motion (7d: seen in the cars' logs; the GNSS restart moves to test 1), downloading the log over Wi-Fi (7e; the download is gone, replaced by the upload in test 1).
 - ESPHome's modem fixes: esphome/esphome#23163 and #23166 (passed on 2026-11-30, results on the pull request; both merged) (7f).
 - The stock firmware for comparison (8) was never needed: the module answered.

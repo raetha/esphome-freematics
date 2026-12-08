@@ -142,9 +142,11 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
   /// One pass of standard OBD-II requests, one at a time, a second apart: the
   /// VIN after a power-on, the supported-PID lists for a new car, then the
-  /// values with an entity. Refused on USB power, in standby,
-  /// while listening, or after an error answer (until the next restart).
-  void obd_read();
+  /// values with an entity; pending fault codes only when pending is true (they
+  /// have no count to say whether asking is worth it: once a trip is enough).
+  /// Refused on USB power, in standby, while listening, or after an error
+  /// answer (until the next restart).
+  void obd_read(bool pending = true);
 #endif
 
 #ifdef USE_FREEMATICS_OBD_LISTEN
@@ -297,6 +299,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint8_t obd_list_{0};           // which supported-PID list is being read
   uint8_t obd_stored_faults_{0};  // this pass's 0101 count
   bool obd_ready_{false};         // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
+  bool obd_with_pending_{false};  // this pass asks for the pending fault codes
   bool obd_vin_check_{false};     // read the VIN on this boot's first pass (a power-on: maybe another car)
   bool obd_stopped_{false};       // an error answer: no more requests until a restart
   bool obd_found_{false};         // the car answered 0100 on obd_protocol_ since boot (or it was set)

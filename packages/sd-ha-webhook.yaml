@@ -1,0 +1,23 @@
+# Every record stays on the SD card until Home Assistant's integration takes it,
+# so a restart or a long time without coverage loses nothing; memory holds only
+# the next two sends' worth (80 records). The records go oldest first, as they
+# would from memory, so the integration's trips and events keep their times.
+# Without a card the uplink keeps max_queue (300) in memory, as without this
+# package.
+#
+# Needs sd-card.yaml and uplink-ha-webhook.yaml; the device config loads the
+# components (external_components: components: [file_queue, ...]).
+
+substitutions:
+  ha_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving at a 10 s moving interval
+  ha_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
+
+file_queue:
+  - id: ha_store
+    path: /sdcard/home-assistant.bin
+    capacity: ${ha_stored_records}
+    writer_task: ${ha_store_writer_task}
+
+tracker_uplink:
+  - id: !extend ha_uplink
+    file_queue_id: ha_store

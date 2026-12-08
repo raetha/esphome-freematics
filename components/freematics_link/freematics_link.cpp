@@ -682,7 +682,7 @@ void FreematicsLink::obd_summary_() {
 #endif
 
 #ifdef USE_FREEMATICS_OBD
-void FreematicsLink::obd_read() {
+void FreematicsLink::obd_read(bool pending) {
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
     return;
   if (this->obd_stopped_) {
@@ -707,6 +707,7 @@ void FreematicsLink::obd_read() {
     return;
   }
   ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", volts);
+  this->obd_with_pending_ = pending;
   this->obd_pass_ = ObdStep::OBD_STEP_RESET;
   this->obd_next_at_ = now_ms();
 }
@@ -794,7 +795,7 @@ void FreematicsLink::obd_send_next_() {
       case ObdStep::OBD_STEP_PENDING:
         this->obd_pass_ = ObdStep::OBD_STEP_FUEL;
 #ifdef USE_TEXT_SENSOR
-        if (this->pending_fault_codes_ != nullptr) {
+        if (this->pending_fault_codes_ != nullptr && this->obd_with_pending_) {
           this->send_(Command::OBD_PENDING);
           return;
         }
@@ -959,8 +960,8 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       if (this->fault_count_ != nullptr)
         this->fault_count_->publish_state(faults);
 #ifdef USE_TEXT_SENSOR
-      if (faults == 0 && this->fault_codes_ != nullptr && this->fault_codes_->get_state() != "none")
-        this->fault_codes_->publish_state("none");
+      if (faults == 0 && this->fault_codes_ != nullptr && this->fault_codes_->get_state() != "")
+        this->fault_codes_->publish_state("");
 #endif
       break;
     }
@@ -1008,13 +1009,13 @@ void FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t
   static constexpr uint8_t MAX_CODES = 8;
   uint16_t codes[MAX_CODES];
   uint8_t n = ::freematics::obd_fault_codes(this->obd_msgs_, service, codes, MAX_CODES);
-  char text[MAX_CODES * 6 + 1] = "none";
+  char text[MAX_CODES * 6 + 1] = "";  // empty: none
   for (uint8_t i = 0; i < n; i++) {
     ::freematics::obd_code_text(codes[i], text + 6 * i);
     text[6 * i + 5] = i + 1 < n ? ' ' : '\0';
   }
   ESP_LOGI(TAG, "OBD: %s fault codes: %s", service == 0x03 ? LOG_STR_LITERAL("stored") : LOG_STR_LITERAL("pending"),
-           text);
+           n != 0 ? text : LOG_STR_LITERAL("none"));
   if (sensor->get_state() != text)
     sensor->publish_state(text);
 }

@@ -208,7 +208,8 @@ void TrackerUplink::enqueue_(const Record &record) {
 void TrackerUplink::send_() {
   this->last_send_ = now_ms();
   this->flush_requested_ = false;
-  this->transport_->set_vehicle_text(this->parent_->vin(), this->parent_->fault_codes());
+  this->transport_->set_vehicle_text(this->parent_->vin(), this->parent_->fault_codes(),
+                                     this->parent_->pending_fault_codes());
   size_t n = this->transport_->send(this->backlog_.memory(), this->batch_max_);
   if (n > 0)
     this->in_flight_ = n;

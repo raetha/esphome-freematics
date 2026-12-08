@@ -109,6 +109,7 @@ class TripTracker : public Component {
 #ifdef USE_TEXT_SENSOR
   void set_vin(text_sensor::TextSensor *s) { this->vin_ = s; }
   void set_fault_codes(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
+  void set_pending_fault_codes(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
 #endif
 #ifdef USE_TIME
   void set_time(time::RealTimeClock *t) { this->time_ = t; }
@@ -152,6 +153,8 @@ class TripTracker : public Component {
   /// The vehicle's VIN and stored fault codes (space-separated), "" when unknown.
   const char *vin() const;
   const char *fault_codes() const;
+  /// The pending fault codes, space-separated (empty: none); nullptr: not read.
+  const char *pending_fault_codes() const;
   /// Loop time the motion sensor last felt the car move; 0: not since start.
   uint32_t last_motion_ms() const { return this->last_motion_ms_; }
   /// Whether a motion sensor is reporting.
@@ -203,6 +206,7 @@ class TripTracker : public Component {
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *vin_{nullptr};
   text_sensor::TextSensor *fault_codes_{nullptr};
+  text_sensor::TextSensor *pending_fault_codes_{nullptr};
 #endif
 #ifdef USE_TIME
   time::RealTimeClock *time_{nullptr};

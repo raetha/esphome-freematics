@@ -1,6 +1,7 @@
 # Every record stays on the SD card until the tracking server acknowledges it, so a restart
-# or a long time without coverage loses nothing; memory holds the next 300 to
-# send. Without a card the uplink keeps 300 in memory, as without this package.
+# or a long time without coverage loses nothing; memory holds only the next two
+# sends' worth (80 records). Without a card the uplink keeps max_queue (300) in
+# memory, as without this package.
 #
 # Needs sd-card.yaml and uplink-tracking-server.yaml; the device config loads the
 # components (external_components: components: [file_queue, ...]).
@@ -10,10 +11,10 @@ substitutions:
   tracking_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
 
 file_queue:
-  id: tracking_store
-  path: /sdcard/tracking.bin
-  capacity: ${tracking_stored_records}
-  writer_task: ${tracking_store_writer_task}
+  - id: tracking_store
+    path: /sdcard/tracking.bin
+    capacity: ${tracking_stored_records}
+    writer_task: ${tracking_store_writer_task}
 
 tracker_uplink:
   - id: !extend tracking

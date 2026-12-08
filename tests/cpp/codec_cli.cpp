@@ -14,8 +14,8 @@
 //   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
 //   vehicle <fuel_pct> <ev_pct> <fault_count> <check_engine> <odometer_m>  -> nothing; every record
 //     after it carries these (255, 255, 255, -1, 0: none)
-//   vehicletext <vin> <codes>  -> nothing; the next compact batch carries the VIN with the identity
-//     and the codes on its trip stops ("-": none; "_" in codes stands for a space)
+//   vehicletext <vin> <codes> <pending> -> nothing; the next compact batch carries the VIN with the
+//     identity and the codes on its trip stops ("-": none; "_" stands for a space; pending "~": not read)
 //   base64 <hex>  -> the base64 text of those bytes
 //   stream <head hex> <fill hex> <piece> -> the same text sent in pieces of <piece> bytes, as the webhook does
 //   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty)
@@ -60,6 +60,8 @@ static bool has_identity_mac = false;
 static Record g_extras{};
 static char g_vin[32] = "";
 static char g_codes[64] = "";
+static char g_pending[64] = "";
+static bool g_pending_read = false;
 static Codec g_codec = CODEC_GH3000;
 static LastPosition g_last;  // across packets, as the transport keeps it
 
@@ -108,7 +110,14 @@ int main() {
       continue;
     }
     if (!std::strcmp(cmd, "vehicletext")) {
-      std::scanf("%31s %63s", g_vin, g_codes);
+      std::scanf("%31s %63s %63s", g_vin, g_codes, g_pending);
+      g_pending_read = std::strcmp(g_pending, "~") != 0;
+      if (!std::strcmp(g_pending, "-"))
+        g_pending[0] = '\0';
+      for (char *c = g_pending; *c != '\0'; c++) {
+        if (*c == '_')
+          *c = ' ';
+      }
       if (!std::strcmp(g_vin, "-"))
         g_vin[0] = '\0';
       if (!std::strcmp(g_codes, "-"))
@@ -269,6 +278,7 @@ int main() {
       enc.begin(buf, cap < sizeof(buf) ? cap : sizeof(buf), static_cast<uint16_t>(seq), base);
       enc.set_identity(identity_model, identity_firmware, has_identity_mac ? identity_mac : nullptr, g_vin);
       enc.set_fault_codes(g_codes);
+      enc.set_pending_codes(g_pending_read ? g_pending : nullptr);
       identity_model = identity_firmware = "";
       has_identity_mac = false;
       unsigned added = 0;

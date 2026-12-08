@@ -167,6 +167,14 @@ const char *TripTracker::fault_codes() const {
   return "";
 }
 
+const char *TripTracker::pending_fault_codes() const {
+#ifdef USE_TEXT_SENSOR
+  if (this->pending_fault_codes_ != nullptr && this->pending_fault_codes_->has_state())
+    return this->pending_fault_codes_->state.c_str();
+#endif
+  return nullptr;
+}
+
 void TripTracker::process_fix_(Fix fix) {
   if (fix.time == 0 && !this->now(&fix.time))
     return;  // no time yet: nothing useful to record

@@ -19,7 +19,8 @@
 #   section below uncomment ha_webhook_url and name the secret that holds the
 #   webhook URL the integration shows when you add the dongle (one per dongle).
 #   For Home Assistant alone, comment out uplink-tracking-server.yaml (and
-#   sd-tracking-server.yaml).
+#   sd-tracking-server.yaml); for a tracking server alone, uplink-ha-webhook.yaml
+#   (and sd-ha-webhook.yaml).
 # Beside a tracking server, ha_moving_interval: 0s sends Home Assistant only
 # each trip's start and stop (with the trip's distance and top speed).
 #
@@ -102,6 +103,10 @@ substitutions:
   # tracking_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving
   # tracking_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
 
+  # sd-ha-webhook.yaml: to use it, uncomment it under packages: below
+  # ha_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving at a 10 s moving interval
+  # ha_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
+
   # Sleep while parked (standby.yaml): to use it, uncomment it under packages: below
   # standby_voltage: "13.2"       # V: at or above, the car is on (its 12 V system is charging) while the dongle is awake
   # standby_voltage_rise: "0.5"   # V: asleep, a rise this big above the lowest voltage since sleeping means the car is on
@@ -136,10 +141,11 @@ packages:
       # Where it reports: a tracking server, Home Assistant's integration, or both
       - packages/uplink-tracking-server.yaml
       # - packages/uplink-ha-webhook.yaml
-      # Optional: the SD card, keeping the log (and the tracking server's records) on it
+      # Optional: the SD card, keeping the log (and each server's records) on it
       # - packages/sd-card.yaml
       # - packages/sd-logs.yaml
       # - packages/sd-tracking-server.yaml
+      # - packages/sd-ha-webhook.yaml
       # Optional: send that log to Home Assistant's integration when it asks
       # (its Upload log switch), over Wi-Fi: needs uplink-ha-webhook.yaml
       # - packages/sd-logs-upload.yaml

@@ -96,6 +96,7 @@ static constexpr uint8_t EXTRA_CHECK_ENGINE = 0x0D;    // 1 byte (id 13)
 static constexpr uint8_t EXTRA_FAULT_COUNT = 0x0E;     // 1 byte (id 14)
 static constexpr uint8_t EXTRA_VIN = 0xCF;             // text (id 15)
 static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;     // text (id 16)
+static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;   // text (id 17); empty: none pending
 static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
@@ -188,6 +189,9 @@ class CompactEncoder {
   /// The vehicle's stored fault codes (space-separated), for the trip stops
   /// added that count some.
   void set_fault_codes(const char *codes) { this->fault_codes_ = codes; }
+  /// The vehicle's pending fault codes (space-separated; empty: none; nullptr:
+  /// not read), for the trip stops added.
+  void set_pending_codes(const char *codes) { this->pending_codes_ = codes; }
   /// Whether a record added so far carried them.
   bool identity_added() const { return this->identity_added_; }
 
@@ -270,8 +274,8 @@ class CompactEncoder {
         tmp[n++] = static_cast<uint8_t>(r.odometer_m >> (8 * i));
       extras++;
     }
-    auto add_text = [&](uint8_t tag, const char *text) {
-      if (text == nullptr || text[0] == '\0')
+    auto add_text = [&](uint8_t tag, const char *text, bool empty_too = false) {
+      if (text == nullptr || (text[0] == '\0' && !empty_too))
         return false;
       size_t len = std::min(std::strlen(text), EXTRA_TEXT_MAX);
       tmp[n++] = tag;
@@ -283,6 +287,8 @@ class CompactEncoder {
     };
     if (kind == COMPACT_STOP && r.fault_count != VEHICLE_NONE && r.fault_count > 0)
       add_text(EXTRA_FAULT_CODES, this->fault_codes_);
+    if (kind == COMPACT_STOP)
+      add_text(EXTRA_PENDING_CODES, this->pending_codes_, true);  // empty says none are pending any more
     bool identity = false;
     for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_},
                              std::pair{EXTRA_VIN, this->vin_}}) {
@@ -338,6 +344,7 @@ class CompactEncoder {
   const uint8_t *mac_{nullptr};
   const char *vin_{nullptr};
   const char *fault_codes_{nullptr};
+  const char *pending_codes_{nullptr};
   bool identity_added_{false};
 };
 

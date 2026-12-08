@@ -10,7 +10,7 @@
 # settings (mode, bands) from whatever set them last.
 #
 # What it does, in order (each step's answers logged):
-#   1. Starts the module (PWRKEY, as bench-modem-probe.yaml does) and reads
+#   1. Starts the module (PWRKEY, as the board package does) and reads
 #      what it knows: firmware, SIM ICCID and IMSI, mode, bands, operator,
 #      APN, the SIM's forbidden-network list (FPLMN), its preferred-network
 #      lists (user, operator and home, the networks it ranks first), the Radio Policy
