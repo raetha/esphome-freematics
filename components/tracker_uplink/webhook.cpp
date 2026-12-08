@@ -265,7 +265,6 @@ void WebhookTransport::take_answer_(const char *answer) {
   static_assert(::trackcodec::COMPACT_REQUEST_KEEP_AWAKE == REQUEST_KEEP_AWAKE);
   static_assert(::trackcodec::COMPACT_REQUEST_UPLOAD_LOG == REQUEST_UPLOAD_LOG);
   static_assert(::trackcodec::COMPACT_REQUEST_VEHICLE_READ == REQUEST_VEHICLE_READ);
-  static_assert(::trackcodec::COMPACT_REQUEST_VEHICLE_LISTEN == REQUEST_VEHICLE_LISTEN);
   uint8_t requests = ::trackcodec::compact_requests(answer);
   bool wanted = requests & REQUEST_UPLOAD_LOG;
   if ((requests & ~REQUEST_UPLOAD_LOG) != 0 || wanted != this->log_wanted_)

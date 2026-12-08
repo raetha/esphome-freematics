@@ -38,13 +38,11 @@ tracker_uplink:
     altitude: ${ha_altitude}
     on_keep_awake_request:
       - lambda: id(keep_awake_requested) = true;
-    # Home Assistant's "Request OBD reading" and "Request OBD listen" switches,
-    # over cellular too; they do something only with obd-read.yaml or
-    # obd-listen.yaml installed. Both wait for a trip, when the car is on: a
-    # reading asked while parked is the next trip's own reading a minute in; a
-    # listen asked while parked is kept (through sleep) and starts with the
-    # next trip, for a minute, GNSS reads paused. Only ids every configuration
-    # has appear here: ESPHome checks each id() even where #ifdef drops it.
+    # Home Assistant's "Request OBD reading" switch, over cellular too; it
+    # does something only with obd-read.yaml installed, and waits for a trip,
+    # when the car is on: asked while parked, it's the next trip's own reading
+    # a minute in. Only ids every configuration has appear here: ESPHome checks
+    # each id() even where #ifdef drops it.
     on_vehicle_read_request:
       - lambda: |-
           #ifdef USE_FREEMATICS_OBD
@@ -55,13 +53,4 @@ tracker_uplink:
           }
           #else
           ESP_LOGW("obd", "Home Assistant asks for the OBD values: obd-read.yaml isn't installed");
-          #endif
-    on_vehicle_listen_request:
-      - lambda: |-
-          #ifdef USE_FREEMATICS_OBD_LISTEN
-          id(coproc_link).set_obd_listen_wanted(true);
-          if (!id(trips).is_moving())
-            ESP_LOGI("obd", "Home Assistant asks to listen to the OBD port: the next trip will");
-          #else
-          ESP_LOGW("obd", "Home Assistant asks to listen to the OBD port: obd-listen.yaml isn't installed");
           #endif

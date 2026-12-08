@@ -3,14 +3,12 @@
 The co-processor (an STM32) owns the vehicle bus and the internal GNSS receiver.
 This component sends it only commands it answers itself (ATI, ATRV, ATGPSON,
 ATGPS, and ATGPSOFF and ATLP before sleeping); there is no way to send it
-anything else, so nothing reaches the bus. A config that uses the
-freematics_link.obd_listen action also gets the commands that make the
-co-processor listen to the OBD port (ATZ, ATE0, ATH1, ATCSM1, ATSP<n>, ATM1,
-ATM0): still no request to the car. Its obd: block and freematics_link.obd_read
-action add standard OBD-II requests (read-only services 01, 03, 07 and 09),
-which do reach the car: see docs/vehicle-data.md. obd_protocol picks the bus
-both use (ATSP<n>); "auto" finds it with one 0100 request on each of the two
-500 kbit/s formats, never ELM327's own search.
+anything else, so nothing reaches the bus. Its obd: block and
+freematics_link.obd_read action add standard OBD-II requests (read-only
+services 01, 03, 07 and 09), which do reach the car: see
+docs/vehicle-data.md. obd_protocol picks the bus they use (ATSP<n>); "auto"
+finds it with one 0100 request on each of the two 500 kbit/s formats, never
+ELM327's own search.
 """
 
 import subprocess
@@ -21,7 +19,7 @@ import esphome.config_validation as cv
 import esphome.final_validate as fv
 from esphome import automation, pins
 from esphome.components import sensor, uart
-from esphome.const import CONF_DURATION, CONF_ID, CONF_RESET_PIN
+from esphome.const import CONF_ID, CONF_RESET_PIN
 from esphome.core import CORE
 
 DOMAIN = "freematics_link"
@@ -57,9 +55,6 @@ FreematicsLink = freematics_link_ns.class_(
 ObdReadAction = freematics_link_ns.class_(
     "ObdReadAction", automation.Action, cg.Parented.template(FreematicsLink)
 )
-ObdListenAction = freematics_link_ns.class_(
-    "ObdListenAction", automation.Action, cg.Parented.template(FreematicsLink)
-)
 Fix = cg.global_ns.namespace("freematics").struct("Fix")
 
 
@@ -82,7 +77,7 @@ CONFIG_SCHEMA = (
             # No fix this long: the GNSS is switched off and on again (0s: never)
             cv.Optional(CONF_GNSS_RESTART, default="10min"): _interval_or_off,
             cv.Optional(CONF_ON_FIX): automation.validate_automation({}),
-            # The car's OBD bus, for listening and asking
+            # The car's OBD bus
             cv.Optional(CONF_OBD_PROTOCOL, default="auto"): cv.enum(
                 OBD_PROTOCOLS, lower=True
             ),
@@ -156,35 +151,6 @@ async def to_code(config):
         cg.add(var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE]))
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
-
-
-@automation.register_action(
-    "freematics_link.obd_listen",
-    ObdListenAction,
-    cv.Schema(
-        {
-            cv.GenerateID(): cv.use_id(FreematicsLink),
-            cv.Optional(CONF_DURATION, default="60s"): cv.templatable(
-                cv.All(
-                    cv.positive_time_period_milliseconds,
-                    cv.Range(
-                        min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(minutes=10)
-                    ),
-                )
-            ),
-        }
-    ),
-    # play() only records the request and returns: nothing waits
-    synchronous=True,
-)
-async def obd_listen_to_code(config, action_id, template_arg, args):
-    # Only a config that listens gets the listening commands compiled in
-    cg.add_define("USE_FREEMATICS_OBD_LISTEN")
-    var = cg.new_Pvariable(action_id, template_arg)
-    await cg.register_parented(var, config[CONF_ID])
-    duration = await cg.templatable(config[CONF_DURATION], args, cg.uint32)
-    cg.add(var.set_duration(duration))
-    return var
 
 
 def require_obd(keys: tuple[str, ...]):

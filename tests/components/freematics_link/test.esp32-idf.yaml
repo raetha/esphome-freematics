@@ -89,11 +89,9 @@ time:
   - platform: freematics_link
     id: gnss_clock
 
-# The OBD listening action (compiles the listening commands in)
+# The OBD reading action
 button:
   - platform: template
-    name: Listen to the OBD port
+    name: Read the OBD values
     on_press:
-      - freematics_link.obd_listen:
-          duration: 30s
       - freematics_link.obd_read:

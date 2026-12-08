@@ -55,7 +55,7 @@ REQUIRED = {
 
 # Packages in testing, not in the examples yet: the optional build of every
 # example that uses the board package includes them, so CI builds them too.
-IN_TESTING = ("packages/obd-listen.yaml", "packages/obd-read.yaml")
+IN_TESTING = ("packages/obd-read.yaml",)
 
 _OPTIONAL = re.compile(r"^\s+#\s*-\s+(packages/\S+\.yaml)\s*$")
 

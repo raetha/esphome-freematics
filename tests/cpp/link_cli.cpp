@@ -4,7 +4,6 @@
 //   number <reply>   -> the first number, or "nan"
 //   version <reply>  -> the version (14 for 1.4), 0 if unknown
 //   end <reply>      -> length before "\r>", or -1
-//   can <line>       -> "none" or the ID and data bytes in hex
 //   devid <mac>      -> the Freematics device ID for a MAC address (aa:bb:cc:dd:ee:ff)
 //   obd <reply>      -> "data", "no data" or "error", then each message in hex after a "|"
 //   pid <hex> <reply>      -> the PID's data bytes in hex, or "none"
@@ -59,16 +58,6 @@ int main() {
       }
     } else if (cmd == "version") {
       std::printf("%d\n", parse_version(arg.c_str()));
-    } else if (cmd == "can") {
-      CanFrame f{};
-      if (parse_can_line(arg.c_str(), &f)) {
-        std::printf("%X", f.id);
-        for (int i = 0; i < f.len; i++)
-          std::printf(" %02X", f.data[i]);
-        std::printf("\n");
-      } else {
-        std::printf("none\n");
-      }
     } else if (cmd == "obd" || cmd == "pid" || cmd == "supported" || cmd == "status" || cmd == "codes" ||
                cmd == "vin") {
       unsigned num = 0;

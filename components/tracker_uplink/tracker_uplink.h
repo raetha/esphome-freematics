@@ -81,7 +81,6 @@ class TrackerUplink final : public Component,
   /// Fired when the server's answer asks the device to stay awake a while.
   Trigger<> *get_keep_awake_trigger() { return &this->keep_awake_trigger_; }
   Trigger<> *get_vehicle_read_trigger() { return &this->vehicle_read_trigger_; }
-  Trigger<> *get_vehicle_listen_trigger() { return &this->vehicle_listen_trigger_; }
   /// Fired with true when an upload the server asked for starts, false when it ends.
   Trigger<bool> *get_log_upload_trigger() { return &this->log_upload_trigger_; }
 
@@ -96,7 +95,6 @@ class TrackerUplink final : public Component,
   Transport *transport_{nullptr};
   Trigger<> keep_awake_trigger_;
   Trigger<> vehicle_read_trigger_;
-  Trigger<> vehicle_listen_trigger_;
   Trigger<bool> log_upload_trigger_;
   bool uploading_{false};
   ::trackcodec::Sampler sampler_;

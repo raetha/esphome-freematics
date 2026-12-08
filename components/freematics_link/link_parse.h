@@ -119,49 +119,6 @@ inline int reply_end(const char *buf, size_t len) {
   return -1;
 }
 
-// One frame heard while listening to the OBD port (ATM1 with ATH1): its CAN ID
-// and data bytes.
-struct CanFrame {
-  uint32_t id;
-  uint8_t data[8];
-  uint8_t len;
-};
-
-// A line of hex as the co-processor prints a frame with headers on: "7E8 03 41
-// 0D 00" (ELM327's layout) or "7E803410D00". A first group of 8 hex digits is a
-// 29-bit ID; otherwise the ID is the first 3 digits (11-bit, as ATSP6 and ATSP9 set).
-// False for anything else ("OK", "?", "BUFFER FULL", a cut-off line).
-inline bool parse_can_line(const char *line, CanFrame *frame) {
-  char hex[2 * 8 + 8 + 1];
-  size_t n = 0;
-  size_t first_group = 0;
-  for (const char *p = line; *p != '\0'; p++) {
-    char c = *p;
-    if (c == ' ') {
-      if (first_group == 0)
-        first_group = n;
-      continue;
-    }
-    bool digit = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
-    if (!digit || n == sizeof(hex) - 1)
-      return false;
-    hex[n++] = c;
-  }
-  hex[n] = '\0';
-  size_t id_len = first_group == 8 ? 8 : 3;
-  if (n < id_len || (n - id_len) % 2 != 0 || (n - id_len) / 2 > 8)
-    return false;
-  char id_text[9] = {};
-  std::memcpy(id_text, hex, id_len);
-  frame->id = static_cast<uint32_t>(std::strtoul(id_text, nullptr, 16));
-  frame->len = static_cast<uint8_t>((n - id_len) / 2);
-  for (uint8_t i = 0; i < frame->len; i++) {
-    char byte[3] = {hex[id_len + 2 * i], hex[id_len + 2 * i + 1], '\0'};
-    frame->data[i] = static_cast<uint8_t>(std::strtoul(byte, nullptr, 16));
-  }
-  return true;
-}
-
 // The 8-character device ID Freematics' own firmware (telelogger's
 // genDeviceID()) shows and reports, from the ESP32's factory MAC address: its
 // last five bytes, five bits a character from the lowest, digits and letters

@@ -63,7 +63,7 @@ ESPHome has no quality scale like Home Assistant's. What it has are the [rules f
 
 ## Vehicle safety
 
-The stock firmware triggered warnings on both cars, most likely through its OBD requests. So for now nothing is sent to the vehicle bus at all: no OBD requests, no protocol set-up, no writes, no clearing codes. Only commands the co-processor answers itself are allowed (`ATI`, `ATRV`, the GNSS commands); [hardware.md](hardware.md) lists them. Reading the bus means listening to what's already on it. Active requests are a later, separate decision, tested on one car at a time.
+The stock firmware triggered warnings on both cars, most likely through its OBD requests (detecting the protocol on the live bus, and asking every second). So by default nothing is sent to the vehicle bus: only commands the co-processor answers itself (`ATI`, `ATRV`, the GNSS commands; [hardware.md](hardware.md) lists them). The one exception is opt-in: `obd-read.yaml` asks for standard values with read-only requests (services 01, 03, 07 and 09), the bus found with one `0100` on each 500 kbit/s format, a few requests a second apart a minute into each trip and every 5 minutes, never on USB power ([vehicle-data.md](vehicle-data.md)). Never writes, clearing codes or manufacturer requests.
 
 ## Changelog
 
