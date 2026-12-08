@@ -78,13 +78,15 @@ substitutions:
 deep_sleep:
   id: sleeper
 
-# Each check wake is a start that never lasts the minute safe mode waits for;
-# the check clears its count and writes it to flash at once (ESPHome otherwise
-# writes it later, which a check wake never reaches), or ten checks would start
-# safe mode: five minutes on Wi-Fi alone, then a restart and ten awake minutes,
-# every quarter hour.
+# Each check wake is a start that never lasts the minute safe mode waits for,
+# so the check clears safe mode's count of starts before sleeping, or ten
+# checks would start safe mode. The count is kept in RTC memory, which lasts
+# through deep sleep and restarts (a crash loop still counts) but not a power
+# cut: in flash it was written twice a minute while parked, each write keeping
+# a check awake longer.
 safe_mode:
   id: safe_mode_ctl
+  storage: rtc
 
 globals:
   - id: parked_s                # seconds the car has been off and still
