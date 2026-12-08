@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <cstring>
 
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
@@ -16,6 +17,27 @@ static const char *const TAG = "trip_tracker";
 
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
+#ifdef USE_TEXT_SENSOR
+static uint32_t codes_hash(const void *codes, size_t len) {
+  uint32_t hash = 2166136261UL;
+  for (const auto *b = static_cast<const uint8_t *>(codes); len-- > 0; b++)
+    hash = fnv1_hash_extend(hash, *b);
+  return hash;
+}
+
+// Codes as text, cut after the last whole code that fits.
+template<size_t N> static void copy_codes(char (&dst)[N], const char *src) {
+  size_t n = strnlen(src, N);
+  if (n == N) {
+    n = N - 1;
+    while (n > 0 && src[n] != ' ')
+      n--;
+  }
+  std::copy_n(src, n, dst);
+  dst[n] = '\0';
+}
+#endif
+
 void TripTracker::setup() {
   // A trip under way when the device restarted (unplugged, a power cut, a
   // crash, an update) either went on through the restart or ended before it,
@@ -23,6 +45,10 @@ void TripTracker::setup() {
   // (settle_trip_). Until then it counts as under way, so no heartbeat says
   // otherwise.
   this->pref_ = global_preferences->make_preference<SavedTrip>(fnv1_hash("trip_tracker_saved"));
+#ifdef USE_TEXT_SENSOR
+  if (this->fault_codes_ != nullptr || this->pending_fault_codes_ != nullptr)
+    this->codes_pref_ = global_preferences->make_preference<SavedCodes>(fnv1_hash("trip_tracker_codes"));
+#endif
   if (this->pref_.load(&this->trip_) && this->trip_.on && this->trip_.last_fast != 0) {
     this->trip_unsettled_ = true;
     this->restored_.fuel_pct = this->trip_.fuel_pct;
@@ -30,6 +56,16 @@ void TripTracker::setup() {
     this->restored_.fault_count = this->trip_.fault_count;
     this->restored_.check_engine = this->trip_.check_engine;
     this->restored_.odometer_m = this->trip_.odometer_m;
+#ifdef USE_TEXT_SENSOR
+    if (this->fault_codes_ != nullptr || this->pending_fault_codes_ != nullptr) {
+      this->restored_codes_ = make_unique<SavedCodes>();
+      if (this->codes_pref_.load(this->restored_codes_.get())) {
+        this->codes_saved_hash_ = codes_hash(this->restored_codes_.get(), sizeof(SavedCodes));
+      } else {
+        this->restored_codes_.reset();
+      }
+    }
+#endif
     this->detector_.resume(this->trip_.last_fast);
     this->totals_.resume(this->trip_.distance_m, this->trip_.max_speed_kmh, this->trip_.latitude,
                          this->trip_.longitude);
@@ -180,6 +216,8 @@ const char *TripTracker::fault_codes() const {
 #ifdef USE_TEXT_SENSOR
   if (this->fault_codes_ != nullptr && this->fault_codes_->has_state())
     return this->fault_codes_->state.c_str();
+  if (this->restored_codes_ != nullptr)
+    return this->restored_codes_->stored;
 #endif
   return "";
 }
@@ -188,6 +226,8 @@ const char *TripTracker::pending_fault_codes() const {
 #ifdef USE_TEXT_SENSOR
   if (this->pending_fault_codes_ != nullptr && this->pending_fault_codes_->has_state())
     return this->pending_fault_codes_->state.c_str();
+  if (this->restored_codes_ != nullptr && this->restored_codes_->pending_read)
+    return this->restored_codes_->pending;
 #endif
   return nullptr;
 }
@@ -309,6 +349,21 @@ void TripTracker::log_parked_status_() {
 }
 
 void TripTracker::save_trip_(bool sync) {
+#ifdef USE_TEXT_SENSOR
+  if (this->trip_.on && (this->fault_codes_ != nullptr || this->pending_fault_codes_ != nullptr)) {
+    SavedCodes codes{};
+    copy_codes(codes.stored, this->fault_codes());
+    const char *pending = this->pending_fault_codes();
+    codes.pending_read = pending != nullptr;
+    if (pending != nullptr)
+      copy_codes(codes.pending, pending);
+    uint32_t hash = codes_hash(&codes, sizeof(codes));
+    if (hash != this->codes_saved_hash_ && this->codes_pref_.save(&codes))
+      this->codes_saved_hash_ = hash;
+  } else if (!this->trip_.on) {
+    this->restored_codes_.reset();
+  }
+#endif
   if (this->trip_.on) {
     Extras e = this->extras();
     this->trip_.odometer_m = e.odometer_m;

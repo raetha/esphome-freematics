@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "esphome/core/automation.h"
@@ -235,6 +236,19 @@ class TripTracker : public Component {
   uint32_t trip_saved_ms_{0};   // when trip_ was last saved
   bool trip_unsettled_{false};  // trip_ is from before the restart: went on, or ended then?
   Extras restored_{};           // the vehicle's values saved before the restart, until the sensors have their own
+#ifdef USE_TEXT_SENSOR
+  // The fault codes' text, saved in a record of its own beside the trip: the
+  // preferences write it only when it changes, which is seldom.
+  struct SavedCodes {
+    char stored[49];  // up to 8 codes, as freematics_link lists them
+    char pending[49];
+    bool pending_read;
+  };
+  ESPPreferenceObject codes_pref_;
+  uint32_t codes_saved_hash_{0};  // of the codes last saved: a save only when they change
+  // Held only from a restart during a trip to the trip's end (save_trip_).
+  std::unique_ptr<SavedCodes> restored_codes_;
+#endif
   void save_trip_(bool sync);
   void settle_trip_(const Fix *fix);
   void settle_without_fix_();
