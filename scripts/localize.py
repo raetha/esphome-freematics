@@ -53,6 +53,10 @@ REQUIRED = {
     },
 }
 
+# Packages in testing, not in the examples yet: the optional build of every
+# example that uses the board package includes them, so CI builds them too.
+IN_TESTING = ("packages/obd-listen.yaml", "packages/obd-read.yaml")
+
 _OPTIONAL = re.compile(r"^\s+#\s*-\s+(packages/\S+\.yaml)\s*$")
 
 
@@ -77,6 +81,8 @@ def _package_files(lines: list[str], optional: bool = False) -> list[str]:
                 in_files = False
     if not files:
         raise ValueError("packages: lists no files")
+    if optional and "packages/freematics-oneplus-b.yaml" in files:
+        files += [f for f in IN_TESTING if f not in files]
     return files
 
 

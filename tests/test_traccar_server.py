@@ -121,11 +121,12 @@ def test_codec8_values_are_named_for_an_fmb_model(encode):
     api("PUT", f"devices/{device['id']}", {**device, "model": "FMB003"})
     t = int(time.time()) - 30
     stop = [(t, 1, 43.81835, -72.2788, 0, 270, 12, 12650, 0)]
-    extras = ["extras 1 -7 -85 0 0", "tripsum 15400 104"]
+    extras = ["extras 1 -7 -85 0 0", "tripsum 15400 104", "vehicle 81 51 2 1 101070400"]
     assert send(encode(6, 16, stop, 8, extras)) == bytes.fromhex("00050000011001")
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
     query = f"positions?deviceId={device['id']}&from={stamp}&to={stamp}"
-    for _ in range(20):  # Traccar stores positions a few seconds after answering
+    # Traccar stores positions after answering: 10 s or more behind full batches
+    for _ in range(60):
         time.sleep(0.5)
         if found := [p for p in api("GET", query) if "power" in p["attributes"]]:
             break
@@ -137,6 +138,9 @@ def test_codec8_values_are_named_for_an_fmb_model(encode):
     assert attributes["power"] == 12.65 and attributes["temp1"] == -7.0
     assert attributes["tripOdometer"] == 15400 and attributes["rssi"] == 3
     assert attributes["motion"] is False
+    # The car's values (OBD), with the names Traccar gives an FMB model's
+    assert attributes["fuelLevel"] == 81 and attributes["hybridBatteryLevel"] == 51
+    assert attributes["obdOdometer"] == 101070400 and attributes["faultCount"] == 2
 
 
 @pytest.mark.skipif(not FREEMATICS, reason="TRACCAR_FREEMATICS_UDP not set")

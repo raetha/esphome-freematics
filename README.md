@@ -1,6 +1,6 @@
 # ESPHome for the Freematics ONE+ Model B
 
-Run [ESPHome](https://esphome.io) on the [Freematics ONE+ Model B](https://freematics.com/pages/products/freematics-one-plus) OBD-II dongle instead of the stock telelogger firmware, and report GPS tracks with as little cellular data as possible: to Traccar in a compact, acknowledged format (about 12 KB per hour of driving), or to Home Assistant through its [Freematics integration](https://github.com/raetha/ha-freematics). The vehicle bus is only ever listened to, never written to.
+Run [ESPHome](https://esphome.io) on the [Freematics ONE+ Model B](https://freematics.com/pages/products/freematics-one-plus) OBD-II dongle instead of the stock telelogger firmware, and report GPS tracks with as little cellular data as possible: to Traccar in a compact, acknowledged format (about 12 KB per hour of driving), or to Home Assistant through its [Freematics integration](https://github.com/raetha/ha-freematics). Nothing goes to the car's own bus unless you add the optional OBD package (in testing), which sends only standard read-only OBD-II requests, as a scan tool does, during trips.
 
 **Status: early development.** Not released yet. What works and what's next: [docs/plan.md](https://github.com/raetha/esphome-freematics/blob/main/docs/plan.md).
 

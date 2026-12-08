@@ -51,7 +51,7 @@ class TrackerUplink final : public Component,
   void set_batch_max(uint8_t n) { this->batch_max_ = n; }
 #ifdef USE_FILE_QUEUE
   /// Keep every record in this queue (an SD card file) until the server
-  /// acknowledges it; memory then holds only the oldest max_queue of them.
+  /// acknowledges it; memory then holds only the next two sends' worth.
   void set_file_queue(file_queue::FileQueue *q) { this->store_ = q; }
 #endif
 
@@ -102,6 +102,9 @@ class TrackerUplink final : public Component,
   ::trackcodec::Sampler sampler_;
   uint32_t send_interval_{60000};
   uint16_t max_queue_{300};
+  size_t memory_records_() const {
+    return this->store_ != nullptr ? std::min<size_t>(this->max_queue_, 2u * this->batch_max_) : this->max_queue_;
+  }
   uint8_t batch_max_{40};
   bool altitude_{true};
   Store *store_{nullptr};

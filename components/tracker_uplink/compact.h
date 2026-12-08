@@ -276,7 +276,7 @@ class CompactEncoder {
       size_t len = std::min(std::strlen(text), EXTRA_TEXT_MAX);
       tmp[n++] = tag;
       tmp[n++] = static_cast<uint8_t>(len);
-      std::memcpy(tmp + n, text, len);
+      std::copy_n(reinterpret_cast<const uint8_t *>(text), len, tmp + n);  // no terminator: the length goes first
       n += len;
       extras++;
       return true;

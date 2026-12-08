@@ -16,8 +16,9 @@ static const char *const TAG = "tracker_uplink";
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
 void TrackerUplink::setup() {
-  // Everything that needs memory is allocated here, once.
-  this->backlog_.init(this->max_queue_, this->store_);
+  // Everything that needs memory is allocated here, once. With a store (the
+  // card) memory holds only the next records to send: two sends' worth.
+  this->backlog_.init(this->memory_records_(), this->store_);
   if (!this->backlog_.empty())
     ESP_LOGI(TAG, "%u records from before the restart to send", (unsigned) this->backlog_.size());
   this->last_tick_ = now_ms();
@@ -45,8 +46,10 @@ void TrackerUplink::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "Uplink to %s:\n"
                 "  Send interval: %" PRIu32 " s\n"
-                "  Queue: %u records, up to %u per send",
-                this->transport_->server(), this->send_interval_ / 1000, this->max_queue_, this->batch_max_);
+                "  Queue: %u records in memory%s, up to %u per send",
+                this->transport_->server(), this->send_interval_ / 1000, (unsigned) this->memory_records_(),
+                this->store_ != nullptr ? LOG_STR_LITERAL(" (the next to send; every record on the card)") : "",
+                this->batch_max_);
   if (c.moving_interval_s == 0) {
     ESP_LOGCONFIG(TAG, "  Moving: trip starts and stops only (with each trip's distance and top speed)");
   } else if (c.turn_angle_deg > 0) {

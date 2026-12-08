@@ -79,6 +79,20 @@ def test_optional_packages():
     assert "  b: !include /repo/packages/b.yaml" in full
 
 
+def test_optional_build_includes_the_packages_in_testing():
+    # In no example yet, so the optional build is where CI builds them.
+    text = (
+        "packages:\n  x:\n    url: https://github.com/raetha/esphome-freematics\n"
+        "    files:\n      - packages/freematics-oneplus-b.yaml\n"
+    )
+    plain = localize.localize(text, Path("/repo"))
+    full = localize.localize(text, Path("/repo"), optional=True)
+    for package in localize.IN_TESTING:
+        name = Path(package).stem
+        assert name not in plain
+        assert f"  {name}: !include /repo/{package}" in full
+
+
 def test_optional_packages_get_the_settings_they_need():
     text = (
         "substitutions:\n  name: x\n"

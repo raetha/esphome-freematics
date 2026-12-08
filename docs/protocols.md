@@ -37,7 +37,7 @@ So the Freematics protocol doesn't carry fuel level better than Teltonika: in Tr
 
 ## How the Teltonika formats are built
 
-- One transport for every Teltonika codec (`teltonika.h`), checked on the host against a mirror of Traccar's decoder and against a real Traccar 6.17 (`tests/test_traccar_server.py`: acknowledgements for GH3000, codec 8 and 8E, and the names Traccar gives codec 8's values with the model set to FMB003).
+- One transport for every Teltonika codec (`teltonika.h`), checked on the host against a mirror of Traccar's decoder and against a real Traccar (6.18.1 on 2026-12-07; `tests/test_traccar_server.py`: acknowledgements for GH3000, codec 8 and 8E, and the names Traccar gives codec 8's values with the model set to FMB003, the vehicle's among them).
 - A codec 8 record without a position (a heartbeat before the first fix, the note before sleeping) repeats the last position sent with no satellites, which servers read as invalid, as Teltonika's trackers do without a fix. Traccar 6.17 rejects the "no position" marker (`0x7FFFFFFF`) that its newer decoder accepts.
 - The package and settings are named for what they do, not for Traccar: `uplink-tracking-server.yaml`, `tracking_*`, the "Tracking device ID" entity, and `tracking_server_name` for what the logs call the server.
 - Each further protocol gets what these have: a plain-C++ encoder tested on the host against a mirror of the server's decoder, acknowledgements matched to packets so nothing is dropped, and a measured size in this table. TCP-only protocols (GT06, most Wialon use) need a kept connection and reconnects through coverage gaps; the UDP ones fit the current transport.

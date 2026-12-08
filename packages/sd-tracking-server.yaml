@@ -6,7 +6,7 @@
 # components (external_components: components: [file_queue, ...]).
 
 substitutions:
-  tracking_stored_records: "50000"     # 44 bytes each: 50,000 is 2.2 MB, about 140 hours of driving
+  tracking_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving
   tracking_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
 
 file_queue:
