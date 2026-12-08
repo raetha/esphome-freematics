@@ -128,6 +128,18 @@ substitutions:
   # wireguard_on_wifi: "true"       # tunnel up on Wi-Fi
   # wireguard_ssids: ""             # only on these Wi-Fi networks, comma-separated ("home,office"); "": any
   # wireguard_on_cellular: "false"  # tunnel up on cellular too (a handshake about every 2 minutes while it carries traffic)
+
+  # obd-read.yaml: to use it, uncomment it under packages: below
+  # obd_read_delay: "60"          # s: into a trip before the first reading
+  # obd_read_interval: "300"      # s: then this often while the trip goes on
+  # obd_min_voltage: "9.0"        # V: below, the dongle is on USB power and nothing is asked
+  # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
+  # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
+  # answer first, so one request most times), as a scan tool finds it. Or set
+  # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
+  # set, never tried: asking at the wrong bit rate puts errors on the bus).
+  # obd_protocol: auto
+  # obd_entities_internal: "true"  # "false": the OBD values as ESPHome entities too (the native API configuration)
   # End of the settings.
 
 packages:
@@ -154,6 +166,11 @@ packages:
       # Optional: a WireGuard tunnel home on chosen Wi-Fi networks (or cellular),
       # for updates from Device Builder away from home
       # - packages/wireguard.yaml
+      # Optional: the car's own values (fuel, odometer, hybrid or EV battery,
+      # check engine light, fault codes, VIN), read with standard read-only
+      # OBD-II requests during trips, as a scan tool does. The only package that
+      # sends anything to the car: tested on one car so far (docs/vehicle-data.md)
+      # - packages/obd-read.yaml
 
 external_components:
   - source: github://raetha/esphome-freematics@dev

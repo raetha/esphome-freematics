@@ -63,6 +63,18 @@ substitutions:
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
   # sd_log_flush: 10s         # how long lines may wait before they're safe on the card from a power cut (warnings and errors go at once); shorter for chasing a sudden stop
+
+  # obd-read.yaml: to use it, uncomment it under packages: below
+  # obd_read_delay: "60"          # s: into a trip before the first reading
+  # obd_read_interval: "300"      # s: then this often while the trip goes on
+  # obd_min_voltage: "9.0"        # V: below, the dongle is on USB power and nothing is asked
+  # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
+  # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
+  # answer first, so one request most times), as a scan tool finds it. Or set
+  # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
+  # set, never tried: asking at the wrong bit rate puts errors on the bus).
+  # obd_protocol: auto
+  # obd_entities_internal: "true"  # "false": the OBD values as ESPHome entities too (the native API configuration)
   # End of the settings.
 
 packages:
@@ -77,6 +89,10 @@ packages:
       # Optional: the device's log on the SD card
       # - packages/sd-card.yaml
       # - packages/sd-logs.yaml
+      # Optional: the car's own values as entities, read with standard
+      # read-only OBD-II requests during trips (docs/vehicle-data.md): with it,
+      # set obd_entities_internal: "false" below
+      # - packages/obd-read.yaml
 
 external_components:
   - source: github://raetha/esphome-freematics@dev

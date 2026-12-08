@@ -1,8 +1,8 @@
-# Testing: read the car's values with standard OBD-II requests (fuel level,
-# odometer, a hybrid's or an EV's battery, the check engine light and fault codes, the
-# VIN), as a scan tool does. Unlike everything else in this project, these
-# requests reach the car. Not in the examples yet: docs/bench-tests.md says
-# how to try it, docs/vehicle-data.md how it's built and why.
+# Optional: read the car's values with standard OBD-II requests (fuel level,
+# odometer, a hybrid's or an EV's battery, the check engine light and fault
+# codes, the VIN), as a scan tool does. Unlike everything else in this project,
+# these requests reach the car, so it's off unless added; tested on a 2023
+# Volvo XC60 so far. docs/vehicle-data.md says how it's built and why.
 #
 # What it asks, and when:
 # - During a trip only (the car moving): obd_read_delay after the trip

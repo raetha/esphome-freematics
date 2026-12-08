@@ -34,9 +34,9 @@ After a power-on the firmware gives the SIM up to 20 minutes for its first regis
 
 **Send back:** the log (the summary at least, and the first minute: the module and SIM details). The ICCID and IMSI are in it: blank them before posting it anywhere public. Then paste the normal config back.
 
-## 4. Vehicle data on the Volvo (optional; testing, not in the examples)
+## 4. Vehicle data (optional; `obd-read.yaml`, commented out in the examples)
 
-One package, `obd-read.yaml`, added under `packages:` in the Volvo's config (the Subaru's only after test 1's drive; it isn't in the examples yet). On USB power it asks nothing and says so once in the log. (Listening, `obd-listen.yaml`, was tried on 12-07 and 12-08 and heard nothing on the Volvo, parked or driving: it was removed on 12-08.)
+One package, `obd-read.yaml`, added under `packages:` in the Volvo's config (the Subaru's only after test 1's drive; in the examples, commented out, since 12-08). On USB power it asks nothing and says so once in the log. (Listening, `obd-listen.yaml`, was tried on 12-07 and 12-08 and heard nothing on the Volvo, parked or driving: it was removed on 12-08.)
 
 Away from home, Home Assistant's "Request OBD reading" switch (in the integration, with `uplink-ha-webhook.yaml`) does the same as the button over cellular: it reaches the dongle with Home Assistant's answer to its next batch (the start of a trip, or up to `ha_send_interval` later), and reads only during a trip (one asked while parked is the next trip's own reading). The values reach Home Assistant and the tracking server with the trip's stop.
 
