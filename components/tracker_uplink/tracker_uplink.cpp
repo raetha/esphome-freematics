@@ -97,6 +97,13 @@ Record TrackerUplink::base_record_(uint32_t time, Decision why) const {
     r.has_trip_totals = true;
     r.trip_distance_m = static_cast<uint32_t>(std::lround(std::max(this->parent_->trip_distance_m(), 0.0f)));
     r.trip_max_kmh = static_cast<uint8_t>(std::lround(std::clamp(this->parent_->trip_max_speed_kmh(), 0.0f, 255.0f)));
+    // The vehicle's latest values, once a trip
+    trip_tracker::Extras e = this->parent_->extras();
+    r.fuel_pct = e.fuel_pct;
+    r.ev_battery_pct = e.ev_battery_pct;
+    r.fault_count = e.fault_count;
+    r.check_engine = e.check_engine;
+    r.odometer_m = e.odometer_m;
   }
   return r;
 }
@@ -198,6 +205,7 @@ void TrackerUplink::enqueue_(const Record &record) {
 void TrackerUplink::send_() {
   this->last_send_ = now_ms();
   this->flush_requested_ = false;
+  this->transport_->set_vehicle_text(this->parent_->vin(), this->parent_->fault_codes());
   size_t n = this->transport_->send(this->backlog_.memory(), this->batch_max_);
   if (n > 0)
     this->in_flight_ = n;

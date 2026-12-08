@@ -199,11 +199,21 @@ static ::trackcodec::CompactKind compact_kind(uint8_t decision) {
   }
 }
 
+void WebhookTransport::set_vehicle_text(const char *vin, const char *fault_codes) {
+  this->fault_codes_ = fault_codes;
+  if (std::strcmp(vin, this->vin_) == 0)
+    return;
+  std::strncpy(this->vin_, vin, sizeof(this->vin_) - 1);
+  if (std::strcmp(this->vin_, this->vin_sent_) != 0)
+    this->identity_sent_ = false;  // a VIN Home Assistant hasn't had: with the identity again
+}
+
 size_t WebhookTransport::send(const RecordQueue &records, size_t max) {
   ::trackcodec::CompactEncoder enc;
   enc.begin(this->buf_, sizeof(this->buf_), this->sequence_, records.at(0).time);
   if (!this->identity_sent_)
-    enc.set_identity(this->model_, this->firmware_, this->mac_);
+    enc.set_identity(this->model_, this->firmware_, this->mac_, this->vin_);
+  enc.set_fault_codes(this->fault_codes_);
   size_t count = 0;
   while (count < records.size() && count < max && enc.add(records.at(count), compact_kind(records.at(count).kind)))
     count++;
@@ -226,8 +236,10 @@ SendResult WebhookTransport::poll(uint32_t now) {
   this->in_flight_ = 0;
   this->sequence_++;
   if (status >= 200 && status < 300) {
-    if (this->identity_in_flight_)
+    if (this->identity_in_flight_) {
       this->identity_sent_ = true;
+      std::memcpy(this->vin_sent_, this->vin_, sizeof(this->vin_sent_));
+    }
     this->note_connection_(now);
     this->take_answer_(answer);
     return SendResult::ACKED;

@@ -31,6 +31,9 @@ namespace trackcodec {
 // Seconds between 1970-01-01 and 2007-01-01, the GH3000 epoch.
 static constexpr uint32_t GH3000_EPOCH = 1167609600UL;
 
+// A vehicle value (a byte) not read.
+static constexpr uint8_t VEHICLE_NONE = 0xFF;
+
 struct Record {
   uint32_t time;  // Unix seconds, UTC
   float latitude;
@@ -55,7 +58,19 @@ struct Record {
   uint8_t trip_max_kmh;
   uint16_t next_report_min;  // the next report comes within this many minutes (going to sleep); 0: not said
   uint32_t trip_distance_m;
+  // The vehicle's latest values (OBD), on a trip's stop record:
+  uint8_t fuel_pct{VEHICLE_NONE};        // fuel level, %
+  uint8_t ev_battery_pct{VEHICLE_NONE};  // hybrid or EV battery, %
+  uint8_t fault_count{VEHICLE_NONE};     // stored fault codes
+  int8_t check_engine{-1};               // -1: not read; 0 off, 1 on
+  uint32_t odometer_m{0};                // 0: not read
 };
+
+/// Whether a record carries any of the vehicle's values.
+inline bool has_vehicle(const Record &r) {
+  return r.fuel_pct != VEHICLE_NONE || r.ev_battery_pct != VEHICLE_NONE || r.fault_count != VEHICLE_NONE ||
+         r.check_engine >= 0 || r.odometer_m != 0;
+}
 
 // GH3000 IO elements Traccar keeps as io<id> attributes (its GH3000 decoder
 // names only a few: 67 battery, 240 motion). Values are unsigned there.
@@ -121,6 +136,11 @@ static constexpr uint16_t FMB_TRIP = 199;        // 4 bytes: trip odometer, m (T
 static constexpr uint16_t FMB_SLEEP = 200;       // 1 byte: sleep mode, 2 deep sleep (Traccar, FMB model: sleepMode)
 static constexpr uint16_t FMB_MOVEMENT = 240;    // 1 byte: 0 or 1 (Traccar: motion)
 static constexpr uint16_t FMB_CRASH = 247;       // 1 byte: crash detected (Traccar, FMB model: an accident alarm)
+// The vehicle's values (OBD), as FMB trackers send them (Traccar names them for an FMB model):
+static constexpr uint16_t FMB_FAULT_COUNT = 30;     // 1 byte: stored fault codes (Traccar: faultCount)
+static constexpr uint16_t FMB_HYBRID_BATTERY = 57;  // 1 byte: %, (Traccar: hybridBatteryLevel)
+static constexpr uint16_t FMB_OBD_ODOMETER = 87;    // 4 bytes: m (Traccar: obdOdometer)
+static constexpr uint16_t FMB_FUEL_LEVEL = 89;      // 1 byte: % (Traccar: fuel level)
 
 /// The last position a codec 8 packet carried: a record without one repeats
 /// it with no satellites (invalid), as Teltonika's trackers do without a fix.
@@ -167,14 +187,22 @@ inline size_t codec8_ios(const Record &r, Io *out) {
     out[n++] = {FMB_TEMPERATURE, 4, static_cast<uint32_t>(static_cast<int32_t>(r.temperature_c) * 10)};
   if (r.has_trip_totals)
     out[n++] = {FMB_TRIP, 4, r.trip_distance_m};
+  if (r.fault_count != VEHICLE_NONE)
+    out[n++] = {FMB_FAULT_COUNT, 1, r.fault_count};
+  if (r.ev_battery_pct != VEHICLE_NONE)
+    out[n++] = {FMB_HYBRID_BATTERY, 1, r.ev_battery_pct};
+  if (r.fuel_pct != VEHICLE_NONE)
+    out[n++] = {FMB_FUEL_LEVEL, 1, r.fuel_pct};
+  if (r.odometer_m != 0)
+    out[n++] = {FMB_OBD_ODOMETER, 4, r.odometer_m};
   return n;
 }
-static constexpr size_t CODEC8_MAX_IOS = 7;
+static constexpr size_t CODEC8_MAX_IOS = 11;
 
-/// Whether a record carries what GH3000 can't: an 8-byte or variable-length
-/// value, or an IO id above 255. Nothing yet: vehicle values such as the VIN
-/// will (phase 4), and send their packet as codec 8 or 8E in CODEC_AUTO.
-inline bool needs_codec8(const Record & /*r*/) { return false; }
+/// Whether a record goes in codec 8 even in CODEC_AUTO: the vehicle's values,
+/// which servers name only by codec 8's ids (GH3000 has no ids for them; one
+/// record a trip, so the larger record costs little).
+inline bool needs_codec8(const Record &r) { return has_vehicle(r); }
 
 /// Whether a record needs codec 8E (an IO id above 255).
 inline bool needs_codec8e(const Record &r) {

@@ -36,11 +36,27 @@ sensor:
     lambda: return -85;
   - platform: template
     id: impact
+  - platform: template
+    id: fuel
+  - platform: template
+    id: ev_battery
+  - platform: template
+    id: odometer
+  - platform: template
+    id: fault_count
 
 binary_sensor:
   - platform: template
     id: moved
     lambda: return true;
+  - platform: template
+    id: check_engine
+
+text_sensor:
+  - platform: template
+    id: vin
+  - platform: template
+    id: fault_codes
 
 trip_tracker:
   id: trips
@@ -55,6 +71,14 @@ trip_tracker:
   signal: cell_rssi
   impact: impact
   time_id: sntp_time
+  vehicle:
+    fuel_level: fuel
+    ev_battery: ev_battery
+    odometer: odometer
+    fault_count: fault_count
+    check_engine: check_engine
+    vin: vin
+    fault_codes: fault_codes
   on_trip_start:
     - logger.log: "trip started"
   on_trip_stop:

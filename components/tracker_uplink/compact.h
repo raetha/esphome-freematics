@@ -24,7 +24,13 @@
 //             (uint8, km/h), on a trip's stop, counted from every GPS fix;
 //             9 the device's MAC address (6 bytes, in a text-sized extra), with
 //             the model and firmware version, so Home Assistant can link the
-//             integration's device with the ESPHome device
+//             integration's device with the ESPHome device; the vehicle's
+//             values on a trip's stop: 10 fuel level and 11 hybrid or EV
+//             battery (uint8, %), 12 odometer (uint32, metres), 13 check
+//             engine light (uint8, 0 or 1), 14 stored fault codes (uint8, a
+//             count) and 16 the codes themselves (text, space-separated, with
+//             a count above 0); 15 the VIN (text, with the model and firmware
+//             version, again whenever it changes)
 //   flags:  bits 0-1 the kind (fix, trip start, trip stop, heartbeat),
 //           0x04 POSITION, 0x08 ALTITUDE, 0x10 BATTERY, 0x20 EXTRAS; the rest 0
 //
@@ -83,6 +89,13 @@ static constexpr uint8_t EXTRA_FIRMWARE = 0xC6;        // text (id 6)
 static constexpr uint8_t EXTRA_MAC = 0xC9;             // 6 bytes in a text-sized extra (id 9)
 static constexpr uint8_t EXTRA_TRIP_DISTANCE = 0x87;   // 4 bytes (id 7)
 static constexpr uint8_t EXTRA_TRIP_MAX_SPEED = 0x08;  // 1 byte
+static constexpr uint8_t EXTRA_FUEL_LEVEL = 0x0A;      // 1 byte (id 10)
+static constexpr uint8_t EXTRA_EV_BATTERY = 0x0B;      // 1 byte (id 11)
+static constexpr uint8_t EXTRA_ODOMETER = 0x8C;        // 4 bytes (id 12)
+static constexpr uint8_t EXTRA_CHECK_ENGINE = 0x0D;    // 1 byte (id 13)
+static constexpr uint8_t EXTRA_FAULT_COUNT = 0x0E;     // 1 byte (id 14)
+static constexpr uint8_t EXTRA_VIN = 0xCF;             // text (id 15)
+static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;     // text (id 16)
 static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
@@ -163,19 +176,24 @@ class CompactEncoder {
     return true;
   }
 
-  /// Carry the device's model and firmware version (either may be empty) and
-  /// MAC address (6 bytes, or nullptr) on the next record added.
-  void set_identity(const char *model, const char *firmware, const uint8_t *mac = nullptr) {
+  /// Carry the device's model and firmware version (either may be empty), MAC
+  /// address (6 bytes, or nullptr) and the vehicle's VIN (empty or nullptr:
+  /// none) on the next record added.
+  void set_identity(const char *model, const char *firmware, const uint8_t *mac = nullptr, const char *vin = nullptr) {
     this->model_ = model;
     this->firmware_ = firmware;
     this->mac_ = mac;
+    this->vin_ = vin;
   }
+  /// The vehicle's stored fault codes (space-separated), for the trip stops
+  /// added that count some.
+  void set_fault_codes(const char *codes) { this->fault_codes_ = codes; }
   /// Whether a record added so far carried them.
   bool identity_added() const { return this->identity_added_; }
 
   /// Add a record of the given kind. Returns false, writing nothing, when it doesn't fit.
   bool add(const Record &r, CompactKind kind) {
-    uint8_t tmp[56 + 2 * (2 + EXTRA_TEXT_MAX)];
+    uint8_t tmp[80 + 4 * (2 + EXTRA_TEXT_MAX)];
     size_t n = 1;
     uint8_t flags = kind & 0x03;
     // Records are in time order; a clock that stepped back counts as no time.
@@ -233,17 +251,42 @@ class CompactEncoder {
       tmp[n++] = r.trip_max_kmh;
       extras += 2;
     }
-    bool identity = false;
-    for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_}}) {
-      if (text == nullptr || text[0] == '\0')
+    for (auto [tag, value] : {std::pair{EXTRA_FUEL_LEVEL, r.fuel_pct}, std::pair{EXTRA_EV_BATTERY, r.ev_battery_pct},
+                              std::pair{EXTRA_FAULT_COUNT, r.fault_count}}) {
+      if (value == VEHICLE_NONE)
         continue;
+      tmp[n++] = tag;
+      tmp[n++] = value;
+      extras++;
+    }
+    if (r.check_engine >= 0) {
+      tmp[n++] = EXTRA_CHECK_ENGINE;
+      tmp[n++] = r.check_engine ? 1 : 0;
+      extras++;
+    }
+    if (r.odometer_m != 0) {
+      tmp[n++] = EXTRA_ODOMETER;
+      for (int i = 0; i < 4; i++)
+        tmp[n++] = static_cast<uint8_t>(r.odometer_m >> (8 * i));
+      extras++;
+    }
+    auto add_text = [&](uint8_t tag, const char *text) {
+      if (text == nullptr || text[0] == '\0')
+        return false;
       size_t len = std::min(std::strlen(text), EXTRA_TEXT_MAX);
       tmp[n++] = tag;
       tmp[n++] = static_cast<uint8_t>(len);
       std::memcpy(tmp + n, text, len);
       n += len;
       extras++;
-      identity = true;
+      return true;
+    };
+    if (kind == COMPACT_STOP && r.fault_count != VEHICLE_NONE && r.fault_count > 0)
+      add_text(EXTRA_FAULT_CODES, this->fault_codes_);
+    bool identity = false;
+    for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_},
+                             std::pair{EXTRA_VIN, this->vin_}}) {
+      identity |= add_text(tag, text);
     }
     if (this->mac_ != nullptr) {
       tmp[n++] = EXTRA_MAC;
@@ -265,7 +308,7 @@ class CompactEncoder {
     std::memcpy(this->p_, tmp, n);
     this->p_ += n;
     if (identity) {
-      this->model_ = this->firmware_ = nullptr;
+      this->model_ = this->firmware_ = this->vin_ = nullptr;
       this->mac_ = nullptr;
       this->identity_added_ = true;
     }
@@ -293,6 +336,8 @@ class CompactEncoder {
   const char *model_{nullptr};
   const char *firmware_{nullptr};
   const uint8_t *mac_{nullptr};
+  const char *vin_{nullptr};
+  const char *fault_codes_{nullptr};
   bool identity_added_{false};
 };
 

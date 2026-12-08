@@ -36,6 +36,7 @@ substitutions:
   # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
   # set, never tried: asking at the wrong bit rate puts errors on the bus).
   obd_protocol: auto
+  obd_entities_internal: "true"  # "false": the OBD values as ESPHome entities too (the native API configuration)
 
 freematics_link:
   obd_protocol: ${obd_protocol}
@@ -43,30 +44,61 @@ freematics_link:
     voltage: battery_voltage
     min_voltage: ${obd_min_voltage}
 
+# The values go to the servers with each trip's stop (trip_tracker's vehicle:
+# the Home Assistant integration's sensors, Traccar's attributes), not as
+# ESPHome entities, which update only on Wi-Fi at home: internal, here for the
+# trip tracker and the log. obd_entities_internal: "false" shows them through
+# the native API (its configuration has no other way to show them).
 sensor:
   - platform: freematics_link
     fuel_level:
+      id: obd_fuel_level
       name: Fuel level
+      internal: ${obd_entities_internal}
     hybrid_ev_battery:
+      id: obd_ev_battery
       name: Hybrid or EV battery
+      internal: ${obd_entities_internal}
     odometer:
+      id: obd_odometer
       name: Odometer
+      internal: ${obd_entities_internal}
     fault_count:
+      id: obd_fault_count
       name: Fault codes stored
+      internal: ${obd_entities_internal}
 
 binary_sensor:
   - platform: freematics_link
     check_engine:
+      id: obd_check_engine
       name: Check engine light
+      internal: ${obd_entities_internal}
 
 text_sensor:
   - platform: freematics_link
     vin:
+      id: obd_vin
       name: VIN
+      internal: ${obd_entities_internal}
     fault_codes:
+      id: obd_fault_codes
       name: Fault codes
+      internal: ${obd_entities_internal}
     pending_fault_codes:
       name: Pending fault codes
+      internal: ${obd_entities_internal}
+
+trip_tracker:
+  id: trips
+  vehicle:
+    fuel_level: obd_fuel_level
+    ev_battery: obd_ev_battery
+    odometer: obd_odometer
+    fault_count: obd_fault_count
+    check_engine: obd_check_engine
+    vin: obd_vin
+    fault_codes: obd_fault_codes
 
 button:
   - platform: template

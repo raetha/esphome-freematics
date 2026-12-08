@@ -129,6 +129,7 @@ class WebhookTransport final : public Transport {
     this->firmware_ = firmware;
     this->mac_ = mac;
   }
+  void set_vehicle_text(const char *vin, const char *fault_codes) override;
 
  protected:
   std::string url_;
@@ -137,6 +138,10 @@ class WebhookTransport final : public Transport {
   const char *firmware_{nullptr};
   const uint8_t *mac_{nullptr};
   bool identity_sent_{false};
+  // The VIN as last sent with the identity, so a new one (or the first) goes again
+  char vin_[18]{};
+  char vin_sent_[18]{};
+  const char *fault_codes_{""};
   bool identity_in_flight_{false};
   void note_connection_(uint32_t now);
   void take_answer_(const char *answer);

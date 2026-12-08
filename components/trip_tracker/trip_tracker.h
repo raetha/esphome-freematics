@@ -12,6 +12,9 @@
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
+#ifdef USE_TEXT_SENSOR
+#include "esphome/components/text_sensor/text_sensor.h"
+#endif
 #ifdef USE_TIME
 #include "esphome/components/time/real_time_clock.h"
 #endif
@@ -34,12 +37,21 @@ struct Fix {
   uint8_t hdop;  // x 10
 };
 
+/// A vehicle value not read (a byte).
+static constexpr uint8_t VEHICLE_NONE = 0xFF;
+
 /// What rides along with trip starts, stops, heartbeats and notes.
 struct Extras {
   uint16_t battery_mv{0};  // 0: unknown
   bool has_temperature{false};
   int8_t temperature_c{0};
   int8_t signal_dbm{0};  // 0: unknown (cellular off)
+  // The vehicle's latest values (vehicle:), for trip stops; VEHICLE_NONE, -1 or 0: none
+  uint8_t fuel_pct{VEHICLE_NONE};
+  uint8_t ev_battery_pct{VEHICLE_NONE};
+  uint8_t fault_count{VEHICLE_NONE};
+  int8_t check_engine{-1};
+  uint32_t odometer_m{0};
 };
 
 /// How a trip GNSS has just confirmed began (trackcodec::trip_start_time).
@@ -86,6 +98,17 @@ class TripTracker : public Component {
   void set_temperature(sensor::Sensor *s) { this->temperature_ = s; }
   void set_signal(sensor::Sensor *s) { this->signal_ = s; }
   void set_impact(sensor::Sensor *s) { this->impact_ = s; }
+  void set_fuel_level(sensor::Sensor *s) { this->fuel_level_ = s; }
+  void set_ev_battery(sensor::Sensor *s) { this->ev_battery_ = s; }
+  void set_odometer(sensor::Sensor *s) { this->odometer_ = s; }
+  void set_fault_count(sensor::Sensor *s) { this->fault_count_ = s; }
+#endif
+#ifdef USE_BINARY_SENSOR
+  void set_check_engine(binary_sensor::BinarySensor *s) { this->check_engine_ = s; }
+#endif
+#ifdef USE_TEXT_SENSOR
+  void set_vin(text_sensor::TextSensor *s) { this->vin_ = s; }
+  void set_fault_codes(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
 #endif
 #ifdef USE_TIME
   void set_time(time::RealTimeClock *t) { this->time_ = t; }
@@ -126,6 +149,9 @@ class TripTracker : public Component {
   uint32_t last_fix_ms() const { return this->last_fix_ms_; }
   const Fix &last_fix() const { return this->last_fix_; }
   Extras extras() const;
+  /// The vehicle's VIN and stored fault codes (space-separated), "" when unknown.
+  const char *vin() const;
+  const char *fault_codes() const;
   /// Loop time the motion sensor last felt the car move; 0: not since start.
   uint32_t last_motion_ms() const { return this->last_motion_ms_; }
   /// Whether a motion sensor is reporting.
@@ -166,6 +192,17 @@ class TripTracker : public Component {
   sensor::Sensor *temperature_{nullptr};
   sensor::Sensor *signal_{nullptr};
   sensor::Sensor *impact_{nullptr};
+  sensor::Sensor *fuel_level_{nullptr};
+  sensor::Sensor *ev_battery_{nullptr};
+  sensor::Sensor *odometer_{nullptr};
+  sensor::Sensor *fault_count_{nullptr};
+#endif
+#ifdef USE_BINARY_SENSOR
+  binary_sensor::BinarySensor *check_engine_{nullptr};
+#endif
+#ifdef USE_TEXT_SENSOR
+  text_sensor::TextSensor *vin_{nullptr};
+  text_sensor::TextSensor *fault_codes_{nullptr};
 #endif
 #ifdef USE_TIME
   time::RealTimeClock *time_{nullptr};

@@ -109,7 +109,15 @@ def decode(packet: bytes) -> dict:
 # Traccar's TeltonikaProtocolDecoder (register(...)): the codec 8 IO ids it
 # names for any device model, and those it names only for an FMB model.
 NAMED_ANY = {21: "rssi", 66: "power", 199: "tripOdometer", 240: "motion"}
-NAMED_FMB = {72: "temp1", 200: "sleepMode", 247: "alarm"}
+NAMED_FMB = {
+    30: "faultCount",
+    57: "hybridBatteryLevel",
+    72: "temp1",
+    87: "obdOdometer",
+    89: "fuelLevel",
+    200: "sleepMode",
+    247: "alarm",
+}
 
 
 def decode_codec8(packet: bytes, model: str | None = None) -> dict:
@@ -240,6 +248,29 @@ def test_teltonika_auto_sends_gh3000(cli):
     lines = ["codec 0", "tripsum 15400 104", packet]
     (rec,) = decode(bytes.fromhex(cli("\n".join(lines) + "\n")[0]))["records"]
     assert rec["io199"] == 15400 and rec["io67"] == 12000
+
+
+def test_vehicle_values_go_in_codec8_with_traccars_names(cli):
+    """A stop with the vehicle's values goes in codec 8 even in automatic mode:
+    Traccar names them only there (for an FMB model)."""
+    t = 1_767_225_600
+    packet = f"packet 1 1 car1 1\n{t} 1 40 -74 0 0 9 12600 0"
+    lines = ["codec 0", "vehicle 84 51 2 1 101070200", packet]
+    got = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]), model="FMB003")
+    (rec,) = got["records"]
+    assert got["codec"] == 0x08
+    assert (rec["fuelLevel"], rec["hybridBatteryLevel"]) == (84, 51)
+    assert (rec["faultCount"], rec["obdOdometer"]) == (2, 101_070_200)
+
+
+def test_vehicle_values_not_read_are_not_sent(cli):
+    t = 1_767_225_600
+    packet = f"packet 1 1 car1 1\n{t} 1 40 -74 0 0 9 12600 0"
+    lines = ["codec 0", "vehicle 84 255 255 -1 0", packet]
+    got = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]), model="FMB003")
+    (rec,) = got["records"]
+    assert rec["fuelLevel"] == 84
+    assert not {"hybridBatteryLevel", "faultCount", "obdOdometer"} & set(rec)
 
 
 def test_codec8_record_sizes(cli):
@@ -1002,6 +1033,35 @@ def test_compact_carries_the_trip_totals_on_the_stop(cli):
     _, (got,) = decode_compact(bytes.fromhex(out[1]))
     assert got.kind == "stop"
     assert (got.trip_distance_m, got.trip_max_speed_kmh) == (23456, 112)
+
+
+def test_compact_carries_the_vehicle_on_the_stop(cli):
+    """The vehicle's values ride on the stop, the fault codes with a count above
+    0, the VIN with the identity."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
+    lines = (
+        "vehicle 84 51 2 1 101070200\n"
+        "vehicletext WP0ZZZ99ZTS392124 P0420_P0171\n"
+        f"compact 1024 7 {t} 1\n{stop}\n"
+    )
+    _, (got,) = decode_compact(bytes.fromhex(cli(lines)[1]))
+    assert (got.fuel_level, got.ev_battery, got.fault_count) == (84, 51, 2)
+    assert got.check_engine is True and got.odometer_m == 101_070_200
+    assert got.fault_codes == "P0420 P0171" and got.vin == "WP0ZZZ99ZTS392124"
+
+
+def test_compact_sends_no_codes_without_a_count(cli):
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
+    lines = f"vehicle 84 255 0 0 0\nvehicletext - P0420\ncompact 1024 7 {t} 1\n{stop}\n"
+    _, (got,) = decode_compact(bytes.fromhex(cli(lines)[1]))
+    assert got.fault_count == 0 and got.check_engine is False
+    assert got.fault_codes is None and got.vin is None and got.ev_battery is None
 
 
 def test_compact_carries_the_identity_on_the_first_record(cli):

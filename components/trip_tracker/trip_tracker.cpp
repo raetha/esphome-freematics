@@ -132,8 +132,39 @@ Extras TripTracker::extras() const {
   }
   if (this->signal_ != nullptr && this->signal_->has_state() && !std::isnan(this->signal_->state))
     e.signal_dbm = static_cast<int8_t>(std::clamp(std::lround(this->signal_->state), -128L, -1L));
+  // A percentage or count as a byte, VEHICLE_NONE when unread
+  auto byte_of = [](const sensor::Sensor *s, float max) -> uint8_t {
+    if (s == nullptr || !s->has_state() || std::isnan(s->state))
+      return VEHICLE_NONE;
+    return static_cast<uint8_t>(std::lround(std::clamp(s->state, 0.0f, max)));
+  };
+  e.fuel_pct = byte_of(this->fuel_level_, 100.0f);
+  e.ev_battery_pct = byte_of(this->ev_battery_, 100.0f);
+  e.fault_count = byte_of(this->fault_count_, 254.0f);
+  if (this->odometer_ != nullptr && this->odometer_->has_state() && !std::isnan(this->odometer_->state))
+    e.odometer_m = static_cast<uint32_t>(std::lround(std::clamp(this->odometer_->state * 1000.0, 1.0, 4.0e9)));
+#endif
+#ifdef USE_BINARY_SENSOR
+  if (this->check_engine_ != nullptr && this->check_engine_->has_state())
+    e.check_engine = this->check_engine_->state ? 1 : 0;
 #endif
   return e;
+}
+
+const char *TripTracker::vin() const {
+#ifdef USE_TEXT_SENSOR
+  if (this->vin_ != nullptr && this->vin_->has_state())
+    return this->vin_->state.c_str();
+#endif
+  return "";
+}
+
+const char *TripTracker::fault_codes() const {
+#ifdef USE_TEXT_SENSOR
+  if (this->fault_codes_ != nullptr && this->fault_codes_->has_state())
+    return this->fault_codes_->state.c_str();
+#endif
+  return "";
 }
 
 void TripTracker::process_fix_(Fix fix) {

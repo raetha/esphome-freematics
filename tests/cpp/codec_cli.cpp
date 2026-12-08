@@ -12,6 +12,10 @@
 //   extras <has_temperature> <temperature_c> <signal_dbm> <impact_dg> <next_report_min>
 //     -> nothing; every record after it (packet, compact, freematics) carries these
 //   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
+//   vehicle <fuel_pct> <ev_pct> <fault_count> <check_engine> <odometer_m>  -> nothing; every record
+//     after it carries these (255, 255, 255, -1, 0: none)
+//   vehicletext <vin> <codes>  -> nothing; the next compact batch carries the VIN with the identity
+//     and the codes on its trip stops ("-": none; "_" in codes stands for a space)
 //   base64 <hex>  -> the base64 text of those bytes
 //   stream <head hex> <fill hex> <piece> -> the same text sent in pieces of <piece> bytes, as the webhook does
 //   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty)
@@ -54,6 +58,8 @@ static const char *identity_firmware = "";
 static uint8_t identity_mac[6];
 static bool has_identity_mac = false;
 static Record g_extras{};
+static char g_vin[32] = "";
+static char g_codes[64] = "";
 static Codec g_codec = CODEC_GH3000;
 static LastPosition g_last;  // across packets, as the transport keeps it
 
@@ -66,6 +72,11 @@ static void with_extras(Record &r) {
   r.has_trip_totals = g_extras.has_trip_totals;
   r.trip_distance_m = g_extras.trip_distance_m;
   r.trip_max_kmh = g_extras.trip_max_kmh;
+  r.fuel_pct = g_extras.fuel_pct;
+  r.ev_battery_pct = g_extras.ev_battery_pct;
+  r.fault_count = g_extras.fault_count;
+  r.check_engine = g_extras.check_engine;
+  r.odometer_m = g_extras.odometer_m;
 }
 
 int main() {
@@ -83,6 +94,29 @@ int main() {
       g_extras.has_trip_totals = true;
       g_extras.trip_distance_m = distance;
       g_extras.trip_max_kmh = static_cast<uint8_t>(max);
+      continue;
+    }
+    if (!std::strcmp(cmd, "vehicle")) {
+      unsigned fuel, ev, faults, odometer;
+      int mil;
+      std::scanf("%u %u %u %d %u", &fuel, &ev, &faults, &mil, &odometer);
+      g_extras.fuel_pct = static_cast<uint8_t>(fuel);
+      g_extras.ev_battery_pct = static_cast<uint8_t>(ev);
+      g_extras.fault_count = static_cast<uint8_t>(faults);
+      g_extras.check_engine = static_cast<int8_t>(mil);
+      g_extras.odometer_m = odometer;
+      continue;
+    }
+    if (!std::strcmp(cmd, "vehicletext")) {
+      std::scanf("%31s %63s", g_vin, g_codes);
+      if (!std::strcmp(g_vin, "-"))
+        g_vin[0] = '\0';
+      if (!std::strcmp(g_codes, "-"))
+        g_codes[0] = '\0';
+      for (char *c = g_codes; *c != '\0'; c++) {
+        if (*c == '_')
+          *c = ' ';
+      }
       continue;
     }
     if (!std::strcmp(cmd, "totals")) {
@@ -233,7 +267,8 @@ int main() {
       uint8_t buf[2048];
       CompactEncoder enc;
       enc.begin(buf, cap < sizeof(buf) ? cap : sizeof(buf), static_cast<uint16_t>(seq), base);
-      enc.set_identity(identity_model, identity_firmware, has_identity_mac ? identity_mac : nullptr);
+      enc.set_identity(identity_model, identity_firmware, has_identity_mac ? identity_mac : nullptr, g_vin);
+      enc.set_fault_codes(g_codes);
       identity_model = identity_firmware = "";
       has_identity_mac = false;
       unsigned added = 0;
@@ -260,6 +295,7 @@ int main() {
         else
           full = true;
       }
+      g_vin[0] = '\0';  // with the identity: once
       std::printf("%u\n", added);
       for (size_t i = 0; i < enc.size(); i++)
         std::printf("%02x", buf[i]);

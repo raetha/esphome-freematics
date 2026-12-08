@@ -7,7 +7,7 @@ from pathlib import Path
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
-from esphome.components import binary_sensor, sensor, time
+from esphome.components import binary_sensor, sensor, text_sensor, time
 from esphome.const import CONF_ID, CONF_MODEL, CONF_TEMPERATURE, CONF_TIME_ID
 from esphome.core import CORE
 
@@ -29,6 +29,28 @@ CONF_ON_TRIP_STOP = "on_trip_stop"
 CONF_ON_FIX = "on_fix"
 CONF_ON_IMPACT = "on_impact"
 CONF_FIRMWARE_VERSION = "firmware_version"
+CONF_VEHICLE = "vehicle"
+CONF_FUEL_LEVEL = "fuel_level"
+CONF_EV_BATTERY = "ev_battery"
+CONF_ODOMETER = "odometer"
+CONF_FAULT_COUNT = "fault_count"
+CONF_CHECK_ENGINE = "check_engine"
+CONF_VIN = "vin"
+CONF_FAULT_CODES = "fault_codes"
+
+# The vehicle's values (OBD or any other source), sent with each trip's stop:
+# the latest of each, as the uplinks' protocols carry them.
+VEHICLE_SCHEMA = cv.Schema(
+    {
+        cv.Optional(CONF_FUEL_LEVEL): cv.use_id(sensor.Sensor),  # %
+        cv.Optional(CONF_EV_BATTERY): cv.use_id(sensor.Sensor),  # % (hybrid or EV)
+        cv.Optional(CONF_ODOMETER): cv.use_id(sensor.Sensor),  # km
+        cv.Optional(CONF_FAULT_COUNT): cv.use_id(sensor.Sensor),  # stored fault codes
+        cv.Optional(CONF_CHECK_ENGINE): cv.use_id(binary_sensor.BinarySensor),
+        cv.Optional(CONF_VIN): cv.use_id(text_sensor.TextSensor),
+        cv.Optional(CONF_FAULT_CODES): cv.use_id(text_sensor.TextSensor),
+    }
+)
 
 trip_tracker_ns = cg.esphome_ns.namespace("trip_tracker")
 TripTracker = trip_tracker_ns.class_("TripTracker", cg.Component)
@@ -63,6 +85,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_SIGNAL): cv.use_id(sensor.Sensor),
         cv.Optional(CONF_IMPACT): cv.use_id(sensor.Sensor),
         cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
+        cv.Optional(CONF_VEHICLE): VEHICLE_SCHEMA,
         # Who the device is, for uplinks whose protocol carries it (the
         # webhook's, once per boot). The version defaults to the project's
         # (esphome: project: version) and the commit it was built from.
@@ -103,6 +126,19 @@ async def to_code(config):
             cg.add(setter(await cg.get_variable(config[key])))
     if CONF_TIME_ID in config:
         cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
+    vehicle = config.get(CONF_VEHICLE, {})
+    for key in (
+        CONF_FUEL_LEVEL,
+        CONF_EV_BATTERY,
+        CONF_ODOMETER,
+        CONF_FAULT_COUNT,
+        CONF_CHECK_ENGINE,
+        CONF_VIN,
+        CONF_FAULT_CODES,
+    ):
+        if key in vehicle:
+            setter = getattr(var, f"set_{key}")
+            cg.add(setter(await cg.get_variable(vehicle[key])))
     if CONF_MODEL in config:
         cg.add(var.set_model(config[CONF_MODEL]))
     firmware = config.get(CONF_FIRMWARE_VERSION, _firmware_version())

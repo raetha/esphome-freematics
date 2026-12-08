@@ -38,7 +38,7 @@ CONF_ON_VEHICLE_LISTEN_REQUEST = "on_vehicle_listen_request"
 CONF_ON_LOG_UPLOAD = "on_log_upload"
 
 # Bump when trackcodec::Record's layout changes, so stored files start afresh.
-RECORD_FORMAT = 5
+RECORD_FORMAT = 6
 
 TrackerUplink = tracker_uplink_ns.class_("TrackerUplink", cg.Component)
 FlushAction = tracker_uplink_ns.class_("FlushAction", automation.Action)
