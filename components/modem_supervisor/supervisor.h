@@ -31,8 +31,6 @@ struct Config {
   /// Restart the module the first time it answers after the microcontroller
   /// restarted while the module may have kept power (an update, a crash).
   bool restart_on_boot{true};
-  /// Testing only: restart it then after a power-on or wake too.
-  bool restart_on_power_on{false};
 };
 
 /// How the microcontroller started.
@@ -88,7 +86,7 @@ class Supervisor {
       if (this->stuck_restarts_ < UINT8_MAX)
         this->stuck_restarts_++;
     }
-    bool kept_power = this->how_ == Start::RESTART || this->config_.restart_on_power_on;
+    bool kept_power = this->how_ == Start::RESTART;
     plan.restart = (plan.first_answer && kept_power && this->config_.restart_on_boot) || plan.stuck;
     if (plan.restart)
       this->syncs_ = 0;

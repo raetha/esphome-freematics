@@ -1,6 +1,6 @@
 // Host harness for components/modem_supervisor/supervisor.h: reads one command
 // per line and prints one line per command.
-//   config <restart_after_ms> <restart_after_syncs> <first_registration_ms> <restart_on_boot> <restart_on_power_on>
+//   config <restart_after_ms> <restart_after_syncs> <first_registration_ms> <restart_on_boot>
 //   start <now> <power_on|wake|restart> <new_sim_saved>  -> "waiting <0|1> new_sim <0|1>"
 //   sync <now>                                         -> "first <0|1> restart <0|1> stuck <0|1> tries <n>"
 //   connect                                            -> "saved <0|1>"
@@ -17,12 +17,11 @@ int main() {
   while (std::scanf("%15s", cmd) == 1) {
     if (std::strcmp(cmd, "config") == 0) {
       modemsup::Config c;
-      unsigned syncs, boot, power_on;
-      if (std::scanf("%u %u %u %u %u", &c.restart_after_ms, &syncs, &c.first_registration_ms, &boot, &power_on) != 5)
+      unsigned syncs, boot;
+      if (std::scanf("%u %u %u %u", &c.restart_after_ms, &syncs, &c.first_registration_ms, &boot) != 4)
         return 2;
       c.restart_after_syncs = static_cast<uint8_t>(syncs);
       c.restart_on_boot = boot != 0;
-      c.restart_on_power_on = power_on != 0;
       s = modemsup::Supervisor(c);
       std::printf("-\n");
     } else if (std::strcmp(cmd, "start") == 0) {

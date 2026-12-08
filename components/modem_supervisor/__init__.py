@@ -14,7 +14,6 @@ DEPENDENCIES = ["modem"]
 CONF_MODEM_ID = "modem_id"
 CONF_RESTART_COMMAND = "restart_command"
 CONF_RESTART_ON_BOOT = "restart_on_boot"
-CONF_RESTART_ON_POWER_ON = "restart_on_power_on"
 CONF_RESTART_AFTER = "restart_after"
 CONF_RESTART_AFTER_SYNCS = "restart_after_syncs"
 CONF_FIRST_REGISTRATION_WAIT = "first_registration_wait"
@@ -45,7 +44,6 @@ CONFIG_SCHEMA = cv.Schema(
         # 3GPP's "reset the module" (TS 27.007 AT+CFUN, reset before setting)
         cv.Optional(CONF_RESTART_COMMAND, default="AT+CFUN=1,1"): _at_command,
         cv.Optional(CONF_RESTART_ON_BOOT, default=True): cv.boolean,
-        cv.Optional(CONF_RESTART_ON_POWER_ON, default=False): cv.boolean,
         cv.Optional(CONF_RESTART_AFTER, default="15min"): _off_or_time,
         cv.Optional(CONF_RESTART_AFTER_SYNCS, default=3): cv.int_range(min=0, max=50),
         cv.Optional(CONF_FIRST_REGISTRATION_WAIT, default="20min"): _off_or_time,
@@ -79,7 +77,6 @@ async def to_code(config):
                     config[CONF_FIRST_REGISTRATION_WAIT].total_milliseconds,
                 ),
                 ("restart_on_boot", config[CONF_RESTART_ON_BOOT]),
-                ("restart_on_power_on", config[CONF_RESTART_ON_POWER_ON]),
             )
         )
     )

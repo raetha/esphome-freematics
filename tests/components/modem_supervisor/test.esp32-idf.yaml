@@ -29,7 +29,6 @@ modem_supervisor:
   modem_id: cell
   restart_command: "AT+CFUN=1,1"
   restart_on_boot: true
-  restart_on_power_on: false
   restart_after: 15min
   restart_after_syncs: 3
   first_registration_wait: 20min

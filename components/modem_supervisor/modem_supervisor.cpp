@@ -44,13 +44,12 @@ void ModemSupervisor::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "Modem supervisor:\n"
                 "  Restart command: %s\n"
-                "  Restart on boot: %s%s\n"
+                "  Restart on boot: %s\n"
                 "  Restart after %u answers without a connection (0: never)\n"
                 "  Restart after %" PRIu32 " s without a connection (0: never)\n"
                 "  First registration wait: %" PRIu32 " s\n"
                 "  First answer commands: %u, settings: %u",
-                this->restart_command_, YESNO(c.restart_on_boot),
-                c.restart_on_power_on ? " (and after a power-on: testing)" : "", (unsigned) c.restart_after_syncs,
+                this->restart_command_, YESNO(c.restart_on_boot), (unsigned) c.restart_after_syncs,
                 c.restart_after_ms / 1000, c.first_registration_ms / 1000,
                 (unsigned) this->first_answer_commands_.size(), (unsigned) this->settings_.size());
 }

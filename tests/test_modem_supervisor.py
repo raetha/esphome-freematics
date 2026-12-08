@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(CXX is None, reason="no C++ compiler")
 # The board package's settings: restart after 15 minutes or 3 answers
 # without a connection, 20 minutes for a first registration, a restart at the
 # first answer after a restart the module may have stayed on through.
-DEFAULTS = f"config {15 * MIN} 3 {20 * MIN} 1 0"
+DEFAULTS = f"config {15 * MIN} 3 {20 * MIN} 1"
 
 
 @pytest.fixture(scope="module")
@@ -66,11 +66,9 @@ def test_restart_at_the_first_answer_only_when_the_module_may_have_kept_power(ru
         assert out[3]["first"] == 0 and out[3]["restart"] == 0, how
 
 
-def test_restart_on_boot_off_and_the_testing_switch(run):
-    off = run(f"config {15 * MIN} 3 {20 * MIN} 0 0", "start 0 restart 0", "sync 1000")
+def test_restart_on_boot_off(run):
+    off = run(f"config {15 * MIN} 3 {20 * MIN} 0", "start 0 restart 0", "sync 1000")
     assert off[2]["restart"] == 0
-    lose = run(f"config {15 * MIN} 3 {20 * MIN} 1 1", "start 0 wake 0", "sync 1000")
-    assert lose[2]["restart"] == 1
 
 
 def test_three_answers_without_a_connection_restart_it(run):
@@ -106,7 +104,7 @@ def test_a_drop_restarts_nothing_and_starts_the_count_again(run):
 def test_one_answer_without_a_connection_restarts_it_when_set_to_one(run):
     """The board package's setting: a restart after the first refused PPP start."""
     out = run(
-        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        f"config {15 * MIN} 1 {20 * MIN} 1",
         "start 0 wake 0",
         "sync 1000",
         "sync 2000",
@@ -118,7 +116,7 @@ def test_one_answer_without_a_connection_restarts_it_when_set_to_one(run):
 def test_a_modem_switched_off_starts_the_count_again(run):
     """Wi-Fi coming and going switches the modem off and on: no failed attempt."""
     out = run(
-        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        f"config {15 * MIN} 1 {20 * MIN} 1",
         "start 0 wake 0",
         "sync 1000",
         "check 2000 0 0",
@@ -162,7 +160,7 @@ def test_a_drop_arms_the_watchdog(run):
 
 def test_watchdog_off(run):
     out = run(
-        f"config 0 3 {20 * MIN} 1 0",
+        f"config 0 3 {20 * MIN} 1",
         "start 0 wake 0",
         "sync 1000",
         f"check {60 * MIN} 1 0",
@@ -197,7 +195,7 @@ def test_a_refused_connection_restarts_it_during_the_wait(run):
     wait held its restart.
     """
     out = run(
-        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        f"config {15 * MIN} 1 {20 * MIN} 1",
         "start 0 power_on 0",
         "sync 1000",
         "sync 2000",
@@ -208,7 +206,7 @@ def test_a_refused_connection_restarts_it_during_the_wait(run):
 
 def test_restarts_that_bring_no_connection_back_off(run):
     syncs = [f"sync {1000 * i}" for i in range(1, 40)]
-    out = run(f"config {15 * MIN} 1 {20 * MIN} 1 0", "start 0 wake 0", *syncs)
+    out = run(f"config {15 * MIN} 1 {20 * MIN} 1", "start 0 wake 0", *syncs)
     restarts = [i for i, o in enumerate(out[2:], start=1) if o["restart"]]
     # After 1 more answer, then 2, 4, 8, 16, and 16 from then on
     assert restarts == [2, 5, 10, 19, 36]
@@ -216,7 +214,7 @@ def test_restarts_that_bring_no_connection_back_off(run):
 
 def test_a_connection_ends_the_back_off(run):
     out = run(
-        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        f"config {15 * MIN} 1 {20 * MIN} 1",
         "start 0 wake 0",
         "sync 1000",
         "sync 2000",
@@ -235,7 +233,7 @@ def test_the_watchdogs_restart_starts_the_count_again(run):
     Restarting it again then could leave the SIM unread.
     """
     out = run(
-        f"config {15 * MIN} 1 {20 * MIN} 1 0",
+        f"config {15 * MIN} 1 {20 * MIN} 1",
         "start 0 wake 0",
         "sync 1000",
         f"check {1000 + 15 * MIN} 1 0",
@@ -268,7 +266,7 @@ def test_a_sim_still_new_waits_again_at_each_start_or_wake(run):
 
 
 def test_no_wait_when_it_is_off(run):
-    out = run(f"config {15 * MIN} 3 0 1 0", "start 0 power_on 0")
+    out = run(f"config {15 * MIN} 3 0 1", "start 0 power_on 0")
     assert out[1] == {"waiting": 0, "new_sim": 1}
 
 
