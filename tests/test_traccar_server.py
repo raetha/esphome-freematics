@@ -1,12 +1,11 @@
 """Optional: the encoder's packets against a real Traccar server.
 
-Skipped unless TRACCAR_UDP (Teltonika) or TRACCAR_FREEMATICS_UDP is set to
-host:port of a Traccar server with a device whose identifier is "test"
-(docs/development.md shows how to run one locally). Checks that Traccar
-acknowledges a time-only record, a single fix and a full 40-record batch in
-GH3000 and in codec 8, and answers a Freematics login. With TRACCAR_API set
-too (http://user:password@host:8082), checks what Traccar made of codec 8's
-values, with the device's model set to FMB003.
+Skipped unless TRACCAR_UDP is set to host:port of a Traccar server's Teltonika
+port with a device whose identifier is "test" (docs/development.md shows how
+to run one locally). Checks that Traccar acknowledges a time-only record, a
+single fix and a full 40-record batch in GH3000 and in codec 8. With
+TRACCAR_API set too (http://user:password@host:8082), checks what Traccar made
+of codec 8's values, with the device's model set to FMB003.
 """
 
 from __future__ import annotations
@@ -26,7 +25,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 CXX = shutil.which("g++") or shutil.which("c++")
 SERVER = os.environ.get("TRACCAR_UDP")
-FREEMATICS = os.environ.get("TRACCAR_FREEMATICS_UDP")  # host:port, e.g. 127.0.0.1:5170
 API = os.environ.get("TRACCAR_API")  # http://user:password@host:8082
 
 pytestmark = pytest.mark.skipif(CXX is None, reason="no C++ compiler")
@@ -141,24 +139,3 @@ def test_codec8_values_are_named_for_an_fmb_model(encode):
     # The car's values (OBD), with the names Traccar gives an FMB model's
     assert attributes["fuelLevel"] == 81 and attributes["hybridBatteryLevel"] == 51
     assert attributes["obdOdometer"] == 101070400 and attributes["faultCount"] == 2
-
-
-@pytest.mark.skipif(not FREEMATICS, reason="TRACCAR_FREEMATICS_UDP not set")
-def test_freematics_login_is_answered(tmp_path):
-    exe = tmp_path / "codec_cli"
-    subprocess.run(
-        [
-            CXX,
-            "-std=c++20",
-            "-I",
-            str(ROOT / "components" / "tracker_uplink"),
-            str(ROOT / "tests" / "cpp" / "codec_cli.cpp"),
-            "-o",
-            str(exe),
-        ],
-        check=True,
-    )
-    login = subprocess.run(
-        [str(exe)], input="login test 1234\n", capture_output=True, text=True
-    ).stdout.strip()
-    assert send(login.encode(), FREEMATICS).startswith(b"1#EV=1,RX=1,TS=1234*")

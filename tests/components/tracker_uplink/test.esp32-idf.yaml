@@ -45,11 +45,6 @@ tracker_uplink:
     host: traccar.example.com
     device_id: test-device
 
-  - id: tracking_text
-    protocol: freematics
-    host: traccar.example.com
-    device_id: test-device
-
   # Home Assistant's webhook, beside the tracking server
   - id: ha_uplink
     trip_tracker_id: trips

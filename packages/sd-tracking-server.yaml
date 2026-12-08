@@ -3,18 +3,30 @@
 # sends' worth (80 records). Without a card the uplink keeps max_queue (300) in
 # memory, as without this package.
 #
-# Needs sd-card.yaml and uplink-tracking-server.yaml; the device config loads the
-# components (external_components: components: [file_queue, ...]).
+# Brings the card with it. Needs uplink-tracking-server.yaml; the device
+# config loads the components (external_components: components: [sd_card,
+# file_queue, ...]).
+
+# The card itself, the same in every sd-* package (a test checks): ESPHome
+# merges the copies into one, and its pins come from the board package.
+spi:
+  id: sd_bus
+  clk_pin: ${sd_clk_pin}
+  mosi_pin: ${sd_mosi_pin}
+  miso_pin: ${sd_miso_pin}
+
+sd_card:
+  id: sd
+  spi_id: sd_bus
+  cs_pin: ${sd_cs_pin}
 
 substitutions:
   tracking_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving
-  tracking_store_writer_task: "true"   # write to the card from a task of its own; "false": from the main loop (tens of ms per record)
 
 file_queue:
   - id: tracking_store
     path: /sdcard/tracking.bin
     capacity: ${tracking_stored_records}
-    writer_task: ${tracking_store_writer_task}
 
 tracker_uplink:
   - id: !extend tracking

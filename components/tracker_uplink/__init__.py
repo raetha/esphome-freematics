@@ -1,7 +1,6 @@
 """Report one car's trips (trip_tracker) to a server: a tracking server
-(Traccar, say) over UDP (Teltonika's GH3000 or codec 8, or Freematics' text
-protocol), or Home Assistant's Freematics integration through a webhook
-(compact batches over HTTPS).
+(Traccar, say) over UDP (Teltonika's GH3000 or codec 8), or Home Assistant's
+Freematics integration through a webhook (compact batches over HTTPS).
 
 Each uplink samples the trips for its server (how often to record while
 moving, heartbeats while parked), keeps the records until the server has them,

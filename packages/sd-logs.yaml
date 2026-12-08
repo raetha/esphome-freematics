@@ -4,20 +4,31 @@
 # A "Clear log" button (Home Assistant, through the native API; disabled until
 # enabled there) empties it, so the next one read holds only what came after.
 #
-# Needs sd-card.yaml; the device config loads the component
-# (external_components: components: [file_logger, ...]).
+# Brings the card with it; the device config loads the
+# components (external_components: components: [sd_card, file_logger, ...]).
+
+# The card itself, the same in every sd-* package (a test checks): ESPHome
+# merges the copies into one, and its pins come from the board package.
+spi:
+  id: sd_bus
+  clk_pin: ${sd_clk_pin}
+  mosi_pin: ${sd_mosi_pin}
+  miso_pin: ${sd_miso_pin}
+
+sd_card:
+  id: sd
+  spi_id: sd_bus
+  cs_pin: ${sd_cs_pin}
 
 substitutions:
   sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   sd_log_max_size: 1MB      # two files at most: 2 MB
-  sd_log_flush: 10s         # how long lines may wait before they're safe on the card from a power cut (warnings and errors go at once); shorter for chasing a sudden stop
 
 file_logger:
   id: card_log
   path: /sdcard/esphome.log
   level: ${sd_log_level}
   max_size: ${sd_log_max_size}
-  flush_interval: ${sd_log_flush}
 
 button:
   - platform: template

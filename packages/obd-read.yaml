@@ -5,7 +5,7 @@
 # Volvo XC60 so far. docs/vehicle-data.md says how it's built and why.
 #
 # What it asks, and when:
-# - During a trip only (the car moving): obd_read_delay after the trip
+# - During a trip only (the car moving): a minute after the trip
 #   starts, then every obd_read_interval. Never parked, off or before
 #   sleeping, so no request wakes a sleeping car. (Voltage can't tell: a
 #   plug-in hybrid that's on read 12.6 to 13.3 V on the dongle.)
@@ -19,7 +19,7 @@
 #   to go by) once a trip, at its first reading. Any error answer stops all
 #   requests until the dongle restarts; a car that doesn't answer at all ends
 #   that reading only.
-# - On USB power (below obd_min_voltage) nothing is ever asked: the log says so
+# - On USB power (below the board's usb_voltage) nothing is ever asked: the log says so
 #   once.
 # - The VIN after each power-on (moving the dongle to another car means
 #   unplugging it), and the list of values the car has once per car, kept in
@@ -29,68 +29,66 @@
 # Home Assistant integration (trip_tracker's vehicle: below).
 
 substitutions:
-  obd_read_delay: "60"          # s: into a trip before the first reading
-  obd_read_interval: "300"      # s: then this often while the trip goes on
-  obd_min_voltage: "9.0"        # V: below, the dongle is on USB power and nothing is asked
+  obd_read_interval: "300"      # s: a reading this often during a trip (the first comes a minute in)
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
   # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
   # answer first, so one request most times), as a scan tool finds it. Or set
   # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
   # set, never tried: asking at the wrong bit rate puts errors on the bus).
   obd_protocol: auto
-  obd_entities_internal: "true"  # "false": the OBD values as ESPHome entities too (the native API configuration)
 
 freematics_link:
   obd_protocol: ${obd_protocol}
   obd:
     voltage: battery_voltage
-    min_voltage: ${obd_min_voltage}
+    min_voltage: ${usb_voltage}
 
 # The values go to the servers with each trip's stop (trip_tracker's vehicle:
 # the Home Assistant integration's sensors, Traccar's attributes), not as
 # ESPHome entities, which update only on Wi-Fi at home: internal, here for the
-# trip tracker and the log. obd_entities_internal: "false" shows them through
-# the native API (its configuration has no other way to show them).
+# trip tracker and the log. uplink-home-assistant.yaml shows them through the
+# native API (its configuration has no other way to show them), by setting
+# obd_entities_internal.
 sensor:
   - platform: freematics_link
     fuel_level:
       id: obd_fuel_level
       name: Fuel level
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
     hybrid_ev_battery:
       id: obd_ev_battery
       name: Hybrid or EV battery
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
     odometer:
       id: obd_odometer
       name: Odometer
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
     fault_count:
       id: obd_fault_count
       name: Fault codes stored
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
 
 binary_sensor:
   - platform: freematics_link
     check_engine:
       id: obd_check_engine
       name: Check engine light
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
 
 text_sensor:
   - platform: freematics_link
     vin:
       id: obd_vin
       name: VIN
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
     fault_codes:
       id: obd_fault_codes
       name: Fault codes
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
     pending_fault_codes:
       id: obd_pending_codes
       name: Pending fault codes
-      internal: ${obd_entities_internal}
+      internal: ${ obd_entities_internal | default(true) }
 
 trip_tracker:
   id: trips
@@ -131,7 +129,7 @@ interval:
           }
           if (id(obd_trip_since) == 0)
             id(obd_trip_since) = now | 1;
-          if (now - id(obd_trip_since) < ${obd_read_delay} * 1000u)
+          if (now - id(obd_trip_since) < 60 * 1000u)  // a minute into the trip
             return;
           if (id(obd_last_read) != 0 && now - id(obd_last_read) < ${obd_read_interval} * 1000u)
             return;

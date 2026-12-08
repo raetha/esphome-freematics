@@ -28,12 +28,14 @@ BEGIN = (
 )
 END = "  # End of the settings."
 
+# Set by one package for another, never by users: left out of the examples.
+INTERNAL = {"obd_entities_internal"}
+
 # A heading for each package's group of settings.
 TITLES = {
     "freematics-oneplus-b.yaml": (
-        "The device and the board: cellular module, GPS, beeps, logs"
+        "The device and the board: pins, cellular module, Wi-Fi, beeps, logs, trips"
     ),
-    "wifi-first.yaml": "Wi-Fi first",
     "uplink-tracking-server.yaml": (
         "A tracking server such as Traccar (uplink-tracking-server.yaml)"
     ),
@@ -44,9 +46,11 @@ TITLES = {
     "sd-tracking-server.yaml": (
         "SD card: the tracking server's records (sd-tracking-server.yaml)"
     ),
+    "sd-ha-webhook.yaml": ("SD card: Home Assistant's records (sd-ha-webhook.yaml)"),
     "sd-logs.yaml": "SD card: log (sd-logs.yaml)",
     "sd-logs-upload.yaml": "SD card: log upload (sd-logs-upload.yaml)",
     "wireguard.yaml": "WireGuard tunnel home (wireguard.yaml)",
+    "obd-read.yaml": "The car's own values over OBD-II (obd-read.yaml)",
     "standby.yaml": "Sleep while parked (standby.yaml)",
 }
 
@@ -60,7 +64,7 @@ def package_settings(path: Path) -> list[str]:
             continue
         if inside and line and not line.startswith(" "):
             break
-        if inside and line.strip():
+        if inside and line.strip() and _key(line.strip()) not in INTERNAL:
             lines.append(line)
     return lines
 
