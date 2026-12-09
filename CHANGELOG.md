@@ -58,6 +58,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- When two modules answer the same OBD request (a hybrid's controller beside the engine's), the highest value is kept: the Volvo's fuel level read 0 % when the module without it answered first.
 - No pending fault codes now reach Home Assistant as none (0), not unknown: the first "none" was never published, because it matched a text sensor's empty state before its first value.
 
 - A failed log chunk is logged in words (couldn't connect, the connection stopped taking data, timed out, no answer) and the upload's first line names the host it goes to (never the webhook's ID).
