@@ -55,6 +55,7 @@ enum class Command : uint8_t {
   OBD_CODES,        // 03: stored fault codes
   OBD_PENDING,      // 07: pending fault codes
   OBD_VIN,          // 0902: VIN
+  OBD_SPEED,        // 010D: vehicle speed (the check during a trip that stands still)
 #endif
 };
 
@@ -141,6 +142,24 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// Refused on USB power, in standby, or after an error
   /// answer (until the next restart).
   void obd_read(bool pending = true);
+
+  /// What the last check (obd_check) found.
+  struct ObdCheck {
+    uint16_t count;  // checks finished since boot: a new one changes it
+    bool answered;   // the car answered with a value
+    float speed_kmh;
+    float energy_percent;  // fuel level, or the hybrid/EV battery for a car without one
+    /// Switched off: no answer, or its fuel or battery reading 0 (as a car just
+    /// switched off answers).
+    bool off() const { return !this->answered || this->energy_percent == 0.0f; }
+  };
+  /// A short check while a trip stands still, two requests a second apart:
+  /// vehicle speed (010D), then fuel level (012F), or the hybrid/EV battery
+  /// (015B) for a car without one. Nothing is published; the result is
+  /// obd_check_result(). False when refused, as obd_read() is, or before a
+  /// first reading has found the car and the values it answers.
+  bool obd_check();
+  const ObdCheck &obd_check_result() const { return this->obd_check_; }
 #endif
 
  protected:
@@ -149,7 +168,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void handle_reply_(Command cmd, const char *reply);
   void handle_fix_(const char *reply);
 #ifdef USE_FREEMATICS_OBD
+  bool obd_can_ask_(bool quiet);
   void obd_send_next_();
+  void obd_check_done_();
   void obd_answer_(Command cmd, const char *reply);
   void obd_stop_(const char *why, const char *reply);
   bool obd_wants_status_() const;
@@ -240,6 +261,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_HYBRID,
     OBD_STEP_ODOMETER,
     OBD_STEP_DONE,
+    OBD_STEP_CHECK_SPEED,
+    OBD_STEP_CHECK_ENERGY,
+    OBD_STEP_CHECK_DONE,
   };
   static constexpr uint8_t OBD_LISTS = 6;  // 0100 to 01A0
   // What's kept in flash per car: its VIN and which PIDs it answers
@@ -279,6 +303,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_probing_{false};       // the 0100 in flight is the probe
   uint8_t obd_tries_{0};          // formats tried this pass without an answer
   bool obd_usb_logged_{false};
+  bool obd_checking_{false};  // the pass under way is a check
+  ObdCheck obd_check_{0, false, NAN, NAN};
 #endif
 };
 

@@ -11,6 +11,15 @@
 #   the stop keeps the values read on the move). Never parked, off or before
 #   sleeping, so no request wakes a sleeping car. (Voltage can't tell: a
 #   plug-in hybrid that's on read 12.6 to 13.3 V on the dongle.)
+# - While a trip stands still (a minute below moving speed, or a minute with
+#   no movement felt), a check once a minute: vehicle speed, and the fuel
+#   level (or a hybrid's or EV's battery for a car without one), two requests
+#   a second apart. A car at 0 km/h says it's stopped; one answering nothing,
+#   or 0 for its fuel or battery as a car just switched off does, is off, and
+#   isn't asked again that trip. Either way GPS drift (a parking garage) no
+#   longer keeps the trip going unless the car is felt moving, so the stop is
+#   dated when the car stopped. Without this package, GPS and the motion
+#   sensor decide alone.
 # - One request at a time, a second apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
 #   the co-processor's own search); read-only services only (01, 03, 07, 09).
@@ -108,6 +117,18 @@ globals:
   - id: obd_last_read            # loop time of this trip's last reading; 0: none yet
     type: uint32_t
     initial_value: "0"
+  - id: obd_last_check           # loop time of this trip's last check; 0: none yet
+    type: uint32_t
+    initial_value: "0"
+  - id: obd_checks_seen          # the last check result taken (obd_check_result().count)
+    type: uint16_t
+    initial_value: "0"
+  - id: obd_car_off              # a check found the car switched off this trip
+    type: bool
+    initial_value: "false"
+  - id: obd_said_moving          # loop time a check last found the car moving; 0: none this trip
+    type: uint32_t
+    initial_value: "0"
 
 interval:
   - interval: 10s
@@ -117,8 +138,39 @@ interval:
           if (!id(trips).is_moving()) {
             id(obd_trip_since) = 0;
             id(obd_last_read) = 0;
+            id(obd_last_check) = 0;
+            id(obd_car_off) = false;
+            id(obd_said_moving) = 0;
+            id(obd_checks_seen) = id(coproc_link).obd_check_result().count;
             return;
           }
+          // A check's answer: what the car says about standing still
+          const auto &check = id(coproc_link).obd_check_result();
+          if (check.count != id(obd_checks_seen)) {
+            id(obd_checks_seen) = check.count;
+            if (check.off()) {
+              id(obd_car_off) = true;  // not asked again this trip
+              id(trips).set_vehicle_still(true);
+            } else if (!std::isnan(check.speed_kmh)) {
+              id(trips).set_vehicle_still(check.speed_kmh < 1);
+              if (check.speed_kmh >= 1)
+                id(obd_said_moving) = now | 1;
+            }
+          }
+          // Standing still a minute, by GPS or by the motion sensor: a check a
+          // minute. (A smooth road may not be felt: once a check finds the car
+          // moving, the motion sensor alone asks again only 5 minutes later.)
+          uint32_t felt = id(trips).last_motion_ms();
+          bool unfelt = id(trips).has_motion_sensor() && (felt == 0 || now - felt >= 60 * 1000u) &&
+                        (id(obd_said_moving) == 0 || now - id(obd_said_moving) >= 5 * 60 * 1000u);
+          if (!id(obd_car_off) && (id(trips).still_s() >= 60 || unfelt) &&
+              (id(obd_last_check) == 0 || now - id(obd_last_check) >= 60 * 1000u)) {
+            if (id(coproc_link).obd_check())
+              id(obd_last_check) = now | 1;
+            return;
+          }
+          if (id(obd_car_off))
+            return;  // no reading from a car that's off
           // Standing still a minute or more: likely parked, the stop not yet
           // decided. The Volvo still answers then, with 0 for its fuel level
           // and battery (2026-12-08): the trip keeps the values read on the

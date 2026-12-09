@@ -67,6 +67,8 @@ static const char *command_text(Command cmd) {
       return "07\r";
     case Command::OBD_VIN:
       return "0902\r";
+    case Command::OBD_SPEED:
+      return "010D\r";
     case Command::OBD_SUPPORTED:
       return "0100\r";  // send_() picks the list
 #endif
@@ -487,35 +489,72 @@ void FreematicsLink::handle_fix_(const char *reply) {
 }
 
 #ifdef USE_FREEMATICS_OBD
-void FreematicsLink::obd_read(bool pending) {
-  if (pending)
-    this->obd_pending_due_ = true;
+// Whether the car may be asked now (quiet: say why not only at debug level).
+bool FreematicsLink::obd_can_ask_(bool quiet) {
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
-    return;
+    return false;
   if (this->obd_stopped_) {
-    ESP_LOGI(TAG, "OBD: not asking the car: an earlier answer was an error (until the next restart)");
-    return;
+    if (!quiet)
+      ESP_LOGI(TAG, "OBD: not asking the car: an earlier answer was an error (until the next restart)");
+    return false;
   }
   float volts = this->obd_voltage_ != nullptr ? this->obd_voltage_->state : NAN;
   if (std::isnan(volts)) {
-    ESP_LOGI(TAG, "OBD: not asking the car: no 12 V reading yet");
-    return;
+    if (!quiet)
+      ESP_LOGI(TAG, "OBD: not asking the car: no 12 V reading yet");
+    return false;
   }
   if (volts < this->obd_min_voltage_) {
     // On USB there's no car to answer: say why once, then stay quiet
     if (!this->obd_usb_logged_)
       ESP_LOGI(TAG, "OBD: not asking: the dongle is powered over USB (%.1f V), not the OBD port", volts);
     this->obd_usb_logged_ = true;
-    return;
+    return false;
   }
   if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&
       this->state_ != State::GNSS_RESTARTING) {
-    ESP_LOGI(TAG, "OBD: not asking: the co-processor link isn't running (starting or in standby)");
-    return;
+    if (!quiet)
+      ESP_LOGI(TAG, "OBD: not asking: the co-processor link isn't running (starting or in standby)");
+    return false;
   }
-  ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", volts);
+  return true;
+}
+
+void FreematicsLink::obd_read(bool pending) {
+  if (pending)
+    this->obd_pending_due_ = true;
+  if (!this->obd_can_ask_(false))
+    return;
+  ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", this->obd_voltage_->state);
+  this->obd_checking_ = false;
   this->obd_pass_ = ObdStep::OBD_STEP_RESET;
   this->obd_next_at_ = now_ms();
+}
+
+bool FreematicsLink::obd_check() {
+  // Only a car already found on its bus, whose values are known: a check
+  // never searches for the bus
+  if (!this->obd_found_ || this->obd_car_.list_count == 0 || !this->obd_can_ask_(true))
+    return false;
+  this->obd_check_.answered = false;
+  this->obd_check_.speed_kmh = NAN;
+  this->obd_check_.energy_percent = NAN;
+  this->obd_checking_ = true;
+  this->obd_pass_ = ObdStep::OBD_STEP_RESET;
+  this->obd_next_at_ = now_ms();
+  return true;
+}
+
+void FreematicsLink::obd_check_done_() {
+  this->obd_checking_ = false;
+  this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+  this->obd_check_.count++;
+  ESP_LOGI(TAG, "OBD check: speed %.0f km/h, %s %.0f %%: %s", this->obd_check_.speed_kmh,
+           ::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x2F)
+               ? LOG_STR_LITERAL("fuel level")
+               : LOG_STR_LITERAL("hybrid/EV battery"),
+           this->obd_check_.energy_percent,
+           this->obd_check_.off() ? LOG_STR_LITERAL("switched off") : LOG_STR_LITERAL("on"));
 }
 
 bool FreematicsLink::obd_wants_status_() const {
@@ -561,7 +600,7 @@ void FreematicsLink::obd_send_next_() {
       case ObdStep::OBD_STEP_PROBE:
         // auto: once a boot (a wake may be in another car), 0100 says whether
         // the car answers on this format, as ISO 15765-4's own start-up asks
-        this->obd_pass_ = ObdStep::OBD_STEP_VIN;
+        this->obd_pass_ = this->obd_checking_ ? ObdStep::OBD_STEP_CHECK_SPEED : ObdStep::OBD_STEP_VIN;
         if (this->obd_found_)
           continue;
         this->obd_probing_ = true;
@@ -629,6 +668,25 @@ void FreematicsLink::obd_send_next_() {
         ESP_LOGI(TAG, "OBD: values read");
         this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
         return;
+      case ObdStep::OBD_STEP_CHECK_SPEED:
+        this->obd_pass_ = ObdStep::OBD_STEP_CHECK_ENERGY;
+        if (!::freematics::obd_pid_supported(lists, count, 0x0D))
+          continue;
+        this->send_(Command::OBD_SPEED);
+        return;
+      case ObdStep::OBD_STEP_CHECK_ENERGY:
+        this->obd_pass_ = ObdStep::OBD_STEP_CHECK_DONE;
+        if (::freematics::obd_pid_supported(lists, count, 0x2F)) {
+          this->send_(Command::OBD_FUEL);
+        } else if (::freematics::obd_pid_supported(lists, count, 0x5B)) {
+          this->send_(Command::OBD_HYBRID);
+        } else {
+          continue;
+        }
+        return;
+      case ObdStep::OBD_STEP_CHECK_DONE:
+        this->obd_check_done_();
+        return;
     }
   }
 }
@@ -639,6 +697,8 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
   ESP_LOGW(TAG, "OBD: %s (\"%s\"); no more requests until the next restart", why, reply);
   this->obd_stopped_ = true;
   this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+  if (this->obd_checking_)
+    this->obd_check_done_();  // a car that won't answer: as good as off
 }
 
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
@@ -664,6 +724,21 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     return;
   }
   bool none = kind == ::freematics::ObdReply::OBD_REPLY_NO_DATA;
+  if (this->obd_checking_) {
+    // Kept for the trip tracker, not published: a car just switched off answers 0
+    uint8_t pid = cmd == Command::OBD_SPEED ? 0x0D : cmd == Command::OBD_FUEL ? 0x2F : 0x5B;
+    uint8_t len = 0;
+    const uint8_t *d = none ? nullptr : ::freematics::obd_pid_data(msgs, pid, &len);
+    if (d != nullptr && len >= 1) {
+      this->obd_check_.answered = true;
+      if (pid == 0x0D) {
+        this->obd_check_.speed_kmh = d[0];
+      } else {
+        this->obd_check_.energy_percent = d[0] * 100.0f / 255.0f;
+      }
+    }
+    return;
+  }
   switch (cmd) {
     case Command::OBD_VIN: {
       this->obd_vin_check_ = false;

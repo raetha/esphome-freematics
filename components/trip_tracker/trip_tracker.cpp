@@ -145,6 +145,15 @@ bool TripTracker::has_motion_sensor() const {
 #endif
 }
 
+void TripTracker::set_vehicle_still(bool still) {
+  if (!this->detector_.moving() || this->detector_.vehicle_still() == still)
+    return;
+  this->detector_.set_vehicle_still(still);
+  ESP_LOGI(TAG, "%s",
+           still ? LOG_STR_LITERAL("The car says it stands still: GNSS speed alone no longer keeps the trip going")
+                 : LOG_STR_LITERAL("The car says it's moving"));
+}
+
 uint32_t TripTracker::still_s() const {
   uint32_t t;
   if (!this->detector_.moving() || this->detector_.going() || !this->now(&t))

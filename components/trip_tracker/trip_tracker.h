@@ -138,6 +138,12 @@ class TripTracker : public Component {
   }
 
   bool is_moving() const { return this->detector_.moving(); }
+  /// What the car itself says (OBD) while a trip stands still: still
+  /// (stopped, or switched off), or moving. While it says still, GNSS fixes
+  /// at moving speed don't keep the trip going unless the car is felt moving,
+  /// so drift (a parking garage) doesn't hold its stop back. Ignored when
+  /// parked; cleared when a trip starts or stops.
+  void set_vehicle_still(bool still);
   /// Seconds the trip under way has stood still (below moving speed); 0 while
   /// it moves or parked.
   uint32_t still_s() const;

@@ -31,6 +31,7 @@
 //     then n lines: fix <time> <speed> <course> | at <time> <speed> <course> <lat> <lon> | tick <time>
 //       | car <time> <0|1> (whether a trip may start; prints NONE)
 //       | felt <time> <0|1> (whether the car is felt moving: creeping goes on; prints NONE)
+//       | still <time> <0|1> (whether the car says it stands still, OBD; prints NONE)
 //       | note <time> (something else recorded then, an impact; prints NONE)
 //       | last <time> (prints the last stop's time, and "parked" when a parked record went with it)
 //       | resume <time> (a trip was under way before a restart; prints NONE)
@@ -403,6 +404,11 @@ int main() {
           unsigned on;
           std::scanf("%u", &on);
           tr.set_creeping(on != 0);
+          d = Decision::NONE;
+        } else if (!std::strcmp(kind, "still")) {
+          unsigned on;
+          std::scanf("%u", &on);
+          tr.set_vehicle_still(on != 0);
           d = Decision::NONE;
         } else if (!std::strcmp(kind, "car")) {
           unsigned on;

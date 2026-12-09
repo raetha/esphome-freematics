@@ -772,6 +772,60 @@ def test_creeping_speed_alone_is_not_driving(cli):
     assert stop_times(events, out) == [200]
 
 
+def test_drift_after_the_car_says_still_does_not_keep_the_trip(cli):
+    """A parking garage: GNSS drift at moving speed, the car not felt moving.
+    Once the car says it stands still (OBD), the drift no longer counts, and the
+    stop comes the stop delay after the car stopped; without it the drift holds
+    the stop back."""
+    # Stopped at 20; ("car", 12, 0): no new trip from the drift
+    drive = [("fix", 0, 0, 0), ("fix", 10, 30, 90), ("felt", 11, 0), ("car", 12, 0)]
+    drive += [("fix", 20, 1, 90), ("fix", 40, 1, 90)]
+    drift = [("fix", t, 7, 90) for t in range(100, 700, 120)]  # every 2 minutes
+    drift += [("fix", t, 1, 90) for t in range(700, 1200, 20)]
+    assert stop_times(drift, track(cli, drive + drift)[len(drive) :]) == [
+        880
+    ]  # 180 s after the last drift (580), at the next fix
+    events = drive + [("still", 60, 1)] + drift
+    out = track(cli, events)
+    assert stop_times(events, out) == [
+        220
+    ]  # the first fix 180 s after the car stopped (20)
+
+
+def test_the_car_felt_moving_after_saying_still_drives_on(cli):
+    """A car that says it stopped, then drives off (felt moving): its fixes
+    count again, and the trip goes on."""
+    events = [
+        ("fix", 0, 0, 0),
+        ("fix", 10, 30, 90),
+        ("felt", 11, 0),
+        ("fix", 20, 1, 90),
+    ]
+    events += [("still", 80, 1), ("fix", 100, 20, 90)]  # not felt: drift
+    events += [
+        ("felt", 110, 1),
+        ("fix", 120, 20, 90),
+        ("felt", 130, 0),
+    ]  # felt: counts, and clears it
+    events += [
+        ("fix", t, 20, 90) for t in range(200, 900, 100)
+    ]  # a smooth road, not felt
+    out = track(cli, events)
+    assert stop_times(events, out) == []
+
+
+def test_the_car_saying_it_moves_clears_still(cli):
+    events = [
+        ("fix", 0, 0, 0),
+        ("fix", 10, 30, 90),
+        ("felt", 11, 0),
+        ("fix", 20, 1, 90),
+    ]
+    events += [("still", 80, 1), ("still", 140, 0)]
+    events += [("fix", t, 20, 90) for t in range(200, 900, 100)]
+    assert stop_times(events, track(cli, events)) == []
+
+
 def test_trip_starts_only_while_the_car_is_on(cli):
     """Drift with the car off starts no trip; once it's on, the count starts."""
     lat, lon = PARKED

@@ -28,6 +28,16 @@ Install the integration's newest test build, uncomment `packages/uplink-ha-firmw
 
 **Send back:** the log from the request to the restart, how long the download took, the update entity's states, and whether `config/compact_gps_tracker/<entry ID>/firmware.deflate` is gone once the dongle runs the new build.
 
+## 3. Trips refined by OBD (the Volvo)
+
+With `obd-read.yaml` on, as now. Park somewhere GPS drifts (a parking garage, the hospital's), switch the car off and leave it.
+
+1. Look for "OBD check: speed 0 km/h, fuel level 0 %: switched off" (or the hybrid battery) a minute or two after parking, then "The car says it stands still", and the trip's stop about 5 minutes after the car stopped, dated when it stopped, even with fixes at 6 km/h or more in between.
+2. At a long light or in a queue (a minute or more), the check says "on" at 0 km/h, and the trip goes on once the car drives off (felt moving).
+3. On a long smooth road, no check at all, or one every 5 minutes at most if the motion sensor feels nothing.
+
+**Send back:** the log of the drive, and Traccar's and Home Assistant's trips for it.
+
 ## Done
 
 Results in [plan.md](plan.md) → Log; each test's full steps are in this file's history (`git log -p docs/bench-tests.md`).

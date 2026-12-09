@@ -157,7 +157,9 @@ def test_obd_values(cli):
         "pid A6 41 A6 00 01 E2 40",
         "pid 5B NO DATA",
         "pid 2F 41 0D 00",
-    ) == ["7B", "00 01 E2 40", "none", "none"]
+        "pid 0D 41 0D 00",  # vehicle speed, for the check while a trip stands still
+        "pid 0D 41 0D 32",
+    ) == ["7B", "00 01 E2 40", "none", "none", "00", "32"]
 
 
 def test_obd_supported(cli):

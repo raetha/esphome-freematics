@@ -137,6 +137,13 @@ class TripDetector {
   /// Whether the car has been felt moving lately (the motion sensor): a trip
   /// under way then goes on through fixes at creeping speed.
   void set_creeping(bool felt) { this->felt_moving_ = felt; }
+  /// What the car itself says (OBD), on a trip: still (stopped, or switched
+  /// off) or moving. While it says still, a fix at moving speed counts only
+  /// while the car is felt moving (GNSS drift in a garage doesn't keep the trip
+  /// going); the first fix that counts so, or the car saying it moves, ends
+  /// that. Cleared when a trip starts or stops.
+  void set_vehicle_still(bool still) { this->vehicle_still_ = still; }
+  bool vehicle_still() const { return this->vehicle_still_; }
   /// The trip's last fix at moving speed, or creeping speed while felt moving
   /// (Unix seconds): the stop delay counts from it.
   uint32_t last_moving() const { return this->last_fast_; }
@@ -154,20 +161,27 @@ class TripDetector {
     this->last_fast_ = last_fast;
     // When it stopped isn't known: just after its last moving fix, until a fix says it's moving
     this->still_since_ = last_fast + 1;
+    this->vehicle_still_ = false;
   }
   /// The trip under way ended without a stop from this detector (it ended
   /// while the device was off): parked again.
-  void abandon() { this->moving_ = false; }
+  void abandon() {
+    this->moving_ = false;
+    this->vehicle_still_ = false;
+  }
 
   /// A valid fix at time now (Unix seconds). Without a position (NaN), only
   /// the speed decides a trip's start.
   Trip on_fix(uint32_t now, float speed_kmh, float latitude = NAN, float longitude = NAN) {
-    bool is_fast = this->fast(speed_kmh);
+    // The car says it stands still: only a fix while it's felt moving counts
+    bool drift = this->moving_ && this->vehicle_still_ && !this->felt_moving_;
+    bool is_fast = this->fast(speed_kmh) && !drift;
     bool creeping = this->moving_ && this->felt_moving_ && speed_kmh >= this->config_.creep_speed_kmh;
     this->going_ = is_fast || creeping;
     if (this->going_) {
       this->last_fast_ = now;
       this->still_since_ = 0;
+      this->vehicle_still_ = false;
     } else if (this->moving_ && this->still_since_ == 0) {
       this->still_since_ = now;
     }
@@ -180,6 +194,7 @@ class TripDetector {
         this->moving_ = true;
         this->fast_fixes_ = 0;
         this->still_since_ = 0;
+        this->vehicle_still_ = false;
         return Trip::START;
       }
       return Trip::NONE;
@@ -189,6 +204,7 @@ class TripDetector {
     // confirms the stop for servers that wait for it (Traccar: 300 s)
     if (!this->going_ && this->still_since_ != 0 && elapsed(now, this->still_since_) >= this->config_.stop_delay_s) {
       this->moving_ = false;
+      this->vehicle_still_ = false;
       this->anchor_(now, latitude, longitude);
       return Trip::STOP;
     }
@@ -220,6 +236,7 @@ class TripDetector {
   bool can_start_{true};
   bool felt_moving_{false};
   bool going_{false};
+  bool vehicle_still_{false};
   uint32_t still_since_{0};  // a trip under way: the first fix since its last moving one; 0: moving
   uint8_t fast_fixes_{0};
   uint32_t last_fast_{0};
