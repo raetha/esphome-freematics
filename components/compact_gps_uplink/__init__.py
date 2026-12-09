@@ -9,6 +9,7 @@ An uplink (tracker_uplink) with a Compact GPS transport.
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import esp32, socket
+from esphome.components.esphome import ota as esphome_ota
 from esphome.components.tracker_uplink import (
     CONF_TRANSPORT_ID,
     UPLINK_SCHEMA,
@@ -22,7 +23,7 @@ from esphome.types import ConfigType
 DOMAIN = "compact_gps_uplink"
 CODEOWNERS = ["@raetha"]
 DEPENDENCIES = ["network", "trip_tracker"]
-AUTO_LOAD = ["tracker_uplink", "socket"]
+AUTO_LOAD = ["tracker_uplink", "socket", "watchdog"]
 MULTI_CONF = True
 
 CONF_LOG = "log"
@@ -45,6 +46,16 @@ def _validate(config: ConfigType) -> ConfigType:
         raise cv.Invalid("compact_gps_uplink needs an ESP32")
     socket.consume_sockets(1, DOMAIN, socket.SocketType.TCP)(config)
     return config
+
+
+def _final_validate(config: ConfigType) -> ConfigType:
+    # The installer uses ESPHome's native OTA inflater, compiled only with it
+    if config[CONF_FIRMWARE_UPDATES] and "ota/esphome" not in CORE.loaded_platforms:
+        raise cv.Invalid(f"'{CONF_FIRMWARE_UPDATES}' needs 'ota: - platform: esphome'")
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 CONFIG_SCHEMA = cv.All(
@@ -78,4 +89,6 @@ async def to_code(config: ConfigType) -> None:
         # Sends the running image's ID and installs the image the integration
         # offers: only when asked for, as it costs flash and memory
         cg.add_define("USE_COMPACT_GPS_FIRMWARE")
+        # Installs with the native OTA's inflater and the OTA backend
+        esphome_ota.enable_deflate()
     await new_uplink(config, transport)

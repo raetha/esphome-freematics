@@ -30,11 +30,13 @@ using namespace tracker_uplink;  // the request bits
 /// Whether the server asks for a firmware update, and over which networks.
 enum class UpdateWanted : uint8_t { NONE, ANY_NETWORK, WIFI_ONLY };
 
-/// A firmware image the server offers: where to download it and its MD5.
+/// A firmware image the server offers: where to download it (deflated), and
+/// the MD5 and size of the image once inflated.
 struct FirmwareOffer {
   static constexpr size_t URL_MAX = 160;
   char url[URL_MAX + 1];
   char md5[33];
+  uint32_t size;
 };
 #endif
 
@@ -74,7 +76,7 @@ class WebhookPoster {
   int take_result(char *answer = nullptr);
 #ifdef USE_COMPACT_GPS_FIRMWARE
   // The answer to a request for a firmware image's link: its letters, then "<md5> <url>"
-  static constexpr size_t ANSWER_MAX = 16 + 33 + FirmwareOffer::URL_MAX;
+  static constexpr size_t ANSWER_MAX = 16 + 33 + 10 + FirmwareOffer::URL_MAX;
 #else
   static constexpr size_t ANSWER_MAX = 15;
 #endif
@@ -163,6 +165,10 @@ class CompactGpsTransport final : public Transport {
   bool fetch_offer();
   const FirmwareOffer *firmware_offer() const { return this->offer_.get(); }
   void drop_offer() { this->offer_.reset(); }
+  /// Downloads the offered image and installs it with ESPHome's OTA inflater,
+  /// then restarts. Blocks the loop until done; false when it failed (the offer
+  /// is dropped, so the next try asks again) or the log upload comes first.
+  bool install_firmware();
   bool release() {
 #ifdef USE_FILE_LOGGER
     if (this->log_wanted_ || this->upload_.active)

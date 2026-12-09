@@ -396,9 +396,12 @@ inline uint8_t compact_requests(const char *answer) {
 }
 
 /// The firmware image offered on an answer's second line: "<MD5 in 32 hex
-/// digits> <https URL>". md5 gets the digits (33 bytes, nul-terminated), url
-/// and url_len the URL's place in the answer. False when there's no such line.
-inline bool compact_update_offer(const char *answer, char *md5, const char **url, size_t *url_len) {
+/// digits> <size> <https URL>", the MD5 and size of the image as it's
+/// installed, the URL's download raw-deflated (a 4 KB window: what ESPHome's
+/// OTA inflater takes). md5 gets the digits (33 bytes, nul-terminated), size
+/// the size, url and url_len the URL's place in the answer. False when there's
+/// no such line.
+inline bool compact_update_offer(const char *answer, char *md5, uint32_t *size, const char **url, size_t *url_len) {
   const char *line = std::strchr(answer, '\n');
   if (line == nullptr)
     return false;
@@ -411,9 +414,17 @@ inline bool compact_update_offer(const char *answer, char *md5, const char **url
     md5[i] = c;
   }
   md5[32] = '\0';
-  if (line[32] != ' ' || std::strncmp(line + 33, "https://", 8) != 0)
+  if (line[32] != ' ')
     return false;
-  const char *start = line + 33;
+  const char *p = line + 33;
+  uint32_t n = 0;
+  int digits = 0;
+  for (; *p >= '0' && *p <= '9' && digits < 9; p++, digits++)
+    n = n * 10 + static_cast<uint32_t>(*p - '0');
+  if (digits == 0 || n == 0 || *p != ' ' || std::strncmp(p + 1, "https://", 8) != 0)
+    return false;
+  *size = n;
+  const char *start = p + 1;
   const char *end = start;
   while (*end > ' ')
     end++;

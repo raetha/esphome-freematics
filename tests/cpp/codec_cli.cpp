@@ -19,7 +19,7 @@
 //   base64 <hex>  -> the base64 text of those bytes
 //   stream <head hex> <fill hex> <piece> -> the same text sent in pieces of <piece> bytes, as the webhook does
 //   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty; "|" stands for a line break)
-//   offer <answer>  -> the firmware offer on its second line: "<md5>|<url>", or "none" ("|": a line break)
+//   offer <answer>  -> the firmware offer on its second line: "<md5>|<size>|<url>", or "none" ("|": a line break)
 //   image <id>  -> nothing; the next compact batch carries the image ID with the identity
 //   logheader <file> <offset> <size>  -> a log chunk's header, as hex
 //   logfresh  -> the file byte of a fresh chunk of file 1, as hex
@@ -202,10 +202,11 @@ int main() {
         std::printf("%u\n", (unsigned) compact_requests(text));
       } else {
         char md5[33];
+        uint32_t size = 0;
         const char *url = nullptr;
         size_t url_len = 0;
-        if (compact_update_offer(text, md5, &url, &url_len)) {
-          std::printf("%s|%.*s\n", md5, static_cast<int>(url_len), url);
+        if (compact_update_offer(text, md5, &size, &url, &url_len)) {
+          std::printf("%s|%u|%.*s\n", md5, (unsigned) size, static_cast<int>(url_len), url);
         } else {
           std::printf("none\n");
         }

@@ -39,6 +39,10 @@ file_logger:
 trip_tracker:
   id: trips
 
+# firmware_updates installs with the native OTA's inflater
+ota:
+  - platform: esphome
+
 compact_gps_uplink:
   - id: ha_uplink
     transport_id: ha_compact

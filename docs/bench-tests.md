@@ -21,11 +21,12 @@ The Volvo's 12-04 to 12-06 card log covered the rest of this test (cellular, sle
 Install the integration's newest test build, uncomment `packages/uplink-ha-firmware.yaml` in the device config, and install that once with Device Builder. After the dongle's next batch, its device has a Firmware update entity.
 
 1. Build the same config again in Device Builder (any change shows, a new build time is enough), Download → "OTA format", and upload it in the integration's options (Configure), cellular off.
-2. Install from the update entity while the car is parked somewhere with Wi-Fi the dongle knows (the office's). Look for "Home Assistant asks for a firmware update, over Wi-Fi", "Downloading the firmware update over Wi-Fi", the restart, and the entity no longer in progress with the new build time as installed.
+2. Install from the update entity while the car is parked somewhere with Wi-Fi the dongle knows (the office's). Look for "Home Assistant asks for a firmware update, over Wi-Fi", "Downloading the firmware update over Wi-Fi", "Firmware update installed: ... bytes from ... downloaded", the restart, and the entity no longer in progress with the new build time as installed.
 3. Roll back: upload the build from before step 1 and install it the same way.
 4. On cellular only, with the option off: the dongle logs that it's asked, and downloads nothing until it's on Wi-Fi.
+5. A cut download: start an install, and switch the Wi-Fi off (or move out of range) partway. Look for "Firmware update failed: the download was cut short" and the dongle running its old image; it tries again 30 minutes later.
 
-**Send back:** the log from the request to the restart, how long the download took, the update entity's states, and whether `config/freematics/<entry ID>/firmware.bin` is gone once the dongle runs the new build.
+**Send back:** the log from the request to the restart, how long the download took, the update entity's states, and whether `config/compact_gps_tracker/<entry ID>/firmware.deflate` is gone once the dongle runs the new build.
 
 ## Done
 

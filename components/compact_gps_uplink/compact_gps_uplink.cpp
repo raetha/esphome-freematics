@@ -336,9 +336,10 @@ void CompactGpsTransport::take_offer_(const char *answer) {
   if (this->update_wanted_ == UpdateWanted::NONE)
     return;
   char md5[33];
+  uint32_t size = 0;
   const char *url = nullptr;
   size_t url_len = 0;
-  if (!::trackcodec::compact_update_offer(answer, md5, &url, &url_len) || url_len > FirmwareOffer::URL_MAX) {
+  if (!::trackcodec::compact_update_offer(answer, md5, &size, &url, &url_len) || url_len > FirmwareOffer::URL_MAX) {
     ESP_LOGW(TAG, "Home Assistant's link to the firmware image can't be read");
     return;
   }
@@ -347,6 +348,7 @@ void CompactGpsTransport::take_offer_(const char *answer) {
   std::copy_n(url, url_len, this->offer_->url);
   this->offer_->url[url_len] = '\0';
   std::copy_n(md5, sizeof(md5), this->offer_->md5);
+  this->offer_->size = size;
 }
 #endif
 

@@ -1094,24 +1094,31 @@ def test_compact_carries_the_image_with_the_identity(cli):
 def test_firmware_offer_in_the_answer(cli):
     """A batch's answer asks for an update with a letter (U any network, W
     Wi-Fi only); the answer to the dongle's request for the link has the
-    letter, then "<md5> <url>" on a second line."""
+    letter, then "<md5> <size> <url>" on a second line: the MD5 and size of
+    the image as installed, the download deflated."""
     md5 = "0123456789abcdef0123456789abcdef"
-    url = "https://example.ui.nabu.casa/api/freematics/firmware/abc123"
+    url = "https://example.ui.nabu.casa/api/compact_gps_tracker_firmware/abc123"
     lines = [
-        f"requests AU|{md5}~{url}",
-        f"requests W|{md5}~{url}",
-        f"offer AU|{md5}~{url}",
-        f"offer U|{md5}~{url}~trailing",
+        f"requests AU|{md5}~1177291~{url}",
+        f"requests W|{md5}~1177291~{url}",
+        f"offer AU|{md5}~1177291~{url}",
+        f"offer U|{md5}~1177291~{url}~trailing",
         "offer AL",
-        f"offer U|{md5.upper()}~{url}",
-        f"offer U|{md5}~http://example/firmware",
-        f"offer U|{md5[:31]}~{url}",
+        f"offer U|{md5.upper()}~1177291~{url}",
+        f"offer U|{md5}~1177291~http://example/firmware",
+        f"offer U|{md5[:31]}~1177291~{url}",
+        f"offer U|{md5}~{url}",
+        f"offer U|{md5}~0~{url}",
+        f"offer U|{md5}~1234567890~{url}",
     ]
     assert cli("\n".join(lines) + "\n") == [
         "5",
         "8",
-        f"{md5}|{url}",
-        f"{md5}|{url}",
+        f"{md5}|1177291|{url}",
+        f"{md5}|1177291|{url}",
+        "none",
+        "none",
+        "none",
         "none",
         "none",
         "none",
