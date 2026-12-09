@@ -82,7 +82,7 @@ class TeltonikaTransport final : public UdpTransport {
   int read_ack_();
 
   ::trackcodec::Codec codec_{::trackcodec::CODEC_AUTO};
-  ::trackcodec::LastPosition last_position_;  // for codec 8 records without one
+  ::trackcodec::LastPosition last_position_;  // repeated by records without one
   ::trackcodec::AckWindow window_;
   size_t acked_{0};  // records the last ACKED covered
   uint32_t ack_timeout_{30000};

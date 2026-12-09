@@ -107,11 +107,13 @@ inline size_t io_bytes(const Record &r, uint8_t *ids, uint8_t *values) {
   return n;
 }
 
-// Bytes a record takes in a packet.
-inline size_t record_size(const Record &r) {
+// Bytes a record takes in a packet; repeat: a record without a position
+// repeats the last one sent (no altitude).
+inline size_t record_size(const Record &r, bool repeat = false) {
   size_t n = 4 + 1;  // time, global mask
-  if (r.has_location)
-    n += 1 + 8 + 1 + 1 + 1 + (r.has_altitude ? 2 : 0);  // location mask, lat/lon, altitude, course, speed, sats
+  if (r.has_location || repeat)
+    n +=
+        1 + 8 + 1 + 1 + 1 + (r.has_location && r.has_altitude ? 2 : 0);  // mask, lat/lon, altitude, course, speed, sats
   uint8_t ids[4], values[4];
   size_t bytes = io_bytes(r, ids, values);
   if (bytes > 0)
@@ -146,8 +148,8 @@ static constexpr uint16_t FMB_HYBRID_BATTERY = 57;  // 1 byte: %, (Traccar: hybr
 static constexpr uint16_t FMB_OBD_ODOMETER = 87;    // 4 bytes: m (Traccar: obdOdometer)
 static constexpr uint16_t FMB_FUEL_LEVEL = 89;      // 1 byte: % (Traccar: fuel level)
 
-/// The last position a codec 8 packet carried: a record without one repeats
-/// it with no satellites (invalid), as Teltonika's trackers do without a fix.
+/// The last position a packet carried: a record without one repeats it with no
+/// satellites (invalid), as Teltonika's trackers do without a fix.
 struct LastPosition {
   bool known{false};
   float latitude{0};
@@ -233,10 +235,17 @@ inline size_t codec8_record_size(const Record &r, bool extended) {
 }
 
 // Size of a packet carrying records[0..count): header, records, trailing count.
-inline size_t packet_size(size_t id_len, const Record *records, size_t count, Codec codec = CODEC_GH3000) {
+inline size_t packet_size(size_t id_len, const Record *records, size_t count, Codec codec = CODEC_GH3000,
+                          bool last_known = false) {
   size_t n = header_size(id_len) + 1;
-  for (size_t i = 0; i < count; i++)
-    n += codec == CODEC_GH3000 ? record_size(records[i]) : codec8_record_size(records[i], codec == CODEC_8E);
+  for (size_t i = 0; i < count; i++) {
+    if (codec == CODEC_GH3000) {
+      n += record_size(records[i], last_known);
+      last_known |= records[i].has_location;
+    } else {
+      n += codec8_record_size(records[i], codec == CODEC_8E);
+    }
+  }
   return n;
 }
 
@@ -357,7 +366,7 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
   if (count == 0 || count > 255 || id_len == 0 || id_len > 64)
     return 0;
   codec = packet_codec(codec, records, count);
-  size_t total = packet_size(id_len, records, count, codec);
+  size_t total = packet_size(id_len, records, count, codec, last != nullptr && last->known);
   if (total > cap)
     return 0;
   uint8_t *p = out;
@@ -379,13 +388,18 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
       *last = position;
     return p - out;
   }
+  // A record without a position repeats the last one with no satellites, as
+  // in codec 8: Traccar dates a record by its position, so one without would
+  // take the last position's time (a parked record then confirms no stop).
+  LastPosition position = last != nullptr ? *last : LastPosition{};
   for (size_t i = 0; i < count; i++) {
     const Record &r = records[i];
     uint32_t t = r.time > GH3000_EPOCH ? r.time - GH3000_EPOCH : 0;
     put32(p, t & 0x3fffffff);
     uint8_t ids[4], values[4];
     size_t bytes = io_bytes(r, ids, values);
-    uint8_t global = r.has_location ? 0x01 : 0x00;
+    bool repeat = !r.has_location && position.known;
+    uint8_t global = r.has_location || repeat ? 0x01 : 0x00;
     if (bytes > 0)
       global |= 0x02;
     if (r.battery_mv > 0)
@@ -408,6 +422,14 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
       float speed = r.speed_kmh < 0 ? 0 : (r.speed_kmh > 255 ? 255 : r.speed_kmh);
       put8(p, static_cast<uint8_t>(std::lround(speed)));
       put8(p, r.satellites);
+      position = {true, r.latitude, r.longitude, r.has_altitude ? r.altitude_m : position.altitude_m};
+    } else if (repeat) {
+      put8(p, 0x1D);  // latitude/longitude, course, speed, satellites
+      put_float(p, position.latitude);
+      put_float(p, position.longitude);
+      put8(p, 0);
+      put8(p, 0);
+      put8(p, 0);  // no satellites: invalid
     }
     if (bytes > 0) {
       put8(p, static_cast<uint8_t>(bytes));
@@ -428,6 +450,8 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
     }
   }
   put8(p, count);
+  if (last != nullptr)
+    *last = position;
   return p - out;
 }
 

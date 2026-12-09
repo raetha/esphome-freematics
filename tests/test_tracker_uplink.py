@@ -328,7 +328,25 @@ def test_packet_decodes_as_traccar_reads_it(cli):
     assert a["speed"] == 52 and a["sats"] == 9 and abs(a["course"] - 271) < 1.5
     assert a["io240"] == 1 and a["io67"] == 12650
     assert b["time"] == t + 10 and "io240" not in b and "io67" not in b
-    assert c == {"time": t + 900, "io240": 0, "io67": 12400}
+    # Without a position: the last one again, with no satellites (invalid), so
+    # Traccar dates it by its own time, not the last fix's
+    assert c == {
+        "time": t + 900,
+        "lat": b["lat"],
+        "lon": b["lon"],
+        "course": 0.0,
+        "speed": 0,
+        "sats": 0,
+        "io240": 0,
+        "io67": 12400,
+    }
+
+
+def test_a_first_record_without_a_position_has_none(cli):
+    """Nothing to repeat yet (no position since the start): left out."""
+    t = int(datetime(2026, 11, 19, 18, 30, 5, tzinfo=UTC).timestamp())
+    packet = bytes.fromhex(cli(f"packet 7 3 BL1YRTCF 1\n{t} 0 0 0 0 0 0 12400 0\n")[0])
+    assert decode(packet)["records"] == [{"time": t, "io240": 0, "io67": 12400}]
 
 
 def test_record_sizes(cli):
