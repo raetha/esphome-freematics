@@ -120,8 +120,10 @@ class WebhookTransport final : public Transport {
   void set_file_logger(file_logger::FileLogger *log) { this->log_ = log; }
   void background(uint32_t now, bool may_start) override;
   bool uploading(uint32_t now) const override {
-    // Paused off Wi-Fi: awake a little longer for Wi-Fi to come back.
-    return this->upload_.active || (this->upload_.paused && now - this->upload_.paused_at < LOG_PAUSE_AWAKE);
+    // Paused off Wi-Fi: awake a little longer for Wi-Fi to come back. Resting
+    // after failures: not (the device may sleep; it goes on at the next wake).
+    return this->upload_.active ||
+           (this->upload_.paused && !this->upload_.resting && now - this->upload_.paused_at < LOG_PAUSE_AWAKE);
   }
 #endif
   void set_identity(const char *model, const char *firmware, const uint8_t *mac) override {
@@ -182,6 +184,11 @@ class WebhookTransport final : public Transport {
   // A paused upload keeps the device awake this long; after that it may sleep
   // (Home Assistant keeps the upload's place for the next wake).
   static constexpr uint32_t LOG_PAUSE_AWAKE = 120000;
+  // This many chunks failed in a row: the upload rests, so a link that keeps
+  // stalling doesn't keep the device awake on the car's battery all night. It
+  // goes on from its place at the next wake, or after LOG_REST if awake.
+  static constexpr uint8_t LOG_FAILURES_REST = 6;
+  static constexpr uint32_t LOG_REST = 30 * 60 * 1000;
   size_t chunk_max_{LOG_CHUNK};
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
@@ -194,9 +201,11 @@ class WebhookTransport final : public Transport {
   uint8_t log_head_[::trackcodec::COMPACT_LOG_HEADER]{};  // the chunk in flight's header
   struct {
     bool active{false};
-    bool paused{false};  // stopped off Wi-Fi: goes on from where it was
-    bool fresh{false};   // the next chunk begins the upload again, whatever Home Assistant has
+    bool paused{false};   // stopped off Wi-Fi: goes on from where it was
+    bool resting{false};  // paused after LOG_FAILURES_REST failures, until rest_until
+    bool fresh{false};    // the next chunk begins the upload again, whatever Home Assistant has
     uint32_t paused_at{0};
+    uint32_t rest_until{0};
     bool in_flight{false};
     uint8_t file{1};
     uint32_t offset{0};

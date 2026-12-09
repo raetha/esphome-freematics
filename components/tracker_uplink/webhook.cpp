@@ -286,6 +286,7 @@ void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
   this->upload_.fresh = fresh;
   this->upload_.active = true;
   this->upload_.paused = false;
+  this->upload_.resting = false;
   this->upload_.in_flight = false;
   this->upload_.generation = this->log_->generation();
   this->begin_file_(1);
@@ -416,6 +417,11 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
                  this->poster_.took_ms() / 1000, wait / 1000);
       }
       up.retry_at = now + wait;
+      if (up.failures >= LOG_FAILURES_REST) {
+        this->end_upload_(now, "resting: the link keeps failing; on from here at the next wake, or in 30 min", true);
+        up.resting = true;
+        up.rest_until = now + LOG_REST;
+      }
       return;
     }
     up.failures = 0;
@@ -451,6 +457,12 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
   if (!up.active) {
     if (!this->log_wanted_ || !may_start || !on_wifi())
       return;
+    if (up.resting) {
+      if (static_cast<int32_t>(now - up.rest_until) < 0)
+        return;
+      up.resting = false;
+      up.failures = 0;  // another round of tries
+    }
     if (up.paused && this->log_->generation() == up.generation) {
       // Back on Wi-Fi: on from where it was (Home Assistant kept its place).
       ESP_LOGI(TAG, "Log upload: going on at %" PRIu32 " KB", up.bytes / 1024);
