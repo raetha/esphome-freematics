@@ -305,7 +305,8 @@ bool WebhookTransport::fetch_offer() {
   if (this->offer_in_flight_ || this->in_flight_ > 0 || this->update_wanted_ == UpdateWanted::NONE)
     return false;
 #ifdef USE_FILE_LOGGER
-  if (this->upload_.in_flight)
+  // The log first: an update restarts the device and would cut it short
+  if (this->log_wanted_ || this->upload_.active || this->upload_.in_flight)
     return false;
 #endif
   if (!this->poster_.post(OFFER_REQUEST, sizeof(OFFER_REQUEST)))

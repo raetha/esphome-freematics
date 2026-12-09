@@ -146,7 +146,13 @@ class WebhookTransport final : public Transport {
   bool fetch_offer() override;
   const FirmwareOffer *firmware_offer() const override { return this->offer_.get(); }
   void drop_offer() override { this->offer_.reset(); }
-  bool release() override { return this->poster_.close_idle(); }
+  bool release() override {
+#ifdef USE_FILE_LOGGER
+    if (this->log_wanted_ || this->upload_.active)
+      return false;  // the log first
+#endif
+    return this->poster_.close_idle();
+  }
 #endif
 
  protected:
