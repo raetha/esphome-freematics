@@ -16,6 +16,17 @@ The Volvo's 12-04 to 12-06 card log covered the rest of this test (cellular, sle
 
 **Send back:** the card's log from each dongle, and anything Traccar or Home Assistant showed that looks wrong.
 
+## 2. Firmware updates through the integration (on `try/firmware-updates`)
+
+Not on `dev` yet. In the device config, point the packages and components at the branch (`ref: try/firmware-updates` for the packages, `github://raetha/esphome-freematics@try/firmware-updates` for the components), uncomment `packages/uplink-ha-firmware.yaml`, and install it once with Device Builder. In Home Assistant, install the integration from its `try/firmware-updates` branch by hand (the Marketplace offers only releases and test builds from `dev`): replace `config/custom_components/freematics/` with that folder from the branch, and restart; Redownload in the Marketplace goes back afterwards. After the dongle's next batch, its device has a Firmware update entity.
+
+1. Build the same config again in Device Builder (any change shows, a new build time is enough), Download → "OTA format", and upload it in the integration's options (Configure), cellular off.
+2. Install from the update entity while the car is parked somewhere with Wi-Fi the dongle knows (the office's). Look for "Home Assistant asks for a firmware update, over Wi-Fi", "Downloading the firmware update over Wi-Fi", the restart, and the entity no longer in progress with the new build time as installed.
+3. Roll back: upload the build from before step 1 and install it the same way.
+4. On cellular only, with the option off: the dongle logs that it's asked, and downloads nothing until it's on Wi-Fi.
+
+**Send back:** the log from the request to the restart, how long the download took, and the update entity's states.
+
 ## Done
 
 Results in [plan.md](plan.md) → Log; each test's full steps are in this file's history (`git log -p docs/bench-tests.md`).

@@ -83,8 +83,15 @@ class TrackerUplink final : public Component,
   /// Fired with true when an upload the server asked for starts, false when it ends.
   Trigger<bool> *get_log_upload_trigger() { return &this->log_upload_trigger_; }
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
-  /// The firmware image the server offers now, or nullptr.
+  /// Whether the server asks for a firmware update, and whether over Wi-Fi only.
+  bool firmware_wanted() const { return this->transport_->update_wanted() != UpdateWanted::NONE; }
+  bool firmware_wifi_only() const { return this->transport_->update_wanted() == UpdateWanted::WIFI_ONLY; }
+  /// Ask the server for the image's link; false when the request can't go now.
+  bool fetch_firmware_offer() { return this->transport_->fetch_offer(); }
+  /// The image's link and MD5 once fetched, or nullptr.
   const FirmwareOffer *firmware_offer() const { return this->transport_->firmware_offer(); }
+  /// Forget the link after a try, so the next one asks again (the image may have changed).
+  void drop_firmware_offer() { this->transport_->drop_offer(); }
   /// Let go of the connection's memory before an update downloads; false while busy.
   bool release_for_update() { return this->transport_->release(); }
 #endif

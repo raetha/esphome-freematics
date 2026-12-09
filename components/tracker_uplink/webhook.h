@@ -58,7 +58,7 @@ class WebhookPoster {
   /// ANSWER_MAX characters).
   int take_result(char *answer = nullptr);
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
-  // Letters, then a firmware offer's line: "<md5> <url>"
+  // The answer to a request for a firmware image's link: its letters, then "<md5> <url>"
   static constexpr size_t ANSWER_MAX = 16 + 33 + FirmwareOffer::URL_MAX;
 #else
   static constexpr size_t ANSWER_MAX = 15;
@@ -122,10 +122,12 @@ class WebhookTransport final : public Transport {
     this->requests_ = 0;
     return requests;
   }
+#if defined(USE_FILE_LOGGER) || defined(USE_TRACKER_UPLINK_FIRMWARE)
+  void background(uint32_t now, bool may_start) override;
+#endif
 #ifdef USE_FILE_LOGGER
   /// Upload this log when Home Assistant asks (over Wi-Fi only).
   void set_file_logger(file_logger::FileLogger *log) { this->log_ = log; }
-  void background(uint32_t now, bool may_start) override;
   bool uploading(uint32_t now) const override {
     // Paused off Wi-Fi: awake a little longer for Wi-Fi to come back. Resting
     // after failures: not (the device may sleep; it goes on at the next wake).
@@ -140,7 +142,10 @@ class WebhookTransport final : public Transport {
   }
   void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) override;
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
+  UpdateWanted update_wanted() const override { return this->update_wanted_; }
+  bool fetch_offer() override;
   const FirmwareOffer *firmware_offer() const override { return this->offer_.get(); }
+  void drop_offer() override { this->offer_.reset(); }
   bool release() override { return this->poster_.close_idle(); }
 #endif
 
@@ -158,14 +163,18 @@ class WebhookTransport final : public Transport {
   const char *pending_codes_{nullptr};
   bool identity_in_flight_{false};
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
-  // Held only while Home Assistant offers an image
+  // Held only from the link's answer until the try that uses it
   std::unique_ptr<FirmwareOffer> offer_;
+  UpdateWanted update_wanted_{UpdateWanted::NONE};
+  bool offer_in_flight_{false};
   char image_[17]{};  // the running image's ID, sent with the identity
 #endif
   void note_connection_(uint32_t now);
   void take_answer_(const char *answer);
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
-  void take_offer_(const char *answer, uint8_t requests);
+  void take_offer_(const char *answer);
+  void poll_offer_();
+  void take_update_wanted_(uint8_t requests);
 #endif
   WebhookPoster poster_;
   uint16_t sequence_{0};
@@ -211,6 +220,7 @@ class WebhookTransport final : public Transport {
   size_t chunk_max_{LOG_CHUNK};
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
+  void upload_background_(uint32_t now, bool may_start);
   void begin_file_(uint8_t file);
   static bool fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len);
   void start_upload_(uint32_t now, bool fresh = false);

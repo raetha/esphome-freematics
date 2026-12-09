@@ -130,7 +130,8 @@ packages:
       # Optional: firmware updates through Home Assistant's integration, for a
       # dongle that rarely sees Device Builder on Wi-Fi: needs
       # uplink-ha-webhook.yaml; over cellular only if the integration allows it
-      # (about 1 MB of data each try)
+      # (about 1.2 MB of data each try). Adds about 12 KB of flash
+      # (docs/configurations.md)
       # - packages/uplink-ha-firmware.yaml
 
 external_components:

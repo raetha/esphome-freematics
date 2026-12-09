@@ -1062,8 +1062,9 @@ def test_compact_carries_the_image_with_the_identity(cli):
 
 
 def test_firmware_offer_in_the_answer(cli):
-    """An offered image: a letter on the first line (U any network, W Wi-Fi
-    only), "<md5> <url>" on the second; old firmware read only the letters."""
+    """A batch's answer asks for an update with a letter (U any network, W
+    Wi-Fi only); the answer to the dongle's request for the link has the
+    letter, then "<md5> <url>" on a second line."""
     md5 = "0123456789abcdef0123456789abcdef"
     url = "https://example.ui.nabu.casa/api/freematics/firmware/abc123"
     lines = [

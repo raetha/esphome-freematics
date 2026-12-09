@@ -396,7 +396,8 @@ inline bool compact_update_offer(const char *answer, char *md5, const char **url
   line++;
   for (int i = 0; i < 32; i++) {
     char c = line[i];
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+    bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    if (!hex)
       return false;
     md5[i] = c;
   }

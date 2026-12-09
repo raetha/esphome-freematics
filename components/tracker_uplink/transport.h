@@ -16,13 +16,14 @@ enum Request : uint8_t {
 };
 
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
-/// A firmware image the server offers: where to download it, its MD5, and
-/// whether it may come over cellular.
+/// Whether the server asks for a firmware update, and over which networks.
+enum class UpdateWanted : uint8_t { NONE, ANY_NETWORK, WIFI_ONLY };
+
+/// A firmware image the server offers: where to download it and its MD5.
 struct FirmwareOffer {
   static constexpr size_t URL_MAX = 160;
   char url[URL_MAX + 1];
   char md5[33];
-  bool wifi_only;
 };
 #endif
 
@@ -64,8 +65,15 @@ class Transport {
   /// (strings that live as long as the program).
   virtual void set_identity(const char *model, const char *firmware, const uint8_t *mac) {}
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
-  /// The firmware image the server offers now, or nullptr.
+  /// Whether the server's last answer asked for a firmware update.
+  virtual UpdateWanted update_wanted() const { return UpdateWanted::NONE; }
+  /// Ask the server where the image is; false when the request can't go now.
+  /// The offer comes later, from background().
+  virtual bool fetch_offer() { return false; }
+  /// The image's link and MD5 once fetched, or nullptr.
   virtual const FirmwareOffer *firmware_offer() const { return nullptr; }
+  /// Forget the fetched link (after a try: the next one asks again).
+  virtual void drop_offer() {}
   /// Before an update downloads: let go of what the transport holds (a kept
   /// connection's memory). False while it's busy.
   virtual bool release() { return true; }
