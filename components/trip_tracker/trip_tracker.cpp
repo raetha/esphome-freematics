@@ -334,7 +334,10 @@ void TripTracker::process_fix_(Fix fix) {
 }
 
 void TripTracker::log_parked_status_() {
-  if (this->detector_.moving())
+  // Each minute while parked, or while a trip is below moving speed: what
+  // keeps it parked, or the trip going (slow fixes while movement is felt
+  // count as creeping in traffic)
+  if (this->detector_.moving() && (this->last_fix_ms_ == 0 || this->detector_.fast(this->last_fix_.speed_kmh)))
     return;
   char motion[48] = "no motion sensor";
   if (this->has_motion_sensor()) {
@@ -349,6 +352,16 @@ void TripTracker::log_parked_status_() {
     return;
   }
   const Fix &f = this->last_fix_;
+  if (this->detector_.moving()) {
+    ESP_LOGD(
+        TAG,
+        "Trip below moving speed: last fix %" PRIu32 " s ago, %.0f km/h, %u satellites, HDOP %.1f; %s; %s "
+        "(it stops %" PRIu32 " s after the car stood still)",
+        (now_ms() - this->last_fix_ms_) / 1000, f.speed_kmh, f.satellites, f.hdop / 10.0f, motion,
+        this->detector_.going() ? LOG_STR_LITERAL("creeping: the trip goes on") : LOG_STR_LITERAL("standing still"),
+        this->detector_.config().stop_delay_s);
+    return;
+  }
   ESP_LOGD(TAG,
            "Parked: last fix %" PRIu32 " s ago, %.0f km/h, %u satellites, HDOP %.1f, %.0f m from where it's parked, "
            "%u fixes at moving speed in a row; %s",
