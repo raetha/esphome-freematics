@@ -11,9 +11,6 @@
 #   the stop keeps the values read on the move). Never parked, off or before
 #   sleeping, so no request wakes a sleeping car. (Voltage can't tell: a
 #   plug-in hybrid that's on read 12.6 to 13.3 V on the dongle.)
-# - A "Read the OBD values" button asks once now, for a first test: the car
-#   parked, its ignition on with the key (a remote start from an app may
-#   leave its diagnostics asleep: "NO DATA" to everything).
 # - One request at a time, a second apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
 #   the co-processor's own search); read-only services only (01, 03, 07, 09).
@@ -103,13 +100,6 @@ trip_tracker:
     vin: obd_vin
     fault_codes: obd_fault_codes
     pending_fault_codes: obd_pending_codes
-
-button:
-  - platform: template
-    name: Read the OBD values
-    entity_category: diagnostic
-    on_press:
-      - freematics_link.obd_read:
 
 globals:
   - id: obd_trip_since           # loop time the trip under way began; 0: none
