@@ -6,7 +6,7 @@
 # Needs the board package. The device config sets api: encryption: key.
 
 substitutions:
-  obd_entities_internal: "false"  # obd-read.yaml's values show as entities (this configuration's only way to show them)
+  api_entities_internal: "false"  # entities only this configuration shows: obd-read.yaml's values, Restart, Clear log, Stay awake (elsewhere: the integration's sensors and requests)
 
 api:
   batch_delay: 2s          # state updates within this window share one packet

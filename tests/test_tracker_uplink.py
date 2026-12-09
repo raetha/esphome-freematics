@@ -798,6 +798,9 @@ def compact(cli, records, capacity=1024, sequence=7, base=1_700_000_000):
         ("B", 0),
         ("ZA", 1),
         ("x", 0),
+        ("C", 16),
+        ("R", 32),
+        ("CLR", 50),
     ],
 )
 def test_requests_in_home_assistants_answer(cli, answer, bits):

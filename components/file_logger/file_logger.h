@@ -19,7 +19,8 @@ namespace esphome::file_logger {
 /// away from Wi-Fi can be read later. Lines wait in memory; a low-priority task
 /// of its own writes them to the file, so a slow card never holds up the main
 /// loop. When the file reaches max_size it becomes <path>.1 and a new one
-/// starts, so the log takes at most twice max_size.
+/// starts, so the log takes at most twice max_size (three times, while an
+/// upload holds rotation).
 class FileLogger final : public Component {
  public:
   void setup() override;
@@ -54,6 +55,9 @@ class FileLogger final : public Component {
   uint32_t generation() const { return this->generation_.load(); }
   /// Have what's waiting written and synced soon (before a reader starts).
   void sync() { this->sync_now_.store(true); }
+  /// While a reader goes through the files (an upload), the current one isn't
+  /// rotated at max_size, only at twice that.
+  void hold_rotation(bool hold) { this->hold_rotation_.store(hold); }
 
  protected:
   static void writer_task_(void *self);
@@ -74,6 +78,7 @@ class FileLogger final : public Component {
   std::atomic<uint32_t> written_{0};
   std::atomic<bool> sync_now_{false};
   std::atomic<bool> clear_now_{false};
+  std::atomic<bool> hold_rotation_{false};
   std::atomic<uint32_t> generation_{0};  // goes up when the files are rotated or cleared
 
   TaskHandle_t task_{nullptr};

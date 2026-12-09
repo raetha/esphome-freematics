@@ -356,10 +356,13 @@ class CompactEncoder {
 /// Requests in Home Assistant's answer to a batch (bits).
 inline constexpr uint8_t COMPACT_REQUEST_KEEP_AWAKE = 1 << 0;
 inline constexpr uint8_t COMPACT_REQUEST_UPLOAD_LOG = 1 << 1;
-/// A firmware image is offered (on the answer's second line): install it over
-/// any network, or over Wi-Fi only.
+/// Install the uploaded firmware image, over any network or over Wi-Fi only
+/// (the device asks for its link when it can download: compact_update_offer).
 inline constexpr uint8_t COMPACT_REQUEST_UPDATE = 1 << 2;
 inline constexpr uint8_t COMPACT_REQUEST_UPDATE_WIFI = 1 << 3;
+/// Clear the log on the card; restart.
+inline constexpr uint8_t COMPACT_REQUEST_CLEAR_LOG = 1 << 4;
+inline constexpr uint8_t COMPACT_REQUEST_RESTART = 1 << 5;
 
 /// The requests in an answer's body (nul-terminated): letters up to the end
 /// of its first line.
@@ -378,6 +381,12 @@ inline uint8_t compact_requests(const char *answer) {
         break;
       case 'W':
         requests |= COMPACT_REQUEST_UPDATE_WIFI;
+        break;
+      case 'C':
+        requests |= COMPACT_REQUEST_CLEAR_LOG;
+        break;
+      case 'R':
+        requests |= COMPACT_REQUEST_RESTART;
         break;
       default:
         break;

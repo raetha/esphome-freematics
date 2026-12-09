@@ -13,6 +13,8 @@ using ::trackcodec::RecordQueue;
 enum Request : uint8_t {
   REQUEST_KEEP_AWAKE = 1 << 0,  // stay awake a while (the server can't reach it otherwise)
   REQUEST_UPLOAD_LOG = 1 << 1,  // send the log (the transport does, between batches)
+  REQUEST_CLEAR_LOG = 1 << 4,   // clear the log on the card (the transport does)
+  REQUEST_RESTART = 1 << 5,     // restart
 };
 
 #ifdef USE_TRACKER_UPLINK_FIRMWARE

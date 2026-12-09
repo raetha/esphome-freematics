@@ -217,6 +217,12 @@ class WebhookTransport final : public Transport {
   // goes on from its place at the next wake, or after LOG_REST if awake.
   static constexpr uint8_t LOG_FAILURES_REST = 6;
   static constexpr uint32_t LOG_REST = 30 * 60 * 1000;
+  // An upload rests after this long too, however it's going, so a slow link
+  // can't keep the device awake on the car's battery for hours.
+  static constexpr uint32_t LOG_RUN_MAX = 20 * 60 * 1000;
+  // This many chunks in a row got through: the chunk size doubles again (up
+  // to LOG_CHUNK), so one stall doesn't leave the rest crawling.
+  static constexpr uint8_t LOG_GROW_AFTER = 8;
   size_t chunk_max_{LOG_CHUNK};
   // At most this much of each file, its end (a log that outgrew its size).
   static constexpr uint32_t LOG_UPLOAD_MAX = 2 * 1024 * 1024;
@@ -231,10 +237,12 @@ class WebhookTransport final : public Transport {
   struct {
     bool active{false};
     bool paused{false};   // stopped off Wi-Fi: goes on from where it was
-    bool resting{false};  // paused after LOG_FAILURES_REST failures, until rest_until
+    bool resting{false};  // paused after LOG_FAILURES_REST failures or LOG_RUN_MAX, until rest_until
     bool fresh{false};    // the next chunk begins the upload again, whatever Home Assistant has
     uint32_t paused_at{0};
     uint32_t rest_until{0};
+    uint32_t run_started{0};  // when it started or last went on: LOG_RUN_MAX from here
+    uint8_t good_run{0};      // chunks in a row that got through at this size
     bool in_flight{false};
     uint8_t file{1};
     uint32_t offset{0};

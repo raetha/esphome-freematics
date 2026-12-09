@@ -36,5 +36,8 @@ button:
     icon: mdi:delete-sweep
     entity_category: config
     disabled_by_default: true         # for debugging: enable it in Home Assistant
+    # Only in the native API configuration: elsewhere, the integration's
+    # Request log clear
+    internal: ${ api_entities_internal | default(true) }
     on_press:
       - file_logger.clear: card_log

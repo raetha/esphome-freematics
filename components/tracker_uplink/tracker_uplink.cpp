@@ -11,6 +11,7 @@
 namespace esphome::tracker_uplink {
 
 static const char *const TAG = "tracker_uplink";
+static constexpr uint32_t RESTART_TIMEOUT_ID = 0;
 
 // Timing uses the loop's start time, as ESPHome asks of components.
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
@@ -256,6 +257,11 @@ void TrackerUplink::loop() {
   uint8_t requests = this->transport_->take_requests();
   if (requests & REQUEST_KEEP_AWAKE)
     this->keep_awake_trigger_.trigger();
+  if (requests & REQUEST_RESTART) {
+    // A moment for the log line and the card's writers; safe_reboot syncs the queues
+    ESP_LOGW(TAG, "Restarting: the server asked");
+    this->set_timeout(RESTART_TIMEOUT_ID, 2000, []() { App.safe_reboot(); });
+  }
   bool uploading = this->transport_->uploading(now);
   if (uploading != this->uploading_) {
     this->uploading_ = uploading;

@@ -29,7 +29,7 @@ BEGIN = (
 END = "  # End of the settings."
 
 # Set by one package for another, never by users: left out of the examples.
-INTERNAL = {"obd_entities_internal"}
+INTERNAL = {"api_entities_internal"}
 
 # A heading for each package's group of settings.
 TITLES = {

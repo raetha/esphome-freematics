@@ -119,11 +119,13 @@ text_sensor:
     device_id:
       name: Device ID
 
-# A "Restart" button (Home Assistant, through the native API, while the dongle
-# is awake on Wi-Fi): for a dongle that's reachable but stuck at something.
+# A "Restart" button, shown only in the native API configuration
+# (uplink-home-assistant.yaml): elsewhere the integration's Request restart
+# reaches the dongle wherever it is.
 button:
   - platform: restart
     name: Restart
+    internal: ${ api_entities_internal | default(true) }
 
 # ---------- Wi-Fi first (see the top of this file) ----------
 wifi:

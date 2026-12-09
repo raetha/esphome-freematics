@@ -45,7 +45,7 @@ substitutions:
   # standby_after: "600"          # s: car off and still this long, then sleep (the stop record goes out at 180 s)
   # standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
   # standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
-  # standby_stay_awake: 30min     # the "Stay awake for ..." switch turns itself off after this (its name says how long)
+  # standby_stay_awake: 30min     # how long a stay-awake request keeps it awake (the integration's, or the native API's "Stay awake for ..." switch)
 
   # WireGuard tunnel home (wireguard.yaml)
   wireguard_address: !secret car1_wg_address        # required with wireguard.yaml: this dongle's tunnel address, e.g. 10.66.0.11

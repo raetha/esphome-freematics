@@ -355,15 +355,30 @@ void WebhookTransport::take_answer_(const char *answer) {
   // A letter for each request from Home Assistant (compact.h).
   static_assert(::trackcodec::COMPACT_REQUEST_KEEP_AWAKE == REQUEST_KEEP_AWAKE);
   static_assert(::trackcodec::COMPACT_REQUEST_UPLOAD_LOG == REQUEST_UPLOAD_LOG);
+  static_assert(::trackcodec::COMPACT_REQUEST_CLEAR_LOG == REQUEST_CLEAR_LOG);
+  static_assert(::trackcodec::COMPACT_REQUEST_RESTART == REQUEST_RESTART);
   uint8_t requests = ::trackcodec::compact_requests(answer);
 #ifdef USE_TRACKER_UPLINK_FIRMWARE
   this->take_update_wanted_(requests & UPDATE_LETTERS);
 #endif
   // Firmware update letters are another component's: not requests for the loop
-  requests &= REQUEST_KEEP_AWAKE | REQUEST_UPLOAD_LOG;
+  requests &= REQUEST_KEEP_AWAKE | REQUEST_UPLOAD_LOG | REQUEST_CLEAR_LOG | REQUEST_RESTART;
   bool wanted = requests & REQUEST_UPLOAD_LOG;
   if ((requests & ~REQUEST_UPLOAD_LOG) != 0 || wanted != this->log_wanted_)
     ESP_LOGI(TAG, "Home Assistant asks: %s", answer[0] != '\0' ? answer : "nothing more");
+  if (requests & REQUEST_CLEAR_LOG) {
+    // Before an upload asked in the same answer, which then sends the new log
+#ifdef USE_FILE_LOGGER
+    if (this->log_ != nullptr) {
+      ESP_LOGI(TAG, "Clearing the log on the card");
+      this->log_->clear();
+    } else
+#endif
+    {
+      ESP_LOGI(TAG, "No log on the card to clear");
+    }
+    requests &= ~REQUEST_CLEAR_LOG;
+  }
   this->requests_ |= requests;
   this->log_wanted_ = wanted;
 }
@@ -414,8 +429,12 @@ void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
   this->begin_file_(1);
   this->upload_.retry_at = now;
   this->upload_.started = now;
+  this->upload_.run_started = now;
   this->upload_.bytes = 0;
   this->upload_.failures = 0;
+  this->upload_.good_run = 0;
+  // While it's sent, the log isn't rotated (it would begin again)
+  this->log_->hold_rotation(true);
   char host[64];
   url_host(this->url_, host, sizeof(host));
   ESP_LOGI(TAG, "Uploading the log to Home Assistant at %s over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", host,
@@ -463,6 +482,7 @@ void WebhookTransport::end_upload_(uint32_t now, const char *why, bool pause) {
   this->upload_.paused = pause;
   this->upload_.paused_at = now;
   this->upload_.in_flight = false;
+  this->log_->hold_rotation(false);
 }
 #endif  // USE_FILE_LOGGER
 
@@ -509,6 +529,8 @@ void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
       }
       return;
     }
+    if (status < 200 || status >= 300)
+      up.good_run = 0;
     if (status != 429 && (status < 200 || status >= 300) && this->chunk_max_ > LOG_CHUNK_PROVEN) {
       // Larger than chunks known to get through: maybe too large for something on the way
       this->chunk_max_ /= 2;
@@ -571,6 +593,11 @@ void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
       return;
     }
     up.failures = 0;
+    if (this->chunk_max_ < LOG_CHUNK && ++up.good_run >= LOG_GROW_AFTER) {
+      this->chunk_max_ = std::min(2 * this->chunk_max_, LOG_CHUNK);
+      up.good_run = 0;
+      ESP_LOGI(TAG, "Log upload: sending %u bytes at a time", (unsigned) this->chunk_max_);
+    }
     this->take_answer_(answer);
     up.fresh = false;
     if (this->poster_.first_error() != ESP_OK) {
@@ -614,6 +641,8 @@ void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
       ESP_LOGI(TAG, "Log upload: going on at %" PRIu32 " KB", up.bytes / 1024);
       up.active = true;
       up.paused = false;
+      up.run_started = now;
+      this->log_->hold_rotation(true);
     } else {
       this->start_upload_(now);
     }
@@ -634,9 +663,15 @@ void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
     up.retry_at = now + 30000;
     return;
   }
+  if (now - up.run_started >= LOG_RUN_MAX) {
+    this->end_upload_(now, "resting after 20 minutes; on from here at the next wake, or in 30 min", true);
+    up.resting = true;
+    up.rest_until = now + LOG_REST;
+    return;
+  }
   if (this->log_->generation() != up.generation) {
-    // The files were rotated or cleared: offsets mean something else now.
-    ESP_LOGI(TAG, "The log rotated during its upload: beginning again");
+    // Cleared (rotation waits for the upload): offsets mean something else now.
+    ESP_LOGI(TAG, "The log was cleared or rotated during its upload: beginning again");
     this->start_upload_(now, true);
   }
   // The poster's task reads the chunk from the card (a few ms to tens of ms),

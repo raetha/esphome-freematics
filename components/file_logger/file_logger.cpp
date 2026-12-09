@@ -154,7 +154,9 @@ void FileLogger::write_loop_() {
       unsynced = false;
       last_sync = now;
       this->sync_now_.store(false);
-      if (ftell(this->file_) >= static_cast<long>(this->max_size_))  // NOLINT(google-runtime-int)
+      long size = ftell(this->file_);  // NOLINT(google-runtime-int): ftell's own type
+      uint32_t limit = this->hold_rotation_.load() ? 2 * this->max_size_ : this->max_size_;
+      if (size >= static_cast<long>(limit))  // NOLINT(google-runtime-int)
         this->rotate_();
     }
     vTaskDelay(IDLE_WAIT);
