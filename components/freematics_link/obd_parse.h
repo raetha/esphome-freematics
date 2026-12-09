@@ -145,32 +145,16 @@ inline ObdReply parse_obd_reply(const char *reply, ObdMessages *out) {
   return error ? ObdReply::OBD_REPLY_ERROR : ObdReply::OBD_REPLY_NO_DATA;
 }
 
-/// The data bytes after "4x pid" in a message that answers a service 01
-/// request (service 0x41), or nullptr. When several modules answer (a hybrid's
-/// own controller beside the engine's), the highest value: one that doesn't
-/// keep the value answers 0 (the Volvo's fuel level read 0 % beside 81 %).
+/// The data bytes after "4x pid" in the first message that answers a service
+/// 01 request (service 0x41), or nullptr.
 inline const uint8_t *obd_pid_data(const ObdMessages &msgs, uint8_t pid, uint8_t *len) {
-  const uint8_t *best = nullptr;
-  uint8_t best_len = 0;
   for (uint8_t i = 0; i < msgs.count; i++) {
-    if (msgs.len[i] < 3 || msgs.data[i][0] != 0x41 || msgs.data[i][1] != pid)
-      continue;
-    const uint8_t *d = &msgs.data[i][2];
-    auto n = static_cast<uint8_t>(msgs.len[i] - 2);
-    // Big-endian values: byte by byte from the first, the longer one on a tie
-    if (best != nullptr) {
-      uint8_t common = n < best_len ? n : best_len;
-      int order = 0;
-      for (uint8_t b = 0; b < common && order == 0; b++)
-        order = d[b] - best[b];
-      if (order < 0 || (order == 0 && n <= best_len))
-        continue;
+    if (msgs.len[i] >= 3 && msgs.data[i][0] == 0x41 && msgs.data[i][1] == pid) {
+      *len = static_cast<uint8_t>(msgs.len[i] - 2);
+      return &msgs.data[i][2];
     }
-    best = d;
-    best_len = n;
   }
-  *len = best_len;
-  return best;
+  return nullptr;
 }
 
 /// A supported-PID list (0100, 0120...): every answering module's bits ORed.

@@ -157,11 +157,7 @@ def test_obd_values(cli):
         "pid A6 41 A6 00 01 E2 40",
         "pid 5B NO DATA",
         "pid 2F 41 0D 00",
-        # Two modules answering: the highest value, in either order
-        "pid 2F 41 2F 00\\r41 2F D1",
-        "pid 2F 41 2F D1\\r41 2F 00",
-        "pid A6 41 A6 00 0F 6B 9E\\r41 A6 00 00 00 00",
-    ) == ["7B", "00 01 E2 40", "none", "none", "D1", "D1", "00 0F 6B 9E"]
+    ) == ["7B", "00 01 E2 40", "none", "none"]
 
 
 def test_obd_supported(cli):
