@@ -273,6 +273,32 @@ void WebhookTransport::take_answer_(const char *answer) {
 }
 
 #ifdef USE_FILE_LOGGER
+// What a failed post's error means, in words for the log.
+static const char *failure_words(esp_err_t err) {
+  switch (err) {
+    case ESP_ERR_HTTP_CONNECT:
+      return "couldn't connect (refused, unreachable or no name)";
+    case ESP_ERR_HTTP_WRITE_DATA:
+      return "the connection stopped taking data while sending";
+    case ESP_ERR_HTTP_EAGAIN:
+      return "timed out: nothing moved for 20 s";
+    case ESP_ERR_HTTP_FETCH_HEADER:
+      return "sent, but no answer came";
+    default:
+      return esp_err_to_name(err);
+  }
+}
+
+// The host a URL names (no path: a webhook's ID is its only key).
+static void url_host(const std::string &url, char *out, size_t size) {
+  size_t start = url.find("://");
+  start = start == std::string::npos ? 0 : start + 3;
+  size_t end = url.find_first_of(":/", start);
+  size_t len = std::min((end == std::string::npos ? url.size() : end) - start, size - 1);
+  std::copy_n(url.data() + start, len, out);
+  out[len] = '\0';
+}
+
 static bool on_wifi() {
 #ifdef USE_WIFI
   return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
@@ -294,8 +320,10 @@ void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
   this->upload_.started = now;
   this->upload_.bytes = 0;
   this->upload_.failures = 0;
-  ESP_LOGI(TAG, "Uploading the log to Home Assistant over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", this->upload_.size,
-           std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
+  char host[64];
+  url_host(this->url_, host, sizeof(host));
+  ESP_LOGI(TAG, "Uploading the log to Home Assistant at %s over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", host,
+           this->upload_.size, std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
 }
 
 bool WebhookTransport::fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len) {
@@ -372,8 +400,14 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
     if (status != 429 && (status < 200 || status >= 300) && this->chunk_max_ > LOG_CHUNK_PROVEN) {
       // Larger than chunks known to get through: maybe too large for something on the way
       this->chunk_max_ /= 2;
-      ESP_LOGW(TAG, "Log upload: a %u-byte chunk failed (%d); sending %u bytes at a time",
-               (unsigned) (2 * this->chunk_max_), status, (unsigned) this->chunk_max_);
+      if (status < 0) {
+        ESP_LOGW(TAG, "Log upload: a %u-byte chunk failed after %" PRIu32 " s: %s; sending %u bytes at a time",
+                 (unsigned) (2 * this->chunk_max_), this->poster_.took_ms() / 1000,
+                 failure_words(this->poster_.last_error()), (unsigned) this->chunk_max_);
+      } else {
+        ESP_LOGW(TAG, "Log upload: a %u-byte chunk failed (HTTP %d); sending %u bytes at a time",
+                 (unsigned) (2 * this->chunk_max_), status, (unsigned) this->chunk_max_);
+      }
       up.retry_at = now + 10000;
       return;
     }
@@ -404,8 +438,8 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
       uint32_t wait = std::min<uint32_t>(10000u << std::min<uint8_t>(up.failures - 1, 5), LOG_RETRY_MAX);
       if (status < 0) {
         ESP_LOGW(TAG,
-                 "Log upload: %s after %" PRIu32 " s (free memory %u, largest block %u); next try in %" PRIu32 " s",
-                 esp_err_to_name(this->poster_.last_error()), this->poster_.took_ms() / 1000,
+                 "Log upload: %s, after %" PRIu32 " s (free memory %u, largest block %u); next try in %" PRIu32 " s",
+                 failure_words(this->poster_.last_error()), this->poster_.took_ms() / 1000,
                  (unsigned) this->poster_.heap_free(), (unsigned) this->poster_.heap_block(), wait / 1000);
         // A write that stalled held its whole chunk in memory meanwhile: smaller ones hold less
         if (this->poster_.last_error() != ESP_ERR_HTTP_CONNECT && this->chunk_max_ > 2048) {
