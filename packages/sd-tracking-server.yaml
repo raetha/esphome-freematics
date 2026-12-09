@@ -28,6 +28,6 @@ file_queue:
     path: /sdcard/tracking.bin
     capacity: ${tracking_stored_records}
 
-tracker_uplink:
+teltonika_uplink:
   - id: !extend tracking
     file_queue_id: tracking_store

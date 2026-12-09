@@ -1,6 +1,4 @@
-#include "udp_transport.h"
-
-#ifdef USE_UPLINK_UDP
+#include "teltonika_uplink.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -9,9 +7,9 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
-namespace esphome::tracker_uplink {
+namespace esphome::teltonika_uplink {
 
-static const char *const TAG = "tracker_uplink.udp";
+static const char *const TAG = "teltonika_uplink";
 
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
@@ -162,6 +160,4 @@ SendResult TeltonikaTransport::poll(uint32_t now) {
   return SendResult::RETRY;
 }
 
-}  // namespace esphome::tracker_uplink
-
-#endif  // USE_UPLINK_UDP
+}  // namespace esphome::teltonika_uplink

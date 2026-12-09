@@ -41,7 +41,7 @@ TITLES = {
     ),
     "uplink-home-assistant.yaml": "Home Assistant over the native API",
     "uplink-ha-webhook.yaml": (
-        "Home Assistant's Freematics integration (uplink-ha-webhook.yaml)"
+        "Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml)"
     ),
     "sd-tracking-server.yaml": (
         "SD card: the tracking server's records (sd-tracking-server.yaml)"

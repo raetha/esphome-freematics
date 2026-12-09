@@ -1,6 +1,4 @@
-#include "webhook.h"
-
-#ifdef USE_UPLINK_WEBHOOK
+#include "compact_gps_uplink.h"
 
 #include <algorithm>
 #include <esp_heap_caps.h>
@@ -12,7 +10,7 @@
 #include <esp_crt_bundle.h>
 
 #include "compact.h"
-#include "tracker.h"
+#include "esphome/components/tracker_uplink/tracker.h"
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -20,7 +18,7 @@
 #include "esphome/components/wifi/wifi_component.h"
 #endif
 
-namespace esphome::tracker_uplink {
+namespace esphome::compact_gps_uplink {
 
 static const char *const TAG = "tracker_uplink.webhook";
 
@@ -174,8 +172,8 @@ void WebhookPoster::task_(void *arg) {
   }
 }
 
-bool WebhookTransport::setup(size_t batch_max) {
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+bool CompactGpsTransport::setup(size_t batch_max) {
+#ifdef USE_COMPACT_GPS_FIRMWARE
   esp_app_get_elf_sha256(this->image_, sizeof(this->image_));
 #endif
   // A new start begins at a random batch number, so Home Assistant never
@@ -188,7 +186,7 @@ bool WebhookTransport::setup(size_t batch_max) {
   return true;
 }
 
-void WebhookTransport::dump_config() {
+void CompactGpsTransport::dump_config() {
   // The URL itself stays out of the log: the webhook ID in it is the only key.
   ESP_LOGCONFIG(TAG,
                 "  Protocol: compact batches to a Home Assistant webhook over HTTPS\n"
@@ -210,7 +208,7 @@ static ::trackcodec::CompactKind compact_kind(uint8_t decision) {
   }
 }
 
-void WebhookTransport::set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) {
+void CompactGpsTransport::set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) {
   this->fault_codes_ = fault_codes;
   this->pending_codes_ = pending_codes;
   if (std::strcmp(vin, this->vin_) == 0)
@@ -220,12 +218,12 @@ void WebhookTransport::set_vehicle_text(const char *vin, const char *fault_codes
     this->identity_sent_ = false;  // a VIN Home Assistant hasn't had: with the identity again
 }
 
-size_t WebhookTransport::send(const RecordQueue &records, size_t max) {
+size_t CompactGpsTransport::send(const RecordQueue &records, size_t max) {
   ::trackcodec::CompactEncoder enc;
   enc.begin(this->buf_, sizeof(this->buf_), this->sequence_, records.at(0).time);
   if (!this->identity_sent_)
     enc.set_identity(this->model_, this->firmware_, this->mac_, this->vin_);
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#ifdef USE_COMPACT_GPS_FIRMWARE
   if (!this->identity_sent_)
     enc.set_image(this->image_);
 #endif
@@ -244,7 +242,7 @@ size_t WebhookTransport::send(const RecordQueue &records, size_t max) {
   return count;
 }
 
-SendResult WebhookTransport::poll(uint32_t now) {
+SendResult CompactGpsTransport::poll(uint32_t now) {
   char answer[WebhookPoster::ANSWER_MAX + 1];
   int status = this->poster_.take_result(answer);
   if (status == 0)
@@ -275,11 +273,11 @@ SendResult WebhookTransport::poll(uint32_t now) {
   return SendResult::FAILED;
 }
 
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#ifdef USE_COMPACT_GPS_FIRMWARE
 static constexpr uint8_t UPDATE_LETTERS =
     ::trackcodec::COMPACT_REQUEST_UPDATE | ::trackcodec::COMPACT_REQUEST_UPDATE_WIFI;
 
-void WebhookTransport::take_update_wanted_(uint8_t requests) {
+void CompactGpsTransport::take_update_wanted_(uint8_t requests) {
   UpdateWanted wanted = UpdateWanted::NONE;
   if (requests & ::trackcodec::COMPACT_REQUEST_UPDATE) {
     wanted = UpdateWanted::ANY_NETWORK;
@@ -301,7 +299,7 @@ void WebhookTransport::take_update_wanted_(uint8_t requests) {
 // The request for the image's link: "?F", base64-encoded like every body.
 static constexpr uint8_t OFFER_REQUEST[] = {'?', 'F'};
 
-bool WebhookTransport::fetch_offer() {
+bool CompactGpsTransport::fetch_offer() {
   if (this->offer_in_flight_ || this->in_flight_ > 0 || this->update_wanted_ == UpdateWanted::NONE)
     return false;
 #ifdef USE_FILE_LOGGER
@@ -315,7 +313,7 @@ bool WebhookTransport::fetch_offer() {
   return true;
 }
 
-void WebhookTransport::poll_offer_() {
+void CompactGpsTransport::poll_offer_() {
   char answer[WebhookPoster::ANSWER_MAX + 1];
   int status = this->poster_.take_result(answer);
   if (status == 0)
@@ -332,7 +330,7 @@ void WebhookTransport::poll_offer_() {
   }
 }
 
-void WebhookTransport::take_offer_(const char *answer) {
+void CompactGpsTransport::take_offer_(const char *answer) {
   // Never logged: the link is the key to an image that holds this device's secrets
   this->take_update_wanted_(::trackcodec::compact_requests(answer) & UPDATE_LETTERS);
   if (this->update_wanted_ == UpdateWanted::NONE)
@@ -352,14 +350,14 @@ void WebhookTransport::take_offer_(const char *answer) {
 }
 #endif
 
-void WebhookTransport::take_answer_(const char *answer) {
+void CompactGpsTransport::take_answer_(const char *answer) {
   // A letter for each request from Home Assistant (compact.h).
   static_assert(::trackcodec::COMPACT_REQUEST_KEEP_AWAKE == REQUEST_KEEP_AWAKE);
   static_assert(::trackcodec::COMPACT_REQUEST_UPLOAD_LOG == REQUEST_UPLOAD_LOG);
   static_assert(::trackcodec::COMPACT_REQUEST_CLEAR_LOG == REQUEST_CLEAR_LOG);
   static_assert(::trackcodec::COMPACT_REQUEST_RESTART == REQUEST_RESTART);
   uint8_t requests = ::trackcodec::compact_requests(answer);
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#ifdef USE_COMPACT_GPS_FIRMWARE
   this->take_update_wanted_(requests & UPDATE_LETTERS);
 #endif
   // Firmware update letters are another component's: not requests for the loop
@@ -419,7 +417,7 @@ static bool on_wifi() {
 #endif
 }
 
-void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
+void CompactGpsTransport::start_upload_(uint32_t now, bool fresh) {
   this->log_->sync();
   this->upload_.fresh = fresh;
   this->upload_.active = true;
@@ -442,14 +440,14 @@ void WebhookTransport::start_upload_(uint32_t now, bool fresh) {
            this->upload_.size, std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
 }
 
-bool WebhookTransport::fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len) {
-  auto *self = static_cast<WebhookTransport *>(ctx);
+bool CompactGpsTransport::fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len) {
+  auto *self = static_cast<CompactGpsTransport *>(ctx);
   const auto &up = self->upload_;
   // Less than asked where the file had bytes: it can't be read
   return self->log_->read(up.file, up.base + up.offset + pos, out, len) == static_cast<int>(len);
 }
 
-void WebhookTransport::begin_file_(uint8_t file) {
+void CompactGpsTransport::begin_file_(uint8_t file) {
   uint32_t size = this->log_->file_size(file);
   this->upload_.file = file;
   this->upload_.offset = 0;
@@ -460,7 +458,7 @@ void WebhookTransport::begin_file_(uint8_t file) {
              this->upload_.size);
 }
 
-void WebhookTransport::go_on_at_(uint32_t now, uint8_t file, uint32_t offset) {
+void CompactGpsTransport::go_on_at_(uint32_t now, uint8_t file, uint32_t offset) {
   auto &up = this->upload_;
   uint32_t size1 = up.file == 1 ? up.size : 0;  // file 1's part, sent before file 0
   this->begin_file_(file);
@@ -476,7 +474,7 @@ void WebhookTransport::go_on_at_(uint32_t now, uint8_t file, uint32_t offset) {
   ESP_LOGI(TAG, "Log upload: going on at file %u, %" PRIu32 " KB in", file, offset / 1024);
 }
 
-void WebhookTransport::end_upload_(uint32_t now, const char *why, bool pause) {
+void CompactGpsTransport::end_upload_(uint32_t now, const char *why, bool pause) {
   ESP_LOGI(TAG, "Log upload %s: %" PRIu32 " bytes in %" PRIu32 " s", why, this->upload_.bytes,
            (now - this->upload_.started) / 1000);
   this->upload_.active = false;
@@ -487,9 +485,9 @@ void WebhookTransport::end_upload_(uint32_t now, const char *why, bool pause) {
 }
 #endif  // USE_FILE_LOGGER
 
-#if defined(USE_FILE_LOGGER) || defined(USE_TRACKER_UPLINK_FIRMWARE)
-void WebhookTransport::background(uint32_t now, bool may_start) {
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#if defined(USE_FILE_LOGGER) || defined(USE_COMPACT_GPS_FIRMWARE)
+void CompactGpsTransport::background(uint32_t now, bool may_start) {
+#ifdef USE_COMPACT_GPS_FIRMWARE
   if (this->offer_in_flight_) {
     this->poll_offer_();
     return;
@@ -502,7 +500,7 @@ void WebhookTransport::background(uint32_t now, bool may_start) {
 #endif
 
 #ifdef USE_FILE_LOGGER
-void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
+void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
   if (this->log_ == nullptr)
     return;
   auto &up = this->upload_;
@@ -679,14 +677,14 @@ void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
   // so the main loop doesn't wait for it; an empty file is the header alone.
   size_t header = ::trackcodec::compact_log_header(this->log_head_, up.file, up.offset, up.size, up.fresh);
   size_t len = up.offset < up.size ? std::min<size_t>(this->chunk_max_, up.size - up.offset) : 0;
-  if (this->poster_.post_filled(this->log_head_, header, len, &WebhookTransport::fill_chunk_, this)) {
+  if (this->poster_.post_filled(this->log_head_, header, len, &CompactGpsTransport::fill_chunk_, this)) {
     up.len = static_cast<uint32_t>(len);
     up.in_flight = true;
   }
 }
 #endif
 
-void WebhookTransport::note_connection_(uint32_t now) {
+void CompactGpsTransport::note_connection_(uint32_t now) {
   // Whether Home Assistant (or Home Assistant Cloud) keeps the connection open
   // between batches decides much of each batch's cost on LTE: a new one costs a
   // TCP and TLS handshake, and one that closed while idle costs the request twice.
@@ -714,6 +712,4 @@ void WebhookTransport::note_connection_(uint32_t now) {
   this->last_answer_ms_ = now | 1;
 }
 
-}  // namespace esphome::tracker_uplink
-
-#endif  // USE_UPLINK_WEBHOOK
+}  // namespace esphome::compact_gps_uplink

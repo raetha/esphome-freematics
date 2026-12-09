@@ -1,8 +1,8 @@
-# ESPHome-style component test: every option and automation of tracker_uplink
-# (each protocol: the UDP ones and Home Assistant's webhook, side by side),
-# compiled for an ESP32 with ESP-IDF. CI builds it alongside the examples.
+# ESPHome-style component test: every option and automation of
+# teltonika_uplink (and the tracker_uplink core it loads), compiled for an
+# ESP32 with ESP-IDF. CI builds it alongside the examples.
 esphome:
-  name: test-tracker-uplink
+  name: test-teltonika-uplink
 
 esp32:
   board: esp32dev
@@ -19,12 +19,12 @@ external_components:
   - source:
       type: local
       path: ../../../components
-    components: [trip_tracker, tracker_uplink]
+    components: [trip_tracker, tracker_uplink, teltonika_uplink]
 
 trip_tracker:
   id: trips
 
-tracker_uplink:
+teltonika_uplink:
   - id: tracking
     host: traccar.example.com
     port: 5027
@@ -41,17 +41,10 @@ tracker_uplink:
     altitude: false
 
   - id: tracking_codec8
-    protocol: codec8
+    trip_tracker_id: trips
+    codec: codec8
     host: traccar.example.com
     device_id: test-device
-
-  # Home Assistant's webhook, beside the tracking server
-  - id: ha_uplink
-    trip_tracker_id: trips
-    protocol: home_assistant
-    url: https://hooks.nabu.casa/test-webhook-id
-    send_interval: 2min
-    batch_max: 60
 
 interval:
   - interval: 2s
@@ -59,4 +52,4 @@ interval:
       - tracker_uplink.flush: tracking
       - lambda: |-
           ESP_LOGD("test", "queued %u, sent %" PRIu32 " records in %" PRIu32 " bytes", (unsigned) id(tracking).queued(),
-                   id(ha_uplink).records_sent(), id(ha_uplink).bytes_sent());
+                   id(tracking_codec8).records_sent(), id(tracking_codec8).bytes_sent());

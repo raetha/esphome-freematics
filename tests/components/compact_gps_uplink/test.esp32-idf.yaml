@@ -1,0 +1,65 @@
+# ESPHome-style component test: every option and automation of
+# compact_gps_uplink (and the tracker_uplink core it loads), compiled for an
+# ESP32 with ESP-IDF, firmware updates and the log upload included. CI builds
+# it alongside the examples.
+esphome:
+  name: test-compact-gps-uplink
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+wifi:
+  ssid: MySSID
+  password: password1
+
+spi:
+  id: sd_bus
+  clk_pin: GPIO18
+  miso_pin: GPIO19
+  mosi_pin: GPIO23
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [trip_tracker, tracker_uplink, compact_gps_uplink, sd_card, file_logger]
+
+sd_card:
+  spi_id: sd_bus
+  cs_pin: GPIO5
+
+file_logger:
+  id: card_log
+  path: /sdcard/test.log
+
+trip_tracker:
+  id: trips
+
+compact_gps_uplink:
+  - id: ha_uplink
+    transport_id: ha_compact
+    trip_tracker_id: trips
+    url: https://hooks.nabu.casa/test-webhook-id
+    log: card_log
+    firmware_updates: true
+    send_interval: 2min
+    batch_max: 60
+    on_keep_awake_request:
+      - logger.log: "asked to stay awake"
+    on_log_upload:
+      - logger.log:
+          format: "log upload %s"
+          args: ['x ? "started" : "ended"']
+
+interval:
+  - interval: 2s
+    then:
+      - tracker_uplink.flush: ha_uplink
+      - lambda: |-
+          if (id(ha_compact).firmware_wanted() && id(ha_compact).firmware_offer() == nullptr)
+            id(ha_compact).fetch_offer();
+          ESP_LOGD("test", "sent %" PRIu32 " records", id(ha_uplink).records_sent());

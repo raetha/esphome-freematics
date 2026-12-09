@@ -4,7 +4,7 @@
 # in memory until they are. Nothing here talks to Home Assistant. See
 # docs/configurations.md, and docs/protocols.md for the protocols.
 #
-# Needs the board package, and the tracker_uplink component from this
+# Needs the board package, and the teltonika_uplink component from this
 # repository's components/ (external_components: in the device config).
 #
 # Substitutions a device config must set: tracking_host. tracking_device_id,
@@ -15,7 +15,7 @@
 # The protocol: Teltonika GH3000 by default, the least data, which Traccar
 # reads (its one Teltonika port takes every Teltonika codec, packet by
 # packet); a packet whose records carry what GH3000 can't goes as codec 8 or
-# 8E. For a platform that doesn't read GH3000, tracking_protocol: codec8. With
+# 8E. For a platform that doesn't read GH3000, tracking_codec: codec8. With
 # codec 8, add the device on the server as a Teltonika FMB tracker, so it
 # names the values sent (battery voltage, temperature, trip distance, sleep,
 # impacts): in Traccar, the device's Model field set to FMB003, Teltonika's
@@ -29,7 +29,7 @@
 substitutions:
   # tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
   tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
-  tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
+  tracking_codec: auto           # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
   tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
   tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
   tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
@@ -37,9 +37,9 @@ substitutions:
   tracking_altitude: "true"            # send altitude: 2 bytes per GH3000 position, about 7% more data while driving (codec 8 always carries it)
   tracking_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
 
-tracker_uplink:
+teltonika_uplink:
   - id: tracking
-    protocol: ${tracking_protocol}
+    codec: ${tracking_codec}
     host: ${tracking_host}
     port: ${tracking_port}
     device_id: ${tracking_device_id}

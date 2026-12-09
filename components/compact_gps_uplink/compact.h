@@ -1,5 +1,5 @@
 #pragma once
-// The compact batch the Home Assistant integration (raetha/ha-freematics)
+// The compact batch the Home Assistant integration (raetha/ha-compact-gps-tracker)
 // takes through a webhook: each record carries only what changed since the
 // one before (time in seconds, position in millionths of a degree, altitude in
 // metres), so a record while driving is about 11 bytes against GH3000's 19.
@@ -69,7 +69,7 @@
 #include <cstring>
 #include <utility>
 
-#include "teltonika.h"
+#include "../tracker_uplink/record.h"
 
 namespace trackcodec {
 

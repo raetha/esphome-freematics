@@ -2,8 +2,6 @@
 
 #include "esphome/core/defines.h"
 
-#ifdef USE_UPLINK_WEBHOOK
-
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -14,14 +12,31 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "esphome/components/tracker_uplink/transport.h"
+
 #include "compact.h"
-#include "transport.h"
 
 #ifdef USE_FILE_LOGGER
 #include "esphome/components/file_logger/file_logger.h"
 #endif
 
-namespace esphome::tracker_uplink {
+namespace esphome::compact_gps_uplink {
+
+using tracker_uplink::SendResult;
+using tracker_uplink::Transport;
+using namespace tracker_uplink;  // the request bits
+
+#ifdef USE_COMPACT_GPS_FIRMWARE
+/// Whether the server asks for a firmware update, and over which networks.
+enum class UpdateWanted : uint8_t { NONE, ANY_NETWORK, WIFI_ONLY };
+
+/// A firmware image the server offers: where to download it and its MD5.
+struct FirmwareOffer {
+  static constexpr size_t URL_MAX = 160;
+  char url[URL_MAX + 1];
+  char md5[33];
+};
+#endif
 
 /// Posts a body to an HTTPS URL (a Home Assistant webhook) from a task of its
 /// own, so the main loop never waits for DNS, TCP, TLS or the server. One
@@ -57,7 +72,7 @@ class WebhookPoster {
   /// answer gets the start of the answer's body (nul-terminated, at most
   /// ANSWER_MAX characters).
   int take_result(char *answer = nullptr);
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#ifdef USE_COMPACT_GPS_FIRMWARE
   // The answer to a request for a firmware image's link: its letters, then "<md5> <url>"
   static constexpr size_t ANSWER_MAX = 16 + 33 + FirmwareOffer::URL_MAX;
 #else
@@ -105,9 +120,9 @@ class WebhookPoster {
 };
 
 /// Compact batches (compact.h) posted to a Home Assistant webhook over HTTPS,
-/// for the Freematics integration (raetha/ha-freematics); a 2xx answer
+/// for the Compact GPS Tracker integration (raetha/ha-compact-gps-tracker); a 2xx answer
 /// acknowledges a batch.
-class WebhookTransport final : public Transport {
+class CompactGpsTransport final : public Transport {
  public:
   void set_url(const std::string &url) { this->url_ = url; }
   const char *server() const override { return "Home Assistant"; }
@@ -122,7 +137,7 @@ class WebhookTransport final : public Transport {
     this->requests_ = 0;
     return requests;
   }
-#if defined(USE_FILE_LOGGER) || defined(USE_TRACKER_UPLINK_FIRMWARE)
+#if defined(USE_FILE_LOGGER) || defined(USE_COMPACT_GPS_FIRMWARE)
   void background(uint32_t now, bool may_start) override;
 #endif
 #ifdef USE_FILE_LOGGER
@@ -141,12 +156,14 @@ class WebhookTransport final : public Transport {
     this->mac_ = mac;
   }
   void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) override;
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
-  UpdateWanted update_wanted() const override { return this->update_wanted_; }
-  bool fetch_offer() override;
-  const FirmwareOffer *firmware_offer() const override { return this->offer_.get(); }
-  void drop_offer() override { this->offer_.reset(); }
-  bool release() override {
+#ifdef USE_COMPACT_GPS_FIRMWARE
+  UpdateWanted update_wanted() const { return this->update_wanted_; }
+  bool firmware_wanted() const { return this->update_wanted_ != UpdateWanted::NONE; }
+  bool firmware_wifi_only() const { return this->update_wanted_ == UpdateWanted::WIFI_ONLY; }
+  bool fetch_offer();
+  const FirmwareOffer *firmware_offer() const { return this->offer_.get(); }
+  void drop_offer() { this->offer_.reset(); }
+  bool release() {
 #ifdef USE_FILE_LOGGER
     if (this->log_wanted_ || this->upload_.active)
       return false;  // the log first
@@ -168,7 +185,7 @@ class WebhookTransport final : public Transport {
   const char *fault_codes_{""};
   const char *pending_codes_{nullptr};
   bool identity_in_flight_{false};
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#ifdef USE_COMPACT_GPS_FIRMWARE
   // Held only from the link's answer until the try that uses it
   std::unique_ptr<FirmwareOffer> offer_;
   UpdateWanted update_wanted_{UpdateWanted::NONE};
@@ -177,7 +194,7 @@ class WebhookTransport final : public Transport {
 #endif
   void note_connection_(uint32_t now);
   void take_answer_(const char *answer);
-#ifdef USE_TRACKER_UPLINK_FIRMWARE
+#ifdef USE_COMPACT_GPS_FIRMWARE
   void take_offer_(const char *answer);
   void poll_offer_();
   void take_update_wanted_(uint8_t requests);
@@ -264,6 +281,4 @@ class WebhookTransport final : public Transport {
 #endif
 };
 
-}  // namespace esphome::tracker_uplink
-
-#endif  // USE_UPLINK_WEBHOOK
+}  // namespace esphome::compact_gps_uplink

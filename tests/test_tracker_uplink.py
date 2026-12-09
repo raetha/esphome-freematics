@@ -1,4 +1,5 @@
-"""components/tracker_uplink: the Teltonika encoder against a Python mirror of
+"""The uplinks (components/tracker_uplink, teltonika_uplink and
+compact_gps_uplink): the Teltonika encoder against a Python mirror of
 Traccar's decoder, the GNSS time conversion, and the tracking filter.
 
 Builds tests/cpp/codec_cli.cpp with the host's C++ compiler.
@@ -33,6 +34,10 @@ def cli(tmp_path_factory):
             "-Werror",
             "-I",
             str(COMPONENT),
+            "-I",
+            str(ROOT / "components" / "teltonika_uplink"),
+            "-I",
+            str(ROOT / "components" / "compact_gps_uplink"),
             str(ROOT / "tests" / "cpp" / "codec_cli.cpp"),
             "-o",
             str(exe),
@@ -646,6 +651,10 @@ def backlog_exe(tmp_path_factory):
             "-Werror",
             "-I",
             str(COMPONENT),
+            "-I",
+            str(ROOT / "components" / "teltonika_uplink"),
+            "-I",
+            str(ROOT / "components" / "compact_gps_uplink"),
             "-I",
             str(ROOT / "components" / "file_queue"),
             str(ROOT / "tests" / "cpp" / "backlog_cli.cpp"),

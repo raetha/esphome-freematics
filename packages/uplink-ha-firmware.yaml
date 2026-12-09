@@ -1,4 +1,4 @@
-# Firmware updates through Home Assistant's Freematics integration, for a
+# Firmware updates through Home Assistant's Compact GPS Tracker integration, for a
 # dongle that rarely or never sees Device Builder on Wi-Fi. An admin uploads
 # the firmware image (Device Builder: the device's menu → Download → "OTA
 # format", a .bin) in the integration's options; the dongle's update entity
@@ -26,7 +26,7 @@
 # Adds ESPHome's HTTP request and HTTP update components (about 12 KB of
 # flash) and a few hundred bytes of memory.
 
-tracker_uplink:
+compact_gps_uplink:
   - id: !extend ha_uplink
     firmware_updates: true
 
@@ -52,14 +52,14 @@ interval:
   - interval: 5s
     then:
       - lambda: |-
-          if (!id(ha_uplink).firmware_wanted() || id(trips).is_moving())
+          if (!id(ha_compact).firmware_wanted() || id(trips).is_moving())
             return;
           uint32_t now = millis();
           if (id(firmware_tried_ms) != 0 && now - id(firmware_tried_ms) < 30 * 60 * 1000u)
             return;
           bool wifi = wifi::global_wifi_component->is_connected();
           if (!wifi) {
-            if (id(ha_uplink).firmware_wifi_only() || !network::is_connected())
+            if (id(ha_compact).firmware_wifi_only() || !network::is_connected())
               return;  // waits for Wi-Fi
             // Cellular: only with a usable signal, as a cut download starts over
             float dbm = id(cell_signal).state;
@@ -70,21 +70,21 @@ interval:
           float volts = id(battery_voltage).state;
           if (!std::isnan(volts) && volts >= ${usb_voltage} && volts < 11.8f)
             return;
-          auto *offer = id(ha_uplink).firmware_offer();
+          auto *offer = id(ha_compact).firmware_offer();
           if (offer == nullptr) {
             // The link only now, so it's always the image Home Assistant has at the moment
             if ((id(firmware_asked_ms) == 0 || now - id(firmware_asked_ms) >= 60 * 1000u) &&
-                id(ha_uplink).fetch_firmware_offer())
+                id(ha_compact).fetch_offer())
               id(firmware_asked_ms) = now | 1;
             return;
           }
-          if (!id(ha_uplink).release_for_update())
+          if (!id(ha_compact).release())
             return;  // a batch is under way: next time
           size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
           if (block < 36 * 1024) {
             ESP_LOGW("firmware", "Not enough memory to download the update now (largest block %u bytes)", (unsigned) block);
             id(firmware_tried_ms) = now | 1;
-            id(ha_uplink).drop_firmware_offer();
+            id(ha_compact).drop_offer();
             return;
           }
           ESP_LOGI("firmware", "Downloading the firmware update over %s (MD5 %s)",
@@ -100,12 +100,12 @@ script:
       - ota.http_request.flash:
           id: firmware_ota
           url: !lambda |-
-            auto *offer = id(ha_uplink).firmware_offer();
+            auto *offer = id(ha_compact).firmware_offer();
             return offer != nullptr ? std::string(offer->url) : std::string();
           md5: !lambda |-
-            auto *offer = id(ha_uplink).firmware_offer();
+            auto *offer = id(ha_compact).firmware_offer();
             return offer != nullptr ? std::string(offer->md5) : std::string();
-      - lambda: id(ha_uplink).drop_firmware_offer();
+      - lambda: id(ha_compact).drop_offer();
       - logger.log:
           format: "Firmware update: the download failed; trying again in 30 minutes or at the next wake"
           level: WARN

@@ -9,7 +9,11 @@
 | `components/freematics_link/` | The co-processor link component (GNSS, battery voltage, version, a time source); `link_parse.h` is plain C++, tested on the host |
 | `components/modem_supervisor/` | When to restart the cellular module and when to leave it searching (a SIM's first registration), and the settings it's sent, around ESPHome's `modem` component; `supervisor.h` is plain C++, tested on the host |
 | `components/trip_tracker/` | One car's trips, decided once for every uplink; `trip.h` is plain C++, tested on the host |
-| `components/tracker_uplink/` | The uplink component: one server's sampling and queue, and a transport per protocol (`transport.h`; `transports.py` lists them): Traccar over UDP (`udp_transport.cpp`) or Home Assistant's webhook (`webhook.cpp`, ESP-IDF's HTTP client in a task of its own); `teltonika.h`, `compact.h`, `tracker.h` and `backlog.h` are plain C++ with no ESPHome dependencies, tested on the host |
+| `components/tracker_uplink/` | The core every uplink shares, with no configuration of its own: one server's sampling (`tracker.h`), its records (`record.h`) and queue (`backlog.h`), and the interface a transport implements (`transport.h`); a transport component extends its `UPLINK_SCHEMA` and calls `new_uplink()` |
+| `components/teltonika_uplink/` | An uplink to a tracking server (Traccar, say) in Teltonika's formats over UDP; `teltonika.h` is the codec |
+| `components/compact_gps_uplink/` | An uplink to Home Assistant's Compact GPS Tracker integration: compact batches to its webhook (ESP-IDF's HTTP client in a task of its own), and its requests (log upload and clear, restart, firmware updates); `compact.h` is the format |
+
+`record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
 | `components/icm426xx/` | The motion sensor: movement, impacts and temperature, and wake-on-motion before deep sleep; `motion.h` is plain C++, tested on the host |
 | `components/sd_card/`, `components/file_queue/`, `components/file_logger/` | Generic: the microSD card, a fixed-record file queue that survives resets, the log written to a file (read by an uploader) |
 | `examples/` | A complete device config per configuration, pasteable on its own: packages and components come from GitHub (`url:`, `github://`), never `!include`. CI builds each from the checkout instead (`scripts/localize.py`) with `examples/secrets.example.yaml` |

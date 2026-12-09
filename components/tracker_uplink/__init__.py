@@ -1,10 +1,14 @@
-"""Report one car's trips (trip_tracker) to a server: a tracking server
-(Traccar, say) over UDP (Teltonika's GH3000 or codec 8), or Home Assistant's
-Freematics integration through a webhook (compact batches over HTTPS).
+"""The core of an uplink that reports one car's trips (trip_tracker) to a
+server: it samples the trips for its server (how often to record while moving,
+heartbeats while parked), keeps the records until the server has them (in
+memory and in a file_queue on the card), and sends them in batches through a
+transport. The transports are components of their own, each an uplink:
+teltonika_uplink (a tracking server such as Traccar, over UDP) and
+compact_gps_uplink (Home Assistant's Compact GPS Tracker integration, through a
+webhook). This one has no configuration: they load it.
 
-Each uplink samples the trips for its server (how often to record while
-moving, heartbeats while parked), keeps the records until the server has them,
-and sends them in batches through its protocol's transport (transports.py).
+A transport component extends UPLINK_SCHEMA with its own settings, makes its
+Transport (transport.h) in to_code and passes it to new_uplink().
 """
 
 import esphome.codegen as cg
@@ -12,15 +16,13 @@ import esphome.config_validation as cv
 from esphome import automation
 from esphome.const import CONF_ID
 
-from .transports import PROTOCOLS, tracker_uplink_ns
-
 DOMAIN = "tracker_uplink"
 CODEOWNERS = ["@raetha"]
 DEPENDENCIES = ["network", "trip_tracker"]
-AUTO_LOAD = ["socket"]
-MULTI_CONF = True  # a tracking server and Home Assistant together
 
-CONF_PROTOCOL = "protocol"
+tracker_uplink_ns = cg.esphome_ns.namespace("tracker_uplink")
+Transport = tracker_uplink_ns.class_("Transport")
+CONF_TRANSPORT_ID = "transport_id"
 CONF_SEND_INTERVAL = "send_interval"
 CONF_MAX_QUEUE = "max_queue"
 CONF_BATCH_MAX = "batch_max"
@@ -50,7 +52,7 @@ def _seconds(value):
     return cv.positive_time_period_seconds(value)
 
 
-BASE_SCHEMA = cv.Schema(
+UPLINK_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(TrackerUplink),
         cv.GenerateID(CONF_TRIP_TRACKER_ID): cv.use_id(TripTracker),
@@ -73,33 +75,20 @@ BASE_SCHEMA = cv.Schema(
         # The server's answer to a batch asked the device to stay awake (Home
         # Assistant's integration can: the device can't be reached otherwise)
         cv.Optional(CONF_ON_KEEP_AWAKE_REQUEST): automation.validate_automation({}),
-        # The server asks for the vehicle's values
         # An upload the server asked for started (x: true) or ended (false)
         cv.Optional(CONF_ON_LOG_UPLOAD): automation.validate_automation({}),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
-CONFIG_SCHEMA = cv.All(
-    cv.typed_schema(
-        {
-            name: BASE_SCHEMA.extend(protocol.schema)
-            for name, protocol in PROTOCOLS.items()
-        },
-        key=CONF_PROTOCOL,
-        default_type="teltonika",
-        lower=True,
-    ),
-    lambda config: PROTOCOLS[config[CONF_PROTOCOL]].validate(config),
-)
 
-
-async def to_code(config):
+async def new_uplink(config, transport) -> cg.MockObj:
+    """The uplink for a transport component's config (UPLINK_SCHEMA extended),
+    sending through transport."""
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     parent = await cg.get_variable(config[CONF_TRIP_TRACKER_ID])
     cg.add(var.set_parent(parent))
     cg.add(parent.add_listener(var))
-    transport = await PROTOCOLS[config[CONF_PROTOCOL]].to_code(config)
     cg.add(var.set_transport(transport))
     cg.add(var.set_altitude(config[CONF_ALTITUDE]))
     cg.add(var.set_send_interval(config[CONF_SEND_INTERVAL]))
@@ -127,6 +116,7 @@ async def to_code(config):
         record_size = cg.RawExpression("sizeof(::trackcodec::Record)")
         cg.add(queue.set_record_layout(record_size, RECORD_FORMAT))
         cg.add(var.set_file_queue(queue))
+    return var
 
 
 @automation.register_action(

@@ -30,6 +30,6 @@ file_queue:
     path: /sdcard/home-assistant.bin
     capacity: ${ha_stored_records}
 
-tracker_uplink:
+compact_gps_uplink:
   - id: !extend ha_uplink
     file_queue_id: ha_store

@@ -1,6 +1,6 @@
 # Tracker protocols compared
 
-What the dongle speaks and could speak, and why one would pick each. Traccar is the reference: it decodes over 200 tracker protocols, so it's where a protocol is tested here, but nothing in a transport is Traccar's own: the same bytes reach Wialon, flespi, Navixy, OwnTracks Recorder or Home Assistant where those speak the protocol. Built: Teltonika GH3000 and codec 8/8E, and Freematics over UDP (`tracker_uplink`, `packages/uplink-tracking-server.yaml`), the compact webhook batches for Home Assistant's Freematics integration, and ESPHome's native API. The rest is analysis only (backlog.md).
+What the dongle speaks and could speak, and why one would pick each. Traccar is the reference: it decodes over 200 tracker protocols, so it's where a protocol is tested here, but nothing in a transport is Traccar's own: the same bytes reach Wialon, flespi, Navixy, OwnTracks Recorder or Home Assistant where those speak the protocol. Built: Teltonika GH3000 and codec 8/8E, and Freematics over UDP (`tracker_uplink`, `packages/uplink-tracking-server.yaml`), the compact webhook batches for Home Assistant's Compact GPS Tracker integration, and ESPHome's native API. The rest is analysis only (backlog.md).
 
 Sizes are estimates for the records this dongle sends (time, position, speed, course, altitude, satellites, and a few values such as battery voltage), checked against each protocol's decoder in Traccar (`src/main/java/org/traccar/protocol`, 2026-12-03). "On the wire" adds what the carrier bills: IP and UDP or TCP headers (28 or 40 bytes a packet), acknowledgements, and for HTTP its headers and the TLS records around them. The figure per 1,000 fixes is roughly 2.8 hours of driving at a fix every 10 s.
 
@@ -15,7 +15,7 @@ Sizes are estimates for the records this dongle sends (time, position, speed, co
 | **GT06 / Concox** | Binary, TCP | About 36 a packet, one fix each (about 100 KB with TCP and the answers) | Partly: timestamped, but one fix a packet | Yes | Few: a status byte, voltage level, signal; fuel only in some variants | Almost every platform (the cheapest trackers speak it) | Compatibility with cheap-tracker platforms; nothing more than ours carries |
 | **OsmAnd** (Traccar Client's) | HTTP query or JSON, TCP (HTTPS optional) | 150 of data, 400 to 600 with HTTP (about 500 KB) | One fix a request; Traccar Client queues and replays | Yes, HTTP status | Any extra parameter becomes an attribute under its name (`fuel=43`) | Traccar, phone apps, simple servers | The simplest to write a server for; far too much data on a metered SIM |
 | **OwnTracks** | JSON, MQTT or HTTP | 150 to 250 of JSON, plus MQTT or HTTP overhead (300 KB or more) | One fix a message; `tst` carries its time | MQTT QoS 1, or HTTP status | A few named fields (battery, velocity, course, altitude); others ignored by Traccar | Home Assistant's built-in OwnTracks integration, OwnTracks Recorder, Traccar | Home Assistant without a custom integration (but live only: Home Assistant drops past timestamps) |
-| **Home Assistant webhook batches**, built | Binary, base64 over HTTPS, kept connection | About 11 (15 as base64), plus HTTP and TLS per batch (about 20 to 25 KB) | Yes, batched with times; the integration replays them as events and the latest state | Yes, HTTP status | Whatever the integration and the dongle agree on (`compact.h`); versioned | Home Assistant's Freematics integration only | Home Assistant at Traccar-like data use |
+| **Home Assistant webhook batches**, built | Binary, base64 over HTTPS, kept connection | About 11 (15 as base64), plus HTTP and TLS per batch (about 20 to 25 KB) | Yes, batched with times; the integration replays them as events and the latest state | Yes, HTTP status | Whatever the integration and the dongle agree on (`compact.h`); versioned | Home Assistant's Compact GPS Tracker integration only | Home Assistant at Traccar-like data use |
 | **ESPHome native API**, built (untested) | Protobuf over TCP, WireGuard | Each changed state; about 650 KB a working day (configurations.md) | No | TCP | Any ESPHome entity | Home Assistant | Live entities, at many times the data |
 
 ## What each carries
@@ -30,10 +30,10 @@ So the Freematics protocol doesn't carry fuel level better than Teltonika: in Tr
 
 ## How to pick
 
-- To Traccar: `tracking_protocol: teltonika` (the default): GH3000, the least data, with codec 8 or 8E only for a packet whose records carry what GH3000 can't (nothing yet; the VIN and other vehicle values will). Traccar's one Teltonika port reads every codec, packet by packet.
-- To a platform that doesn't read GH3000, or for values named without setup: `tracking_protocol: codec8`, with the device added as a Teltonika FMB003 (in Traccar, its Model field). About 50% more data while driving than GH3000.
+- To Traccar: `tracking_codec: auto` (the default): GH3000, the least data, with codec 8 or 8E only for a packet whose records carry what GH3000 can't (nothing yet; the VIN and other vehicle values will). Traccar's one Teltonika port reads every codec, packet by packet.
+- To a platform that doesn't read GH3000, or for values named without setup: `tracking_codec: codec8`, with the device added as a Teltonika FMB003 (in Traccar, its Model field). About 50% more data while driving than GH3000.
 - A server other than Traccar that takes neither, or values under names you choose: Wialon IPS 2.0, with blackbox batches (not built).
-- Home Assistant: the Freematics integration (batches, little data); OwnTracks only where a custom integration isn't wanted and live positions are enough.
+- Home Assistant: the Compact GPS Tracker integration (batches, little data); OwnTracks only where a custom integration isn't wanted and live positions are enough.
 
 ## How the Teltonika formats are built
 

@@ -59,7 +59,7 @@
 # Before sleeping it tells each uplink when it will report again (the next
 # heartbeat wake), so Home Assistant shows it as reporting until then.
 #
-# Needs the board package and an uplink package (tracker_uplink; with several,
+# Needs the board package and an uplink package (teltonika_uplink, compact_gps_uplink; with several,
 # Traccar and Home Assistant, it waits for all of them)
 # and the battery_voltage sensor; the SD card packages are synced before sleep.
 

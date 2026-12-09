@@ -1,12 +1,12 @@
 # Report the board package's trips to Home Assistant through the Freematics
-# integration (https://github.com/raetha/ha-freematics): records go to a webhook as compact
+# integration (https://github.com/raetha/ha-compact-gps-tracker): records go to a webhook as compact
 # batches over HTTPS (about 11 bytes a record while driving, sent as base64
 # text: about 15), sent every
 # ha_send_interval and at once on trip starts, stops and heartbeats. Home
 # Assistant answers each batch; until it does, the records stay queued and go
 # out again. See docs/configurations.md.
 #
-# Needs the board package and the tracker_uplink component from this
+# Needs the board package and the compact_gps_uplink component from this
 # repository's components/ (external_components: in the device config), and the
 # webhook URL the integration shows when the device is added.
 # Works beside uplink-tracking-server.yaml, to report to both.
@@ -27,9 +27,9 @@ substitutions:
   ha_heartbeat_interval: 15min      # one record this often while parked; 0s: none
   ha_altitude: "true"               # send altitude (a byte or two per record)
 
-tracker_uplink:
+compact_gps_uplink:
   - id: ha_uplink
-    protocol: home_assistant
+    transport_id: ha_compact
     url: ${ha_webhook_url}
     send_interval: ${ha_send_interval}
     moving_interval: ${ha_moving_interval}

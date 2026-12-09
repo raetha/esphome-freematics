@@ -1,7 +1,7 @@
 # One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to a
 # tracking server (Traccar, or another platform that reads Teltonika
-# trackers), to Home Assistant's Freematics integration
-# (https://github.com/raetha/ha-freematics), or to both (docs/configurations.md
+# trackers), to Home Assistant's Compact GPS Tracker integration
+# (https://github.com/raetha/ha-compact-gps-tracker), or to both (docs/configurations.md
 # compares them).
 #
 # Paste this whole file into a new device in ESPHome Device Builder, set the
@@ -14,7 +14,7 @@
 #   dongle's own (the "Device ID" entity: the one Freematics' firmware used),
 #   unless tracking_device_id sets another.
 #   Traccar takes the default protocol; for another platform, set
-#   tracking_protocol: codec8 and add the device there as a Teltonika FMB003.
+#   tracking_codec: codec8 and add the device there as a Teltonika FMB003.
 # - Home Assistant's integration: uncomment uplink-ha-webhook.yaml, and in its
 #   section below uncomment ha_webhook_url and name the secret that holds the
 #   webhook URL the integration shows when you add the dongle (one per dongle).
@@ -66,7 +66,7 @@ substitutions:
   # A tracking server such as Traccar (uplink-tracking-server.yaml)
   tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
   # tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
-  # tracking_protocol: teltonika         # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
+  # tracking_codec: auto           # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
   # tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
   # tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
   # tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
@@ -74,7 +74,7 @@ substitutions:
   # tracking_altitude: "true"            # send altitude: 2 bytes per GH3000 position, about 7% more data while driving (codec 8 always carries it)
   # tracking_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
 
-  # Home Assistant's Freematics integration (uplink-ha-webhook.yaml): to use it, uncomment it under packages: below
+  # Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml): to use it, uncomment it under packages: below
   # ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
   # ha_send_interval: 5min            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping)
   # ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (a tracking server can do the live tracking)
@@ -137,7 +137,7 @@ packages:
 external_components:
   - source: github://raetha/esphome-freematics@dev
     refresh: 0s
-    components: [freematics_link, icm426xx, trip_tracker, modem_supervisor, tracker_uplink, sd_card, file_queue, file_logger]
+    components: [freematics_link, icm426xx, trip_tracker, modem_supervisor, tracker_uplink, teltonika_uplink, compact_gps_uplink, sd_card, file_queue, file_logger]
 
 wifi:
   networks:

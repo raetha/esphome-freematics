@@ -1,9 +1,5 @@
 #pragma once
 
-#include "esphome/core/defines.h"
-
-#ifdef USE_UPLINK_UDP
-
 #include <cstring>
 #include <memory>
 #include <string>
@@ -11,10 +7,15 @@
 #include "esphome/components/socket/ipv4_resolve.h"
 #include "esphome/components/socket/socket.h"
 
-#include "teltonika.h"
-#include "transport.h"
+#include "esphome/components/tracker_uplink/transport.h"
 
-namespace esphome::tracker_uplink {
+#include "teltonika.h"
+
+namespace esphome::teltonika_uplink {
+
+using tracker_uplink::SendResult;
+using tracker_uplink::RecordQueue;
+using tracker_uplink::Transport;
 
 /// A UDP server found by name, looked up again when it stops answering.
 class UdpTransport : public Transport {
@@ -93,6 +94,4 @@ class TeltonikaTransport final : public UdpTransport {
   uint8_t failures_{0};
 };
 
-}  // namespace esphome::tracker_uplink
-
-#endif  // USE_UPLINK_UDP
+}  // namespace esphome::teltonika_uplink

@@ -1,4 +1,4 @@
-# Upload the SD card's log to Home Assistant's Freematics integration when it
+# Upload the SD card's log to Home Assistant's Compact GPS Tracker integration when it
 # asks (its "Request log upload" switch), without taking the card out: the
 # request waits in Home Assistant, which repeats it in its answer to every
 # batch until the log has arrived, so it survives sleep, restarts and drives.
@@ -15,7 +15,7 @@
 # Needs sd-logs.yaml and uplink-ha-webhook.yaml (and standby.yaml to stay
 # awake for it).
 
-tracker_uplink:
+compact_gps_uplink:
   - id: !extend ha_uplink
     log: card_log
     on_log_upload:
