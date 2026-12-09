@@ -143,39 +143,8 @@ class TripDetector {
   /// Whether the last fix counted as moving (fast, or creeping while felt moving).
   bool going() const { return this->going_; }
   /// When the car stopped: the first fix after the trip's last moving one
-  /// (Unix seconds), or the car's last answer since, if it said its ignition
-  /// was on later (ignition()). What a stop is dated.
-  uint32_t stopped_at() const {
-    uint32_t still = this->still_since_ != 0 ? this->still_since_ : this->last_fast_;
-    return this->last_on_ > still ? this->last_on_ : still;
-  }
-
-  /// What the car says of its ignition during a trip (now, Unix seconds): on
-  /// (it answered) or off (it didn't, after answering while on). Optional: a
-  /// detector nobody tells keeps the stop rule alone. While the car has
-  /// answered lately and not gone silent since, a trip standing still doesn't
-  /// stop (a long light, a drive-through); a stop then counts from the last
-  /// answer. Ignored while parked.
-  void ignition(uint32_t now, bool on) {
-    if (!this->moving_)
-      return;
-    if (on) {
-      this->last_on_ = now;
-      this->ignition_off_ = false;
-    } else {
-      this->ignition_off_ = true;
-    }
-  }
-  /// The car answered within IGNITION_FRESH_S and hasn't gone silent since:
-  /// its ignition is on, so the trip goes on however long it stands. Answers
-  /// that stop coming (a request refused) let the stop rule take over again.
-  bool ignition_on(uint32_t now) const {
-    return this->moving_ && this->last_on_ != 0 && !this->ignition_off_ &&
-           elapsed(now, this->last_on_) < IGNITION_FRESH_S;
-  }
-  /// The car went silent during this trip: its ignition is off.
-  bool ignition_off() const { return this->moving_ && this->ignition_off_; }
-  static constexpr uint32_t IGNITION_FRESH_S = 180;
+  /// (Unix seconds). What a stop is dated.
+  uint32_t stopped_at() const { return this->still_since_ != 0 ? this->still_since_ : this->last_fast_; }
 
   /// Carry on a trip that was under way before a restart (trip_went_on): the
   /// stop delay counts from last_fast, the trip's last fix at moving speed.
@@ -185,14 +154,10 @@ class TripDetector {
     this->last_fast_ = last_fast;
     // When it stopped isn't known: just after its last moving fix, until a fix says it's moving
     this->still_since_ = last_fast + 1;
-    this->forget_ignition_();
   }
   /// The trip under way ended without a stop from this detector (it ended
   /// while the device was off): parked again.
-  void abandon() {
-    this->moving_ = false;
-    this->forget_ignition_();
-  }
+  void abandon() { this->moving_ = false; }
 
   /// A valid fix at time now (Unix seconds). Without a position (NaN), only
   /// the speed decides a trip's start.
@@ -215,18 +180,15 @@ class TripDetector {
         this->moving_ = true;
         this->fast_fixes_ = 0;
         this->still_since_ = 0;
-        this->forget_ignition_();
         return Trip::START;
       }
       return Trip::NONE;
     }
-    // Standing still the stop delay, counted from when the car stopped (or
-    // last answered with its ignition on): the stop and the parked record
-    // sent with it are that far apart, which confirms the stop for servers
-    // that wait for it (Traccar: 300 s)
-    if (!this->going_ && this->still_since_ != 0 && !this->ignition_on(now) &&
-        elapsed(now, this->stopped_at()) >= this->config_.stop_delay_s) {
-      this->moving_ = false;  // the ignition is kept for stopped_at(), and forgotten at the next start
+    // Standing still the stop delay, counted from when the car stopped: the
+    // stop and the parked record sent with it are that far apart, which
+    // confirms the stop for servers that wait for it (Traccar: 300 s)
+    if (!this->going_ && this->still_since_ != 0 && elapsed(now, this->still_since_) >= this->config_.stop_delay_s) {
+      this->moving_ = false;
       this->anchor_(now, latitude, longitude);
       return Trip::STOP;
     }
@@ -234,11 +196,6 @@ class TripDetector {
   }
 
  protected:
-  void forget_ignition_() {
-    this->last_on_ = 0;
-    this->ignition_off_ = false;
-  }
-
   // Where the car is parked, for the start distance.
   void anchor_(uint32_t now, float latitude, float longitude) {
     this->anchor_lat_ = latitude;
@@ -266,8 +223,6 @@ class TripDetector {
   uint32_t still_since_{0};  // a trip under way: the first fix since its last moving one; 0: moving
   uint8_t fast_fixes_{0};
   uint32_t last_fast_{0};
-  uint32_t last_on_{0};  // this trip's last answer from the car (ignition on); 0: none
-  bool ignition_off_{false};
   bool has_anchor_{false};
   uint32_t anchored_at_{0};
   float anchor_lat_{0};

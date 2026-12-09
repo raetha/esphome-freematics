@@ -737,51 +737,6 @@ def test_creeping_traffic_is_still_driving(cli):
     assert stop_times(events, out) == [800]  # 180 s after the car stopped (620)
 
 
-def test_ignition_on_keeps_a_standing_trip_going(cli):
-    """A drive-through: 10 minutes still, the car answering each minute. The
-    trip goes on; the car's silence stops it, dated at its last answer."""
-    events = [("fix", 0, 0, 0), ("fix", 10, 30, 90)]  # start
-    events += [("fix", t, 0, 90) for t in range(20, 640, 20)]  # still from 20
-    events += [("ign", t, 1) for t in range(80, 640, 60)]  # answers each minute
-    events.sort(key=lambda e: e[1])
-    events += [("ign", 660, 0)]  # switched off: silence
-    events += [("fix", t, 0, 90) for t in range(660, 1000, 20)]
-    out = track(cli, events + [("last", 1000)])
-    # Decided the stop delay (180 s) after the last answer (620), and dated then
-    assert stop_times(events, out[: len(events)]) == [800]
-    assert out[len(events) :] == ["620", "parked"]
-
-
-def test_ignition_answers_that_stop_coming_fall_back(cli):
-    """Answers that stop without a silence (a request refused) hold the trip
-    only 3 minutes past the last one; then the stop rule counts from it."""
-    events = [("fix", 0, 0, 0), ("fix", 10, 30, 90), ("ign", 15, 1)]
-    events += [("fix", t, 0, 90) for t in range(20, 800, 20)]
-    events += [("ign", 80, 1)]
-    events.sort(key=lambda e: e[1])
-    out = track(cli, events + [("last", 800)])
-    assert stop_times(events, out[: len(events)]) == [260]
-    assert out[len(events) :] == ["80", "parked"]
-
-
-def test_without_ignition_the_stop_rule_is_unchanged(cli):
-    """Nothing told of the ignition (no OBD, USB): as before."""
-    events = [("fix", 0, 0, 0), ("fix", 10, 30, 90)]
-    events += [("fix", t, 0, 90) for t in range(20, 400, 20)]
-    out = track(cli, events + [("last", 400)])
-    assert stop_times(events, out[: len(events)]) == [200]
-    assert out[len(events) :] == ["20", "parked"]
-
-
-def test_ignition_while_parked_is_ignored(cli):
-    """An answer outside a trip changes nothing, and a new trip starts afresh."""
-    events = [("fix", 0, 0, 0), ("ign", 5, 1), ("fix", 10, 30, 90)]
-    events += [("fix", t, 0, 90) for t in range(20, 400, 20)]
-    out = track(cli, events + [("last", 400)])
-    assert stop_times(events, out[: len(events)]) == [200]
-    assert out[len(events) :] == ["20", "parked"]
-
-
 def test_creeping_speed_alone_is_not_driving(cli):
     """Without the car felt moving, creeping speed doesn't hold a trip open."""
     events = [("fix", 0, 0, 0), ("fix", 10, 30, 90), ("felt", 11, 0)]

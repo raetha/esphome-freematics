@@ -245,9 +245,7 @@ void FreematicsLink::loop() {
         ESP_LOGV(TAG, "GNSS: %s", this->rx_);  // every couple of seconds: verbose only
 #ifdef USE_FREEMATICS_OBD
       } else if (cmd >= Command::OBD_HEADERS_OFF) {
-        if (this->obd_ignition_check_) {
-          ESP_LOGV(TAG, "OBD: ignition check answered: %s", this->rx_);  // each minute while a trip stands still
-        } else if (cmd == Command::OBD_SUPPORTED) {
+        if (cmd == Command::OBD_SUPPORTED) {
           ESP_LOGD(TAG, "OBD: 01%02X answered: %s", this->obd_list_ * 0x20, this->rx_);
         } else {
           ESP_LOGD(TAG, "OBD: %.*s answered: %s", command_len(cmd), command_text(cmd), this->rx_);
@@ -520,18 +518,6 @@ void FreematicsLink::obd_read(bool pending) {
   this->obd_next_at_ = now_ms();
 }
 
-void FreematicsLink::obd_check_ignition() {
-  if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->obd_stopped_ || !this->obd_ready_ || !this->obd_found_)
-    return;
-  float volts = this->obd_voltage_ != nullptr ? this->obd_voltage_->state : NAN;
-  if (std::isnan(volts) || volts < this->obd_min_voltage_)
-    return;
-  if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING && this->state_ != State::GNSS_RESTARTING)
-    return;
-  this->obd_pass_ = ObdStep::OBD_STEP_IGNITION;
-  this->obd_next_at_ = now_ms();
-}
-
 bool FreematicsLink::obd_wants_status_() const {
   bool wants = this->fault_count_ != nullptr;
 #ifdef USE_BINARY_SENSOR
@@ -643,11 +629,6 @@ void FreematicsLink::obd_send_next_() {
         ESP_LOGI(TAG, "OBD: values read");
         this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
         return;
-      case ObdStep::OBD_STEP_IGNITION:
-        // Its answer (or a timeout) ends the check: idle after it
-        this->obd_ignition_check_ = true;
-        this->send_(Command::OBD_STATUS);
-        return;
     }
   }
 }
@@ -657,7 +638,6 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
   // restart rather than try again on a bus that may not want it
   ESP_LOGW(TAG, "OBD: %s (\"%s\"); no more requests until the next restart", why, reply);
   this->obd_stopped_ = true;
-  this->obd_ignition_check_ = false;
   this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
 }
 
@@ -775,17 +755,8 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     case Command::OBD_STATUS: {
       bool mil = false;
       uint8_t faults = 0;
-      bool answered = !none && ::freematics::obd_status(msgs, &mil, &faults);
-      if (this->obd_ignition_check_) {
-        // Only the answer matters: the readings report the light and the count
-        this->obd_ignition_check_ = false;
-        this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
-        this->ignition_trigger_.trigger(answered);
-        return;
-      }
-      if (!answered)
+      if (none || !::freematics::obd_status(msgs, &mil, &faults))
         break;
-      this->ignition_trigger_.trigger(true);  // a reading's answer says the ignition is on too
       this->obd_stored_faults_ = faults;
       ESP_LOGI(TAG, "OBD: check engine light %s, %u stored fault codes", ONOFF(mil), faults);
 #ifdef USE_BINARY_SENSOR

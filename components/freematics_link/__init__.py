@@ -36,7 +36,6 @@ CONF_OBD = "obd"
 CONF_VOLTAGE = "voltage"
 CONF_MIN_VOLTAGE = "min_voltage"
 CONF_OBD_PROTOCOL = "obd_protocol"
-CONF_ON_IGNITION = "on_ignition"
 
 # ELM327 protocol numbers (ATSP<n>) for the OBD-II CAN buses (ISO 15765-4); 0:
 # found by asking 0100 on 11-bit, then 29-bit IDs at 500 kbit/s. 250 kbit/s only
@@ -89,9 +88,6 @@ CONFIG_SCHEMA = (
                     cv.Required(CONF_VOLTAGE): cv.use_id(sensor.Sensor),
                     # Below: powered over USB, no car to ask
                     cv.Optional(CONF_MIN_VOLTAGE, default=9.0): cv.float_,
-                    # obd_check_ignition's answer (x: on), and each reading's
-                    # check engine answer (on)
-                    cv.Optional(CONF_ON_IGNITION): automation.validate_automation({}),
                 }
             ),
         }
@@ -153,10 +149,6 @@ async def to_code(config):
         cg.add_define("USE_FREEMATICS_OBD")
         voltage = await cg.get_variable(obd[CONF_VOLTAGE])
         cg.add(var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE]))
-        for conf in obd.get(CONF_ON_IGNITION, []):
-            await automation.build_automation(
-                var.get_ignition_trigger(), [(bool, "x")], conf
-            )
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
 

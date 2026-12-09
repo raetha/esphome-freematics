@@ -138,19 +138,6 @@ class TripTracker : public Component {
   }
 
   bool is_moving() const { return this->detector_.moving(); }
-  /// What the car says of its ignition during a trip (anything that can ask
-  /// it: obd-read.yaml's check each minute while the trip stands still). On,
-  /// the trip goes on however long it stands and standby doesn't sleep; the
-  /// first silence (off) lets it stop, dated at the last answer. Optional:
-  /// without it, the stop rule decides alone.
-  void set_ignition(bool on);
-  /// The car answered lately and hasn't gone silent since.
-  bool ignition_on() const;
-  /// The car went silent during this trip: nothing more to ask it.
-  bool ignition_off() const { return this->detector_.ignition_off(); }
-  /// Seconds the trip under way has stood still (below moving speed); 0 while
-  /// it moves or parked.
-  uint32_t still_s() const;
   /// The trip under way's distance (m) and top speed (km/h) from every fix,
   /// or the last trip's once it has stopped.
   float trip_distance_m() const { return this->totals_.distance_m(); }

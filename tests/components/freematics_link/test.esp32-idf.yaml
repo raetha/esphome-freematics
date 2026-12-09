@@ -34,10 +34,6 @@ freematics_link:
   obd:
     voltage: battery_volts
     min_voltage: 9.0
-    on_ignition:
-      - logger.log:
-          format: "Ignition %s"
-          args: ["ONOFF(x)"]
   on_fix:
     - logger.log:
         format: "Fix %.6f,%.6f at %lu"
@@ -99,7 +95,3 @@ button:
     name: Read the OBD values
     on_press:
       - freematics_link.obd_read:
-  - platform: template
-    name: Check the ignition
-    on_press:
-      - lambda: id(coproc_link).obd_check_ignition();

@@ -4,7 +4,7 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; with `sd-logs-upload.yaml`, the integration's "Request log upload" switch fetches it over Wi-Fi). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** test 1, then tell Claude the release is ready. Test 2 (ignition from OBD) is new and optional: not a release blocker.
+**Before 0.1.0:** test 1, then tell Claude the release is ready.
 
 ## 1. A drive in each car on the current `dev`
 
@@ -15,14 +15,6 @@ The Volvo's 12-04 to 12-06 card log covered the rest of this test (cellular, sle
 - **"Request stay awake (timed)"** in the Volvo's integration, with the dongle asleep at home: at its next wake (open a door, or wait for the 6-hourly heartbeat) the card log should show "Standby: Home Assistant asked it to stay awake", the dongle's "Stay awake for 30min" switch on, and sleep 30 minutes later.
 
 **Send back:** the card's log from each dongle, and anything Traccar or Home Assistant showed that looks wrong.
-
-## 2. Ignition from OBD (the Volvo, with `obd-read.yaml`)
-
-Trips now run from ignition on to ignition off on a dongle with `obd-read.yaml`. Drive as usual on the current `dev`, with at least one long stop with the car on (a drive-through, waiting in a parking lot for 5 minutes or more), then park and switch off as usual.
-
-**Look for in the card log:** during the long stop, from a minute in, "The car says its ignition is on: the trip goes on while it stands" once, and no "Trip stopped" while the car is on; after switching off, "The car says its ignition is off: the trip stops from its last answer" within about a minute, then "Trip stopped" about 5 minutes later. In Traccar and Home Assistant, the drive with the long stop as one trip, ending where you parked, at about the time you switched off. Also: no dash alerts (one extra `0101` a minute while stopped).
-
-**Send back:** the card's log of that drive, and whether the trips look right.
 
 ## Done
 

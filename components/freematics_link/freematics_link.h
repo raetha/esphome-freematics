@@ -141,12 +141,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// Refused on USB power, in standby, or after an error
   /// answer (until the next restart).
   void obd_read(bool pending = true);
-  /// Whether the car's ignition is on: one 0101 (the check engine status),
-  /// answered (on) or "NO DATA" (off), told through on_ignition. Only once a
-  /// reading this boot has found the car's bus and set the co-processor up,
-  /// and not during a reading; otherwise nothing is asked and nothing told.
-  void obd_check_ignition();
-  Trigger<bool> *get_ignition_trigger() { return &this->ignition_trigger_; }
 #endif
 
  protected:
@@ -246,7 +240,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_HYBRID,
     OBD_STEP_ODOMETER,
     OBD_STEP_DONE,
-    OBD_STEP_IGNITION,  // obd_check_ignition's one 0101, then idle
   };
   static constexpr uint8_t OBD_LISTS = 6;  // 0100 to 01A0
   // What's kept in flash per car: its VIN and which PIDs it answers
@@ -257,7 +250,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     uint8_t list_count;  // 0: not read yet for this car
     uint8_t protocol;    // ATSP number the car last answered on (auto), 0: none yet
   };
-  Trigger<bool> ignition_trigger_;
   ObdCar obd_car_{};
   ESPPreferenceObject obd_pref_;
   ::freematics::ObdMessages obd_msgs_{};
@@ -277,16 +269,15 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   float obd_min_voltage_{9.0f};
   uint32_t obd_next_at_{0};  // loop time the next request may go out
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
-  uint8_t obd_list_{0};             // which supported-PID list is being read
-  uint8_t obd_stored_faults_{0};    // this pass's 0101 count
-  bool obd_ready_{false};           // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
-  bool obd_pending_due_{false};     // asked for and not yet read: a refused or cut-short pass keeps it
-  bool obd_vin_check_{false};       // read the VIN on this boot's first pass (a power-on: maybe another car)
-  bool obd_stopped_{false};         // an error answer: no more requests until a restart
-  bool obd_found_{false};           // the car answered 0100 on obd_protocol_ since boot (or it was set)
-  bool obd_probing_{false};         // the 0100 in flight is the probe
-  bool obd_ignition_check_{false};  // the 0101 in flight is obd_check_ignition's
-  uint8_t obd_tries_{0};            // formats tried this pass without an answer
+  uint8_t obd_list_{0};           // which supported-PID list is being read
+  uint8_t obd_stored_faults_{0};  // this pass's 0101 count
+  bool obd_ready_{false};         // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
+  bool obd_pending_due_{false};   // asked for and not yet read: a refused or cut-short pass keeps it
+  bool obd_vin_check_{false};     // read the VIN on this boot's first pass (a power-on: maybe another car)
+  bool obd_stopped_{false};       // an error answer: no more requests until a restart
+  bool obd_found_{false};         // the car answered 0100 on obd_protocol_ since boot (or it was set)
+  bool obd_probing_{false};       // the 0100 in flight is the probe
+  uint8_t obd_tries_{0};          // formats tried this pass without an answer
   bool obd_usb_logged_{false};
 #endif
 };
