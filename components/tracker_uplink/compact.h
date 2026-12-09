@@ -97,6 +97,7 @@ static constexpr uint8_t EXTRA_FAULT_COUNT = 0x0E;     // 1 byte (id 14)
 static constexpr uint8_t EXTRA_VIN = 0xCF;             // text (id 15)
 static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;     // text (id 16)
 static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;   // text (id 17); empty: none pending
+static constexpr uint8_t EXTRA_IMAGE = 0xD2;           // text (id 18): the running image's ID
 static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
@@ -192,6 +193,9 @@ class CompactEncoder {
   /// The vehicle's pending fault codes (space-separated; empty: none; nullptr:
   /// not read), for the trip stops added.
   void set_pending_codes(const char *codes) { this->pending_codes_ = codes; }
+  /// The running firmware image's ID (hex, the start of its ELF SHA-256), sent
+  /// with the identity: Home Assistant matches it to an image it offers.
+  void set_image(const char *image) { this->image_ = image; }
   /// Whether a record added so far carried them.
   bool identity_added() const { return this->identity_added_; }
 
@@ -291,7 +295,7 @@ class CompactEncoder {
       add_text(EXTRA_PENDING_CODES, this->pending_codes_, true);  // empty says none are pending any more
     bool identity = false;
     for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_},
-                             std::pair{EXTRA_VIN, this->vin_}}) {
+                             std::pair{EXTRA_VIN, this->vin_}, std::pair{EXTRA_IMAGE, this->image_}}) {
       identity |= add_text(tag, text);
     }
     if (this->mac_ != nullptr) {
@@ -314,7 +318,7 @@ class CompactEncoder {
     std::memcpy(this->p_, tmp, n);
     this->p_ += n;
     if (identity) {
-      this->model_ = this->firmware_ = this->vin_ = nullptr;
+      this->model_ = this->firmware_ = this->vin_ = this->image_ = nullptr;
       this->mac_ = nullptr;
       this->identity_added_ = true;
     }
@@ -343,6 +347,7 @@ class CompactEncoder {
   const char *firmware_{nullptr};
   const uint8_t *mac_{nullptr};
   const char *vin_{nullptr};
+  const char *image_{nullptr};
   const char *fault_codes_{nullptr};
   const char *pending_codes_{nullptr};
   bool identity_added_{false};
@@ -351,11 +356,16 @@ class CompactEncoder {
 /// Requests in Home Assistant's answer to a batch (bits).
 inline constexpr uint8_t COMPACT_REQUEST_KEEP_AWAKE = 1 << 0;
 inline constexpr uint8_t COMPACT_REQUEST_UPLOAD_LOG = 1 << 1;
+/// A firmware image is offered (on the answer's second line): install it over
+/// any network, or over Wi-Fi only.
+inline constexpr uint8_t COMPACT_REQUEST_UPDATE = 1 << 2;
+inline constexpr uint8_t COMPACT_REQUEST_UPDATE_WIFI = 1 << 3;
 
-/// The requests in an answer's body (nul-terminated).
+/// The requests in an answer's body (nul-terminated): letters up to the end
+/// of its first line.
 inline uint8_t compact_requests(const char *answer) {
   uint8_t requests = 0;
-  for (const char *c = answer; *c != '\0'; c++) {
+  for (const char *c = answer; *c != '\0' && *c != '\n'; c++) {
     switch (*c) {
       case 'A':
         requests |= COMPACT_REQUEST_KEEP_AWAKE;
@@ -363,11 +373,43 @@ inline uint8_t compact_requests(const char *answer) {
       case 'L':
         requests |= COMPACT_REQUEST_UPLOAD_LOG;
         break;
+      case 'U':
+        requests |= COMPACT_REQUEST_UPDATE;
+        break;
+      case 'W':
+        requests |= COMPACT_REQUEST_UPDATE_WIFI;
+        break;
       default:
         break;
     }
   }
   return requests;
+}
+
+/// The firmware image offered on an answer's second line: "<MD5 in 32 hex
+/// digits> <https URL>". md5 gets the digits (33 bytes, nul-terminated), url
+/// and url_len the URL's place in the answer. False when there's no such line.
+inline bool compact_update_offer(const char *answer, char *md5, const char **url, size_t *url_len) {
+  const char *line = std::strchr(answer, '\n');
+  if (line == nullptr)
+    return false;
+  line++;
+  for (int i = 0; i < 32; i++) {
+    char c = line[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+      return false;
+    md5[i] = c;
+  }
+  md5[32] = '\0';
+  if (line[32] != ' ' || std::strncmp(line + 33, "https://", 8) != 0)
+    return false;
+  const char *start = line + 33;
+  const char *end = start;
+  while (*end > ' ')
+    end++;
+  *url = start;
+  *url_len = static_cast<size_t>(end - start);
+  return true;
 }
 
 /// A log chunk's first byte (a batch's is its version, 1).

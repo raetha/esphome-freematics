@@ -18,7 +18,9 @@
 //     identity and the codes on its trip stops ("-": none; "_" stands for a space; pending "~": not read)
 //   base64 <hex>  -> the base64 text of those bytes
 //   stream <head hex> <fill hex> <piece> -> the same text sent in pieces of <piece> bytes, as the webhook does
-//   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty)
+//   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty; "|" stands for a line break)
+//   offer <answer>  -> the firmware offer on its second line: "<md5>|<url>", or "none" ("|": a line break)
+//   image <id>  -> nothing; the next compact batch carries the image ID with the identity
 //   logheader <file> <offset> <size>  -> a log chunk's header, as hex
 //   logfresh  -> the file byte of a fresh chunk of file 1, as hex
 //   logplace <answer>  -> where a 409's answer says to go on ("none")
@@ -58,6 +60,7 @@ static uint8_t identity_mac[6];
 static bool has_identity_mac = false;
 static Record g_extras{};
 static char g_vin[32] = "";
+static const char *g_image = nullptr;  // the next compact batch's image ID
 static char g_codes[64] = "";
 static char g_pending[64] = "";
 static bool g_pending_read = false;
@@ -184,11 +187,33 @@ int main() {
       for (size_t i = 0; i < len; i++)
         std::printf("%02x", buf[i]);
       std::printf("\n");
-    } else if (!std::strcmp(cmd, "requests")) {
-      char answer[32] = "";
-      if (std::scanf("%31s", answer) != 1)
+    } else if (!std::strcmp(cmd, "requests") || !std::strcmp(cmd, "offer")) {
+      char answer[256] = "";
+      if (std::scanf("%255s", answer) != 1)
         answer[0] = '\0';
-      std::printf("%u\n", (unsigned) compact_requests(std::strcmp(answer, "-") ? answer : ""));
+      for (char *c = answer; *c != '\0'; c++) {
+        if (*c == '|')
+          *c = '\n';
+        else if (*c == '~')
+          *c = ' ';
+      }
+      const char *text = std::strcmp(answer, "-") ? answer : "";
+      if (!std::strcmp(cmd, "requests")) {
+        std::printf("%u\n", (unsigned) compact_requests(text));
+      } else {
+        char md5[33];
+        const char *url = nullptr;
+        size_t url_len = 0;
+        if (compact_update_offer(text, md5, &url, &url_len)) {
+          std::printf("%s|%.*s\n", md5, static_cast<int>(url_len), url);
+        } else {
+          std::printf("none\n");
+        }
+      }
+    } else if (!std::strcmp(cmd, "image")) {
+      static char image[32];
+      std::scanf("%31s", image);
+      g_image = image;
     } else if (!std::strcmp(cmd, "logplace")) {
       char answer[32] = "";
       if (std::scanf("%31s", answer) != 1)
@@ -276,6 +301,8 @@ int main() {
       CompactEncoder enc;
       enc.begin(buf, cap < sizeof(buf) ? cap : sizeof(buf), static_cast<uint16_t>(seq), base);
       enc.set_identity(identity_model, identity_firmware, has_identity_mac ? identity_mac : nullptr, g_vin);
+      enc.set_image(g_image);
+      g_image = nullptr;
       enc.set_fault_codes(g_codes);
       enc.set_pending_codes(g_pending_read ? g_pending : nullptr);
       identity_model = identity_firmware = "";

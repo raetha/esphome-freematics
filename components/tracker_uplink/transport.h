@@ -15,6 +15,17 @@ enum Request : uint8_t {
   REQUEST_UPLOAD_LOG = 1 << 1,  // send the log (the transport does, between batches)
 };
 
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+/// A firmware image the server offers: where to download it, its MD5, and
+/// whether it may come over cellular.
+struct FirmwareOffer {
+  static constexpr size_t URL_MAX = 160;
+  char url[URL_MAX + 1];
+  char md5[33];
+  bool wifi_only;
+};
+#endif
+
 /// How a send turned out.
 enum class SendResult : uint8_t {
   PENDING,  // no answer yet
@@ -52,6 +63,13 @@ class Transport {
   /// The device's model and firmware version, for protocols that carry them
   /// (strings that live as long as the program).
   virtual void set_identity(const char *model, const char *firmware, const uint8_t *mac) {}
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  /// The firmware image the server offers now, or nullptr.
+  virtual const FirmwareOffer *firmware_offer() const { return nullptr; }
+  /// Before an update downloads: let go of what the transport holds (a kept
+  /// connection's memory). False while it's busy.
+  virtual bool release() { return true; }
+#endif
   /// The vehicle's VIN and stored fault codes ("" when unknown), for
   /// protocols that carry them; read during the send() that follows only.
   virtual void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) {}

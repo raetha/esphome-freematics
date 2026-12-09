@@ -1,0 +1,97 @@
+# Firmware updates through Home Assistant's Freematics integration, for a
+# dongle that rarely or never sees Device Builder on Wi-Fi. An admin uploads
+# the firmware image (Device Builder: the device's menu → Download → "OTA
+# format", a .bin) in the integration's options; the dongle's update entity
+# then offers it, and installing it asks the dongle in the answer to its next
+# batch. The integration's options say whether it may come over cellular
+# (off by default: an image is about 1 MB, its download costs that much data
+# each try, and a cut download starts over).
+#
+# The dongle downloads it only while parked (no trip under way), on Wi-Fi (any
+# network) or, if allowed, on cellular with a usable signal, with enough free
+# memory, and not with the car's battery low. It streams the image straight
+# into the spare app partition (no SD card, nothing held in memory) with
+# ESPHome's own HTTP update, which checks its MD5 and switches to it; the
+# dongle stays awake for the download (it blocks everything else) and restarts
+# into the new image. One that doesn't start properly rolls back. A failed
+# download is tried again 30 minutes later, or at the next wake. The new
+# image's ID in the next batch tells Home Assistant it's installed.
+#
+# Needs uplink-ha-webhook.yaml, and Home Assistant reachable from the
+# internet at an https address that isn't the webhook's Home Assistant Cloud
+# relay (Home Assistant Cloud's remote access, or your own domain): the relay
+# can't carry a binary download. The integration finds it.
+#
+# Adds ESPHome's HTTP request and HTTP update components (a little flash), and
+# about 200 bytes of memory for the longer answer.
+
+tracker_uplink:
+  - id: !extend ha_uplink
+    firmware_updates: true
+
+http_request:
+  id: firmware_http
+  verify_ssl: true
+  timeout: 30s
+
+ota:
+  - platform: http_request
+    id: firmware_ota
+    http_request_id: firmware_http
+
+globals:
+  - id: firmware_tried_ms        # loop time of the last download that failed; 0: none
+    type: uint32_t
+    initial_value: "0"
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          auto *offer = id(ha_uplink).firmware_offer();
+          if (offer == nullptr || id(trips).is_moving())
+            return;
+          uint32_t now = millis();
+          if (id(firmware_tried_ms) != 0 && now - id(firmware_tried_ms) < 30 * 60 * 1000u)
+            return;
+          bool wifi = wifi::global_wifi_component->is_connected();
+          if (!wifi) {
+            if (offer->wifi_only || !network::is_connected())
+              return;  // waits for Wi-Fi
+            // Cellular: only with a usable signal, as a cut download starts over
+            float dbm = id(cell_signal).state;
+            if (std::isnan(dbm) || dbm < -100)
+              return;
+          }
+          // On the car's battery, not when it's low
+          float volts = id(battery_voltage).state;
+          if (!std::isnan(volts) && volts >= ${usb_voltage} && volts < 11.8f)
+            return;
+          if (!id(ha_uplink).release_for_update())
+            return;  // a batch is under way: next time
+          size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+          if (block < 36 * 1024) {
+            ESP_LOGW("firmware", "Not enough memory to download the update now (largest block %u bytes)", (unsigned) block);
+            id(firmware_tried_ms) = now | 1;
+            return;
+          }
+          ESP_LOGI("firmware", "Downloading the firmware update over %s (MD5 %s)",
+                   wifi ? "Wi-Fi" : "cellular", offer->md5);
+          id(firmware_tried_ms) = now | 1;  // a failed download comes back here in 30 minutes
+          id(firmware_install).execute();
+
+script:
+  - id: firmware_install
+    then:
+      # Blocks everything else until it's done; a success restarts the dongle
+      - ota.http_request.flash:
+          id: firmware_ota
+          url: !lambda |-
+            auto *offer = id(ha_uplink).firmware_offer();
+            return offer != nullptr ? std::string(offer->url) : std::string();
+          md5: !lambda |-
+            auto *offer = id(ha_uplink).firmware_offer();
+            return offer != nullptr ? std::string(offer->md5) : std::string();
+      - logger.log:
+          format: "Firmware update: the download failed; trying again in 30 minutes or at the next wake"
+          level: WARN

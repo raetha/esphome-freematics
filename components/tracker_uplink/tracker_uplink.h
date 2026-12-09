@@ -82,6 +82,12 @@ class TrackerUplink final : public Component,
   Trigger<> *get_keep_awake_trigger() { return &this->keep_awake_trigger_; }
   /// Fired with true when an upload the server asked for starts, false when it ends.
   Trigger<bool> *get_log_upload_trigger() { return &this->log_upload_trigger_; }
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  /// The firmware image the server offers now, or nullptr.
+  const FirmwareOffer *firmware_offer() const { return this->transport_->firmware_offer(); }
+  /// Let go of the connection's memory before an update downloads; false while busy.
+  bool release_for_update() { return this->transport_->release(); }
+#endif
 
  protected:
   std::array<uint8_t, 6> mac_{};  // the device's MAC address, sent once per boot where the protocol can

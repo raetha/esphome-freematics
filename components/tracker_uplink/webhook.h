@@ -57,7 +57,14 @@ class WebhookPoster {
   /// answer gets the start of the answer's body (nul-terminated, at most
   /// ANSWER_MAX characters).
   int take_result(char *answer = nullptr);
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  // Letters, then a firmware offer's line: "<md5> <url>"
+  static constexpr size_t ANSWER_MAX = 16 + 33 + FirmwareOffer::URL_MAX;
+#else
   static constexpr size_t ANSWER_MAX = 15;
+#endif
+  /// Close the kept connection (its TLS memory) while idle; false while a post runs.
+  bool close_idle();
   /// The ESP-IDF error of the last post that got no answer.
   esp_err_t last_error() const { return this->error_.load(); }
   /// Connections the last post opened: 0 it went over the kept one, 1 a new
@@ -132,6 +139,10 @@ class WebhookTransport final : public Transport {
     this->mac_ = mac;
   }
   void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) override;
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  const FirmwareOffer *firmware_offer() const override { return this->offer_.get(); }
+  bool release() override { return this->poster_.close_idle(); }
+#endif
 
  protected:
   std::string url_;
@@ -146,8 +157,16 @@ class WebhookTransport final : public Transport {
   const char *fault_codes_{""};
   const char *pending_codes_{nullptr};
   bool identity_in_flight_{false};
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  // Held only while Home Assistant offers an image
+  std::unique_ptr<FirmwareOffer> offer_;
+  char image_[17]{};  // the running image's ID, sent with the identity
+#endif
   void note_connection_(uint32_t now);
   void take_answer_(const char *answer);
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  void take_offer_(const char *answer, uint8_t requests);
+#endif
   WebhookPoster poster_;
   uint16_t sequence_{0};
   size_t in_flight_{0};
