@@ -852,7 +852,9 @@ void FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t
   }
   ESP_LOGI(TAG, "OBD: %s fault codes: %s", service == 0x03 ? LOG_STR_LITERAL("stored") : LOG_STR_LITERAL("pending"),
            n != 0 ? text : LOG_STR_LITERAL("none"));
-  if (sensor->get_state() != text)
+  // "None" is empty text, which is also a sensor's state before its first:
+  // publish that first one whatever it is, or "none" is never sent
+  if (!sensor->has_state() || sensor->get_state() != text)
     sensor->publish_state(text);
 }
 #endif

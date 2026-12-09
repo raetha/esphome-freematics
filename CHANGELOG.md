@@ -58,6 +58,8 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- No pending fault codes now reach Home Assistant as none (0), not unknown: the first "none" was never published, because it matched a text sensor's empty state before its first value.
+
 - A failed log chunk is logged in words (couldn't connect, the connection stopped taking data, timed out, no answer) and the upload's first line names the host it goes to (never the webhook's ID).
 
 - Fewer settings: the ones that only tuned the firmware's own workarounds (power-key timings, Wi-Fi search timings, the standby check interval, trip detection thresholds, the card's writer task and log flush, SNTP and GNSS polling) are fixed values now, and those only for testing (`lte_on_wifi`, `modem_test_lose_sim`) are gone; `standby_min_voltage` and `obd_min_voltage` are one board setting, `usb_voltage`. Traccar's Freematics text protocol is gone: unacknowledged and four times the data, it was only for checking a server. The modem supervisor's testing option `restart_on_power_on` is gone too, after bench test 5.
