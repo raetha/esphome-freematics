@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include <esp_app_desc.h>
 #include <esp_crt_bundle.h>
 
 #include "compact.h"
@@ -153,6 +154,13 @@ int WebhookPoster::perform_once_() {
   return esp_http_client_get_status_code(this->client_);
 }
 
+bool WebhookPoster::close_idle() {
+  if (!this->idle() || this->client_ == nullptr)
+    return this->idle();
+  esp_http_client_close(this->client_);  // the poster's task is waiting for the next post
+  return true;
+}
+
 void WebhookPoster::task_(void *arg) {
   auto *self = static_cast<WebhookPoster *>(arg);
   for (;;) {
@@ -167,6 +175,9 @@ void WebhookPoster::task_(void *arg) {
 }
 
 bool WebhookTransport::setup(size_t batch_max) {
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  esp_app_get_elf_sha256(this->image_, sizeof(this->image_));
+#endif
   // A new start begins at a random batch number, so Home Assistant never
   // mistakes the first batches after a restart for ones it has seen.
   this->sequence_ = static_cast<uint16_t>(random_uint32());
@@ -214,6 +225,10 @@ size_t WebhookTransport::send(const RecordQueue &records, size_t max) {
   enc.begin(this->buf_, sizeof(this->buf_), this->sequence_, records.at(0).time);
   if (!this->identity_sent_)
     enc.set_identity(this->model_, this->firmware_, this->mac_, this->vin_);
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  if (!this->identity_sent_)
+    enc.set_image(this->image_);
+#endif
   enc.set_fault_codes(this->fault_codes_);
   enc.set_pending_codes(this->pending_codes_);
   size_t count = 0;
@@ -260,11 +275,92 @@ SendResult WebhookTransport::poll(uint32_t now) {
   return SendResult::FAILED;
 }
 
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+static constexpr uint8_t UPDATE_LETTERS =
+    ::trackcodec::COMPACT_REQUEST_UPDATE | ::trackcodec::COMPACT_REQUEST_UPDATE_WIFI;
+
+void WebhookTransport::take_update_wanted_(uint8_t requests) {
+  UpdateWanted wanted = UpdateWanted::NONE;
+  if (requests & ::trackcodec::COMPACT_REQUEST_UPDATE) {
+    wanted = UpdateWanted::ANY_NETWORK;
+  } else if (requests & ::trackcodec::COMPACT_REQUEST_UPDATE_WIFI) {
+    wanted = UpdateWanted::WIFI_ONLY;
+  }
+  if (wanted == this->update_wanted_)
+    return;
+  if (wanted == UpdateWanted::NONE) {
+    ESP_LOGI(TAG, "Home Assistant no longer asks for a firmware update");
+    this->offer_.reset();
+  } else {
+    ESP_LOGI(TAG, "Home Assistant asks for a firmware update, %s",
+             wanted == UpdateWanted::WIFI_ONLY ? LOG_STR_LITERAL("over Wi-Fi") : LOG_STR_LITERAL("over any network"));
+  }
+  this->update_wanted_ = wanted;
+}
+
+// The request for the image's link: "?F", base64-encoded like every body.
+static constexpr uint8_t OFFER_REQUEST[] = {'?', 'F'};
+
+bool WebhookTransport::fetch_offer() {
+  if (this->offer_in_flight_ || this->in_flight_ > 0 || this->update_wanted_ == UpdateWanted::NONE)
+    return false;
+#ifdef USE_FILE_LOGGER
+  if (this->upload_.in_flight)
+    return false;
+#endif
+  if (!this->poster_.post(OFFER_REQUEST, sizeof(OFFER_REQUEST)))
+    return false;
+  this->offer_in_flight_ = true;
+  return true;
+}
+
+void WebhookTransport::poll_offer_() {
+  char answer[WebhookPoster::ANSWER_MAX + 1];
+  int status = this->poster_.take_result(answer);
+  if (status == 0)
+    return;
+  this->offer_in_flight_ = false;
+  if (status == 404) {
+    // No image to offer any more (removed, or already installed)
+    this->take_update_wanted_(0);
+  } else if (status < 200 || status >= 300) {
+    ESP_LOGW(TAG, "Couldn't get the firmware image's link (%s)",
+             status < 0 ? esp_err_to_name(this->poster_.last_error()) : LOG_STR_LITERAL("an HTTP error"));
+  } else {
+    this->take_offer_(answer);
+  }
+}
+
+void WebhookTransport::take_offer_(const char *answer) {
+  // Never logged: the link is the key to an image that holds this device's secrets
+  this->take_update_wanted_(::trackcodec::compact_requests(answer) & UPDATE_LETTERS);
+  if (this->update_wanted_ == UpdateWanted::NONE)
+    return;
+  char md5[33];
+  const char *url = nullptr;
+  size_t url_len = 0;
+  if (!::trackcodec::compact_update_offer(answer, md5, &url, &url_len) || url_len > FirmwareOffer::URL_MAX) {
+    ESP_LOGW(TAG, "Home Assistant's link to the firmware image can't be read");
+    return;
+  }
+  if (this->offer_ == nullptr)
+    this->offer_ = make_unique<FirmwareOffer>();
+  std::copy_n(url, url_len, this->offer_->url);
+  this->offer_->url[url_len] = '\0';
+  std::copy_n(md5, sizeof(md5), this->offer_->md5);
+}
+#endif
+
 void WebhookTransport::take_answer_(const char *answer) {
   // A letter for each request from Home Assistant (compact.h).
   static_assert(::trackcodec::COMPACT_REQUEST_KEEP_AWAKE == REQUEST_KEEP_AWAKE);
   static_assert(::trackcodec::COMPACT_REQUEST_UPLOAD_LOG == REQUEST_UPLOAD_LOG);
   uint8_t requests = ::trackcodec::compact_requests(answer);
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  this->take_update_wanted_(requests & UPDATE_LETTERS);
+#endif
+  // Firmware update letters are another component's: not requests for the loop
+  requests &= REQUEST_KEEP_AWAKE | REQUEST_UPLOAD_LOG;
   bool wanted = requests & REQUEST_UPLOAD_LOG;
   if ((requests & ~REQUEST_UPLOAD_LOG) != 0 || wanted != this->log_wanted_)
     ESP_LOGI(TAG, "Home Assistant asks: %s", answer[0] != '\0' ? answer : "nothing more");
@@ -368,8 +464,24 @@ void WebhookTransport::end_upload_(uint32_t now, const char *why, bool pause) {
   this->upload_.paused_at = now;
   this->upload_.in_flight = false;
 }
+#endif  // USE_FILE_LOGGER
 
+#if defined(USE_FILE_LOGGER) || defined(USE_TRACKER_UPLINK_FIRMWARE)
 void WebhookTransport::background(uint32_t now, bool may_start) {
+#ifdef USE_TRACKER_UPLINK_FIRMWARE
+  if (this->offer_in_flight_) {
+    this->poll_offer_();
+    return;
+  }
+#endif
+#ifdef USE_FILE_LOGGER
+  this->upload_background_(now, may_start);
+#endif
+}
+#endif
+
+#ifdef USE_FILE_LOGGER
+void WebhookTransport::upload_background_(uint32_t now, bool may_start) {
   if (this->log_ == nullptr)
     return;
   auto &up = this->upload_;

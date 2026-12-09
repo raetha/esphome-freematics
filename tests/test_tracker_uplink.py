@@ -1044,6 +1044,51 @@ def test_compact_carries_the_identity_on_the_first_record(cli):
     assert len(bytes.fromhex(out[1])) == 7 + 3
 
 
+def test_compact_carries_the_image_with_the_identity(cli):
+    """The running image's ID rides with the identity (firmware updates), once."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    lines = (
+        "identity ONE+_Model_B 0.1.0\n"
+        "image 3f2a9c01d4e5b6a7\n"
+        f"compact 1024 7 {t} 2\n"
+        f"3 {t} 0 0 0 0 0 0 0 12600\n"
+        f"3 {t + 60} 0 0 0 0 0 0 0 12600\n"
+    )
+    _, (first, second) = decode_compact(bytes.fromhex(cli(lines)[1]))
+    assert first.image == "3f2a9c01d4e5b6a7" and first.model == "ONE+_Model_B"
+    assert second.image is None
+
+
+def test_firmware_offer_in_the_answer(cli):
+    """A batch's answer asks for an update with a letter (U any network, W
+    Wi-Fi only); the answer to the dongle's request for the link has the
+    letter, then "<md5> <url>" on a second line."""
+    md5 = "0123456789abcdef0123456789abcdef"
+    url = "https://example.ui.nabu.casa/api/freematics/firmware/abc123"
+    lines = [
+        f"requests AU|{md5}~{url}",
+        f"requests W|{md5}~{url}",
+        f"offer AU|{md5}~{url}",
+        f"offer U|{md5}~{url}~trailing",
+        "offer AL",
+        f"offer U|{md5.upper()}~{url}",
+        f"offer U|{md5}~http://example/firmware",
+        f"offer U|{md5[:31]}~{url}",
+    ]
+    assert cli("\n".join(lines) + "\n") == [
+        "5",
+        "8",
+        f"{md5}|{url}",
+        f"{md5}|{url}",
+        "none",
+        "none",
+        "none",
+        "none",
+    ]
+
+
 def test_compact_carries_the_mac_with_the_identity(cli):
     """The MAC address rides with the model and firmware: 8 bytes, once."""
     from compact import decode as decode_compact

@@ -25,6 +25,7 @@ CONF_DEVICE_ID = "device_id"
 CONF_ACK_TIMEOUT = "ack_timeout"
 CONF_SERVER_NAME = "server_name"
 CONF_LOG = "log"
+CONF_FIRMWARE_UPDATES = "firmware_updates"
 FileLogger = cg.esphome_ns.namespace("file_logger").class_("FileLogger", cg.Component)
 
 trackcodec_ns = cg.global_ns.namespace("trackcodec")
@@ -124,6 +125,11 @@ async def _webhook(config):
     cg.add(var.set_url(config[CONF_URL]))
     if CONF_LOG in config:
         cg.add(var.set_file_logger(await cg.get_variable(config[CONF_LOG])))
+    if config[CONF_FIRMWARE_UPDATES]:
+        # Takes Home Assistant's offers of a firmware image (the answer's
+        # second line) and sends the running image's ID: only when asked for,
+        # as the longer answer costs memory
+        cg.add_define("USE_TRACKER_UPLINK_FIRMWARE")
     return var
 
 
@@ -150,6 +156,7 @@ PROTOCOLS: dict[str, Protocol] = {
             # Upload this log (file_logger) when the integration asks, over
             # Wi-Fi only
             cv.Optional(CONF_LOG): cv.use_id(FileLogger),
+            cv.Optional(CONF_FIRMWARE_UPDATES, default=False): cv.boolean,
         },
         validate=_webhook_validate,
         to_code=_webhook,

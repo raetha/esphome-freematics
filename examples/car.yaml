@@ -127,6 +127,12 @@ packages:
       # OBD-II requests during trips, as a scan tool does. The only package that
       # sends anything to the car: tested on one car so far (docs/vehicle-data.md)
       # - packages/obd-read.yaml
+      # Optional: firmware updates through Home Assistant's integration, for a
+      # dongle that rarely sees Device Builder on Wi-Fi: needs
+      # uplink-ha-webhook.yaml; over cellular only if the integration allows it
+      # (about 1.2 MB of data each try). Adds about 12 KB of flash
+      # (docs/configurations.md)
+      # - packages/uplink-ha-firmware.yaml
 
 external_components:
   - source: github://raetha/esphome-freematics@dev
