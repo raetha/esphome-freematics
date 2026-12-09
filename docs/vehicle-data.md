@@ -86,7 +86,7 @@ The owner's decision (2026-12-06): start reading vehicle data for real, the Volv
 
 **Order:** the requests on the Volvo, parked and on, with a "Read the OBD values" button for one logged pass; then automatic on the Volvo's drives; the Subaru only after its plug-in drive has settled the 11-27 light. The co-processor's answer format is ELM327's as far as Freematics' library shows; the first test's DEBUG log (each raw answer) confirms it, and the parser (`obd_parse.h`, host-tested) adapts if it differs.
 
-## Ignition from OBD: staying awake and whole trips (designed 2026-12-06, built once reading works)
+## Ignition from OBD: staying awake and whole trips (designed 2026-12-06; set aside 2026-12-08)
 
 The owner (2026-12-06): the dongle shouldn't doze at a long light, in a jam, in construction or idling in a drive-through, but keep GNSS and cellular up; and a trip should run from engine start to engine stop (his trips split today: on 12-05 a drive ended after a stop of just over 3 minutes near home and the next began 24 s later, 0.6 km on). Voltage can't tell whether the Volvo is on (12.6 to 13.3 V while on, above 13.2 V while charging off) and RPM can't either (0 while the hybrid drives on its battery); a car answering standard requests can: it answers whenever its ignition is on, engine running or not.
 
@@ -99,6 +99,8 @@ The owner (2026-12-06): the dongle shouldn't doze at a long light, in a jam, in 
 **Trips (`trip_tracker`):** with the OBD package, a trip under way doesn't stop while the car answers, however long it stands; it stops at the first silence (the ignition off), dated then, not 3 minutes later. A dongle without answers (USB, no package, a car that doesn't answer) keeps today's rule, improved as in [plan.md](plan.md) → Decisions → "Trips". Starting stays as it is (GNSS and motion), since nothing is asked before a trip. Ignition could also go to the tracking server as Teltonika's ignition element (239), which Traccar's trip reports can use; to check against its decoder when this is built.
 
 **Order:** bench test 4b showed the car answering (passed 12-08); next: first sleep, then trips; both on the Volvo first.
+
+**Set aside (2026-12-08).** Built on 12-08 with `0101` alone as the question, and undone the same night before a drive tried it: the Volvo answers OBD requests for minutes after it's switched off (3 minutes after parking it answered `0101` as usual, with 0 for its fuel level and battery and nothing for the odometer; on charge at home it answered for 10 minutes and more, then "NO DATA" by 20 minutes). So an answer doesn't mean the ignition is on, and the trip would have run on for as long as the car's modules stay awake. A request whose answer does change with the ignition (engine speed doesn't, on a hybrid driving on its battery) would be needed; none is known yet. What came of it: readings stop once a trip has stood still a minute, so a stop's values are the last ones read on the move, never the zeros of a car just switched off.
 
 ## More standard values, for later
 

@@ -6,7 +6,9 @@
 #
 # What it asks, and when:
 # - During a trip only (the car moving): a minute after the trip
-#   starts, then every obd_read_interval. Never parked, off or before
+#   starts, then every obd_read_interval, and not once the trip has stood
+#   still a minute (a car just switched off may still answer, with zeros:
+#   the stop keeps the values read on the move). Never parked, off or before
 #   sleeping, so no request wakes a sleeping car. (Voltage can't tell: a
 #   plug-in hybrid that's on read 12.6 to 13.3 V on the dongle.)
 # - A "Read the OBD values" button asks once now, for a first test: the car
@@ -127,6 +129,12 @@ interval:
             id(obd_last_read) = 0;
             return;
           }
+          // Standing still a minute or more: likely parked, the stop not yet
+          // decided. The Volvo still answers then, with 0 for its fuel level
+          // and battery (2026-12-08): the trip keeps the values read on the
+          // move.
+          if (id(trips).still_s() >= 60)
+            return;
           if (id(obd_trip_since) == 0)
             id(obd_trip_since) = now | 1;
           if (now - id(obd_trip_since) < 60 * 1000u)  // a minute into the trip

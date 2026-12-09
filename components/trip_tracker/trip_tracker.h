@@ -138,6 +138,9 @@ class TripTracker : public Component {
   }
 
   bool is_moving() const { return this->detector_.moving(); }
+  /// Seconds the trip under way has stood still (below moving speed); 0 while
+  /// it moves or parked.
+  uint32_t still_s() const;
   /// The trip under way's distance (m) and top speed (km/h) from every fix,
   /// or the last trip's once it has stopped.
   float trip_distance_m() const { return this->totals_.distance_m(); }

@@ -145,6 +145,14 @@ bool TripTracker::has_motion_sensor() const {
 #endif
 }
 
+uint32_t TripTracker::still_s() const {
+  uint32_t t;
+  if (!this->detector_.moving() || this->detector_.going() || !this->now(&t))
+    return 0;
+  uint32_t still = this->detector_.last_moving();
+  return t > still ? t - still : 0;
+}
+
 bool TripTracker::now(uint32_t *unix) const {
   if (this->last_fix_ms_ != 0 && this->last_fix_.time != 0) {
     *unix = this->last_fix_.time + (now_ms() - this->last_fix_ms_) / 1000;
