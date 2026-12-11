@@ -139,9 +139,13 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// values with an entity; pending fault codes only when pending is true (they
   /// have no count to say whether asking is worth it: once a trip is enough); a
   /// pass refused or ended before them leaves them to the next one.
-  /// Refused on USB power, in standby, or after an error
-  /// answer (until the next restart).
+  /// Refused on USB power, in standby, or after an error answer (until
+  /// obd_allow_again() or the next restart).
   void obd_read(bool pending = true);
+  /// Lets the car be asked again after an error answer or a timeout stopped
+  /// all requests; obd-read.yaml calls it while the car is parked, so one
+  /// error stops requests for the rest of that trip only.
+  void obd_allow_again();
 
   /// What the last check (obd_check) found.
   struct ObdCheck {

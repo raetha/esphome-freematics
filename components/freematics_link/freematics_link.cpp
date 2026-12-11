@@ -495,7 +495,7 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
     return false;
   if (this->obd_stopped_) {
     if (!quiet)
-      ESP_LOGI(TAG, "OBD: not asking the car: an earlier answer was an error (until the next restart)");
+      ESP_LOGI(TAG, "OBD: not asking the car: an earlier answer was an error (until the next trip)");
     return false;
   }
   float volts = this->obd_voltage_ != nullptr ? this->obd_voltage_->state : NAN;
@@ -529,6 +529,15 @@ void FreematicsLink::obd_read(bool pending) {
   this->obd_checking_ = false;
   this->obd_pass_ = ObdStep::OBD_STEP_RESET;
   this->obd_next_at_ = now_ms();
+}
+
+void FreematicsLink::obd_allow_again() {
+  if (!this->obd_stopped_)
+    return;
+  this->obd_stopped_ = false;
+  // Its set-up runs again first
+  this->obd_ready_ = false;
+  ESP_LOGI(TAG, "OBD: requests allowed again (an error answer stopped them during the last trip)");
 }
 
 bool FreematicsLink::obd_check() {
@@ -694,7 +703,7 @@ void FreematicsLink::obd_send_next_() {
 void FreematicsLink::obd_stop_(const char *why, const char *reply) {
   // Something unexpected from the car or the co-processor: stop asking until a
   // restart rather than try again on a bus that may not want it
-  ESP_LOGW(TAG, "OBD: %s (\"%s\"); no more requests until the next restart", why, reply);
+  ESP_LOGW(TAG, "OBD: %s (\"%s\"); no more requests until the next trip", why, reply);
   this->obd_stopped_ = true;
   this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
   if (this->obd_checking_)
@@ -732,7 +741,9 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     if (d != nullptr && len >= 1) {
       this->obd_check_.answered = true;
       if (pid == 0x0D) {
-        this->obd_check_.speed_kmh = d[0];
+        // 255 km/h is what the Volvo answers once switched off: not a speed
+        if (d[0] != 0xFF)
+          this->obd_check_.speed_kmh = d[0];
       } else {
         this->obd_check_.energy_percent = d[0] * 100.0f / 255.0f;
       }
