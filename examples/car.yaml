@@ -51,6 +51,7 @@ substitutions:
   # motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
   # impact_threshold: 4g          # acceleration beyond gravity that counts as an impact, reported at once (0g: none); hard braking is under 1 g
   # usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
+  # battery_voltage_scale: "11.0" # the battery voltage divider's ratio (100k/10k); raise it if a meter on the battery reads higher than the dongle (about 0.5 V low is likely)
   # wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
   # trip_stop_delay: 300s         # standing still this long: the trip is over; its stop is dated when the car stopped (telelogger: 180 s)
 

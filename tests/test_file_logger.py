@@ -54,6 +54,20 @@ def test_secrets_redacted(cli):
     assert cli("clean", r"key \e[8mhunter2") == ["14|key [redacted]"]
 
 
+def test_network_names_redacted(cli):
+    """ESPHome logs these unmarked: its Wi-Fi disconnect lines and scan list."""
+    assert cli(
+        "clean",
+        "[W][wifi_esp32:1]: Disconnected ssid='home' reason='x'",
+        r"[I][wifi:1]: - 'home' \e[8mAA:BB\e[28m Ch:6",
+        "[D][x:1]: - 'not a network'",
+    ) == [
+        "60|[W][wifi_esp32:1]: Disconnected ssid='[redacted]' reason='x'",
+        "43|[I][wifi:1]: - '[redacted]' [redacted] Ch:6",
+        "27|[D][x:1]: - 'not a network'",
+    ]
+
+
 def test_long_line_truncated(cli):
     out = cli("clean", "x" * 100)[0]
     assert out == "63|" + "x" * 63

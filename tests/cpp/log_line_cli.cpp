@@ -1,6 +1,6 @@
 // Drives components/file_logger/log_line.h for tests/test_file_logger.py.
 //
-//   log_line_cli clean <text with \e for ESC>      -> the cleaned line
+//   log_line_cli clean <text with \e for ESC>...   -> each cleaned line
 //   log_line_cli ring <capacity> <op>...           ops: push:<text> | take:<n>
 //     prints after each op: ok/full, then the ring's contents in order
 #include <cstdio>
@@ -35,10 +35,12 @@ static std::string contents(const filelog::ByteRing &ring) {
 
 int main(int argc, char **argv) {
   if (argc >= 3 && strcmp(argv[1], "clean") == 0) {
-    std::string in = unescape(argv[2]);
-    char out[64];
-    size_t n = filelog::clean_line(in.data(), in.size(), out, sizeof(out));
-    printf("%zu|%s\n", n, out);
+    for (int k = 2; k < argc; k++) {
+      std::string in = unescape(argv[k]);
+      char out[64];
+      size_t n = filelog::clean_line(in.data(), in.size(), out, sizeof(out));
+      printf("%zu|%s\n", n, out);
+    }
     return 0;
   }
   if (argc >= 3 && strcmp(argv[1], "ring") == 0) {

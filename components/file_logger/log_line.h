@@ -11,7 +11,9 @@
 namespace filelog {
 
 /// Copy a log message into out without its colour codes, with what ESPHome
-/// marks as secret (between ESC[8m and ESC[28m) replaced by "[redacted]".
+/// marks as secret (between ESC[8m and ESC[28m) replaced by "[redacted]", and
+/// the Wi-Fi network names ESPHome logs unmarked too: after "ssid='" (its
+/// disconnect lines) and in the wifi tag's scan list ("]: - '").
 /// Returns the length written; out is always terminated.
 inline bool starts_with(const char *p, size_t avail, const char *marker, size_t marker_len) {
   return avail >= marker_len && memcmp(p, marker, marker_len) == 0;
@@ -29,9 +31,34 @@ inline size_t clean_line(const char *msg, size_t len, char *out, size_t out_size
     if (n + 1 < out_size)
       out[n++] = c;
   };
+  auto redact_quoted = [&](size_t from) {
+    // from: just past the opening quote; the name ends at the next quote
+    for (const char *r = REDACTED; *r != '\0'; r++)
+      put(*r);
+    size_t end = from;
+    while (end < len && msg[end] != '\'')
+      end++;
+    return end;  // the closing quote, copied as it is
+  };
+  static constexpr char SSID[] = "ssid='";
+  static constexpr char WIFI_TAG[] = "][wifi";
+  static constexpr char SCAN_ENTRY[] = "]: - '";
+  bool wifi_line = false;
   size_t i = 0;
   while (i < len) {
     if (msg[i] != '\033') {
+      if (starts_with(msg + i, len - i, WIFI_TAG, sizeof(WIFI_TAG) - 1))
+        wifi_line = true;
+      const char *quoted = starts_with(msg + i, len - i, SSID, sizeof(SSID) - 1)                            ? SSID
+                           : wifi_line && starts_with(msg + i, len - i, SCAN_ENTRY, sizeof(SCAN_ENTRY) - 1) ? SCAN_ENTRY
+                                                                                                            : nullptr;
+      if (quoted != nullptr) {
+        size_t n_quoted = std::strlen(quoted);
+        for (size_t k = 0; k < n_quoted; k++)
+          put(msg[i + k]);
+        i = redact_quoted(i + n_quoted);
+        continue;
+      }
       put(msg[i++]);
       continue;
     }
