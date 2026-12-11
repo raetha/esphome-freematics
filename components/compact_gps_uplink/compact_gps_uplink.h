@@ -196,7 +196,9 @@ class CompactGpsTransport final : public Transport {
   std::unique_ptr<FirmwareOffer> offer_;
   UpdateWanted update_wanted_{UpdateWanted::NONE};
   bool offer_in_flight_{false};
-  char image_[17]{};  // the running image's ID, sent with the identity
+  // The running image's ID, sent with the identity: the first 8 hex digits of
+  // its ELF SHA-256, as many as ESP-IDF keeps by default
+  char image_[9]{};
 #endif
   void note_connection_(uint32_t now);
   void take_answer_(const char *answer);

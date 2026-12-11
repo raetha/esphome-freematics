@@ -63,6 +63,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- The webhook uplink keeps the 9 bytes its image ID needs (the 8 hex digits ESP-IDF gives), not 17.
 - A trip below moving speed logs a line each minute (at debug): the last fix's speed, satellites, whether movement is felt, and whether it counts as creeping.
 
 - No pending fault codes now reach Home Assistant as none (0), not unknown: the first "none" was never published, because it matched a text sensor's empty state before its first value.
