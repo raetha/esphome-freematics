@@ -465,6 +465,8 @@ sensor:
     device_class: voltage
     filters:
       - multiply: ${battery_voltage_scale}
+      # With obd-read.yaml: corrected by what the car itself reads (0142), learned during trips
+      - lambda: return x + id(coproc_link).battery_offset();
   - platform: icm426xx
     temperature:
       id: dongle_temperature           # the motion sensor's chip, inside the dongle

@@ -31,6 +31,12 @@
 #   car that doesn't answer at all ("NO DATA") ends that reading only.
 # - On USB power (below the board's usb_voltage) nothing is ever asked: the log says so
 #   once.
+# - With each reading, the car's own battery voltage (0142, when it lists
+#   it) beside the dongle's and the co-processor's (ATRV, not a bus request),
+#   all three logged; the dongle's reading is corrected by the difference,
+#   learned slowly and kept in flash (only within 1.5 V, from a car reading
+#   11 to 16 V), so standby and the firmware update's low-battery limit go by
+#   the car's figure.
 # - The VIN after each power-on (moving the dongle to another car means
 #   unplugging it), and the list of values the car has once per car, kept in
 #   flash: nothing it doesn't list is asked.

@@ -46,16 +46,17 @@ enum class Command : uint8_t {
 #endif
 #ifdef USE_FREEMATICS_OBD
   // Standard OBD-II requests, read-only (services 01, 03, 07, 09): these do reach the car
-  OBD_HEADERS_OFF,  // ATH0: answers without CAN IDs, long answers as numbered lines
-  OBD_SUPPORTED,    // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
-  OBD_STATUS,       // 0101: check engine light, stored fault count
-  OBD_FUEL,         // 012F: fuel level
-  OBD_HYBRID,       // 015B: hybrid/EV battery remaining
-  OBD_ODOMETER,     // 01A6: odometer
-  OBD_CODES,        // 03: stored fault codes
-  OBD_PENDING,      // 07: pending fault codes
-  OBD_VIN,          // 0902: VIN
-  OBD_SPEED,        // 010D: vehicle speed (the check during a trip that stands still)
+  OBD_HEADERS_OFF,     // ATH0: answers without CAN IDs, long answers as numbered lines
+  OBD_SUPPORTED,       // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
+  OBD_STATUS,          // 0101: check engine light, stored fault count
+  OBD_FUEL,            // 012F: fuel level
+  OBD_HYBRID,          // 015B: hybrid/EV battery remaining
+  OBD_ODOMETER,        // 01A6: odometer
+  OBD_CODES,           // 03: stored fault codes
+  OBD_PENDING,         // 07: pending fault codes
+  OBD_VIN,             // 0902: VIN
+  OBD_SPEED,           // 010D: vehicle speed (the check during a trip that stands still)
+  OBD_MODULE_VOLTAGE,  // 0142: the control module's voltage, the car's own battery reading
 #endif
 };
 
@@ -112,6 +113,12 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool in_standby() const { return this->state_ == State::STANDBY; }
 
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
+
+  /// Volts to add to the dongle's own battery reading (its ADC): learned
+  /// from what the car itself reports (OBD 0142, the control module voltage)
+  /// during OBD readings, kept in flash; 0 until learned, and always without
+  /// obd-read.yaml. Ready before setup() too (a sleep check reads it at boot).
+  float battery_offset();
 
 #ifdef USE_FREEMATICS_OBD
   /// The 12 V reading that tells the OBD port's power from USB: below min_v
@@ -175,6 +182,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_can_ask_(bool quiet);
   void obd_send_next_();
   void obd_check_done_();
+  void compare_voltage_(float car);
+  void set_battery_offset_(float offset);
   void obd_answer_(Command cmd, const char *reply);
   void obd_stop_(const char *why, const char *reply);
   bool obd_wants_status_() const;
@@ -242,6 +251,10 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   int version_number_{0};
 
   Trigger<Fix> fix_trigger_;
+  ESPPreferenceObject offset_pref_;
+  float battery_offset_{0};
+  float saved_offset_{0};
+  bool offset_loaded_{false};
 
 #ifdef USE_FREEMATICS_OBD
   // ATSP number in use: the one set, or (auto) the car's last, else 11-bit 500 kbit/s first
@@ -264,6 +277,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_FUEL,
     OBD_STEP_HYBRID,
     OBD_STEP_ODOMETER,
+    OBD_STEP_COPROC_VOLTAGE,
+    OBD_STEP_MODULE_VOLTAGE,
     OBD_STEP_DONE,
     OBD_STEP_CHECK_SPEED,
     OBD_STEP_CHECK_ENERGY,
@@ -280,6 +295,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   };
   ObdCar obd_car_{};
   ESPPreferenceObject obd_pref_;
+  float coproc_volts_{NAN};  // the co-processor's ATRV, read just before 0142
   ::freematics::ObdMessages obd_msgs_{};
   sensor::Sensor *obd_voltage_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};
