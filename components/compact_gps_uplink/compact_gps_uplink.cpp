@@ -20,7 +20,7 @@
 
 namespace esphome::compact_gps_uplink {
 
-static const char *const TAG = "tracker_uplink.webhook";
+static const char *const TAG = "compact_gps_uplink";
 
 bool WebhookPoster::start(const std::string &url) {
   esp_http_client_config_t config{};

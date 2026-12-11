@@ -91,4 +91,5 @@ async def to_code(config: ConfigType) -> None:
         cg.add_define("USE_COMPACT_GPS_FIRMWARE")
         # Installs with the native OTA's inflater and the OTA backend
         esphome_ota.enable_deflate()
-    await new_uplink(config, transport)
+    uplink = await new_uplink(config, transport)
+    await cg.register_component(uplink, config)

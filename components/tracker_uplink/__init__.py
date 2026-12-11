@@ -83,9 +83,9 @@ UPLINK_SCHEMA = cv.Schema(
 
 async def new_uplink(config, transport) -> cg.MockObj:
     """The uplink for a transport component's config (UPLINK_SCHEMA extended),
-    sending through transport."""
+    sending through transport. Not registered: the transport component
+    registers it, so its logs and timing warnings carry that component's name."""
     var = cg.new_Pvariable(config[CONF_ID])
-    await cg.register_component(var, config)
     parent = await cg.get_variable(config[CONF_TRIP_TRACKER_ID])
     cg.add(var.set_parent(parent))
     cg.add(parent.add_listener(var))

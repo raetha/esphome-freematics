@@ -63,6 +63,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- Logs name each uplink by its component: `compact_gps_uplink` for Home Assistant's (was `tracker_uplink.webhook`), and the timing warnings `compact_gps_uplink` or `teltonika_uplink` (was `tracker_uplink` for both); `tracker_uplink` names only the shared core's lines.
 - The webhook uplink keeps the 9 bytes its image ID needs (the 8 hex digits ESP-IDF gives), not 17.
 - A trip below moving speed logs a line each minute (at debug): the last fix's speed, satellites, whether movement is felt, and whether it counts as creeping.
 

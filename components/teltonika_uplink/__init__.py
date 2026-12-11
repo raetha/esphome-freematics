@@ -91,4 +91,5 @@ async def to_code(config: ConfigType) -> None:
     cg.add(transport.set_server_name(config[CONF_SERVER_NAME]))
     cg.add(transport.set_codec(config[CONF_CODEC]))
     cg.add(transport.set_ack_timeout(config[CONF_ACK_TIMEOUT]))
-    await new_uplink(config, transport)
+    uplink = await new_uplink(config, transport)
+    await cg.register_component(uplink, config)
