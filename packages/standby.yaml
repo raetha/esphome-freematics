@@ -120,7 +120,7 @@ ota:
   - id: !extend device_ota
     on_begin:
       - globals.set: { id: ota_running, value: "true" }
-      - logger.log: { format: "Standby: an update is under way; not sleeping until it ends", level: INFO }
+      - logger.log: { format: "Standby: an update is under way; not sleeping until it ends", tag: standby, level: INFO }
     on_error:
       - globals.set: { id: ota_running, value: "false" }
       - globals.set: { id: parked_s, value: "0" }    # a full wait before sleeping, so it can be tried again
@@ -211,7 +211,7 @@ interval:
             lambda: return id(keep_awake_requested) && wifi::global_wifi_component->is_connected();
           then:
             - lambda: id(keep_awake_requested) = false;
-            - logger.log: { format: "Standby: Home Assistant asked it to stay awake", level: INFO }
+            - logger.log: { format: "Standby: Home Assistant asked it to stay awake", tag: standby, level: INFO }
             - switch.turn_on: stay_awake
   - interval: 10s
     then:
@@ -271,7 +271,7 @@ switch:
     restore_mode: ALWAYS_OFF
     entity_category: config
     on_turn_on:
-      - logger.log: { format: "Standby: staying awake (${standby_stay_awake} at most)", level: INFO }
+      - logger.log: { format: "Standby: staying awake (${standby_stay_awake} at most)", tag: standby, level: INFO }
       - script.execute: stay_awake_timeout
     on_turn_off:
       - script.stop: stay_awake_timeout
@@ -285,7 +285,7 @@ script:
   - id: enter_standby
     mode: single
     then:
-      - logger.log: { format: "Standby: parked; sending what's waiting, then sleeping", level: INFO }
+      - logger.log: { format: "Standby: parked; sending what's waiting, then sleeping", tag: standby, level: INFO }
       # The next report comes with the next heartbeat wake (or sooner, if the
       # car is started or moved); without heartbeats, nothing is promised.
       - lambda: |-
@@ -308,7 +308,7 @@ script:
             # parked_s went back to 0 while it was sending: the car came on
             # (or moved off) in that minute, as on 2026-12-05 at 09:42, when
             # it slept with the car on and woke a minute later.
-            - logger.log: { format: "Standby: not sleeping: the car is on, or asked to stay awake or for the log", level: INFO }
+            - logger.log: { format: "Standby: not sleeping: the car is on, or asked to stay awake or for the log", tag: standby, level: INFO }
           else:
             - lambda: id(coproc_link).enter_standby();
             - wait_until:
@@ -340,6 +340,7 @@ script:
                 then:
                   - logger.log:
                       format: "Motion wake set (%d mg)"
+                      tag: standby
                       args: ["${standby_motion_mg}"]
             # An update that began while getting ready to sleep finishes first (it
             # restarts the device when it succeeds).
@@ -347,7 +348,7 @@ script:
                 condition:
                   lambda: return !id(ota_running);
                 timeout: 10min
-            - logger.log: { format: "Standby: sleeping", level: INFO }
+            - logger.log: { format: "Standby: sleeping", tag: standby, level: INFO }
             - lambda: |-
                 // Where the checks measure the car's rise from (saved to RTC
                 // memory as the device shuts down for sleep)

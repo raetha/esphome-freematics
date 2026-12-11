@@ -141,9 +141,9 @@ wifi:
         condition:
           lambda: return id(cell_supervisor).waiting_first_registration();
         then:
-          - logger.log: { format: "Wi-Fi up: LTE stays on until the SIM's first registration", level: INFO }
+          - logger.log: { format: "Wi-Fi up: LTE stays on until the SIM's first registration", tag: wifi_first, level: INFO }
         else:
-          - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
+          - logger.log: { format: "Wi-Fi up: turning LTE off", tag: wifi_first, level: INFO }
           - globals.set: { id: lte_blocked, value: "true" }
           - if:
               condition:
@@ -162,7 +162,7 @@ wifi:
           not:
             wifi.connected:
         then:
-          - logger.log: { format: "Wi-Fi gone: turning LTE on", level: INFO }
+          - logger.log: { format: "Wi-Fi gone: turning LTE on", tag: wifi_first, level: INFO }
           - globals.set: { id: lte_blocked, value: "false" }
           - if:
               condition:
@@ -191,7 +191,7 @@ interval:
               - not:
                   script.is_running: modem_power_on
           then:
-            - logger.log: { format: "Wi-Fi up: turning LTE off", level: INFO }
+            - logger.log: { format: "Wi-Fi up: turning LTE off", tag: wifi_first, level: INFO }
             - globals.set: { id: lte_blocked, value: "true" }
             - modem.disable:
       - lambda: |-
@@ -213,7 +213,7 @@ interval:
                   wifi.connected:
               - lambda: return id(wifi_moving_ms) != 0 && millis() - id(wifi_moving_ms) < 1000;
           then:
-            - logger.log: { format: "Moving: Wi-Fi search paused until the car stops", level: INFO }
+            - logger.log: { format: "Moving: Wi-Fi search paused until the car stops", tag: wifi_first, level: INFO }
             - wifi.disable:
       - if:
           condition:
@@ -270,10 +270,10 @@ modem:
   reboot_timeout: 0s                  # LTE is off at home on Wi-Fi
   update_interval: 120s
   on_connect:
-    - logger.log: { format: "Cellular: PPP up", level: INFO }
+    - logger.log: { format: "Cellular: PPP up", tag: cellular, level: INFO }
     - script.execute: network_beep
   on_disconnect:
-    - logger.log: { format: "Cellular: PPP down", level: INFO }
+    - logger.log: { format: "Cellular: PPP down", tag: cellular, level: INFO }
 
 # When to restart the module and when to leave it searching, and the
 # settings it's sent (components/modem_supervisor):
@@ -390,7 +390,7 @@ script:
           condition:
             lambda: return id(lte_blocked);
           then:
-            - logger.log: { format: "Cellular: Wi-Fi is up; the module stays off", level: INFO }
+            - logger.log: { format: "Cellular: Wi-Fi is up; the module stays off", tag: cellular, level: INFO }
       - repeat:
           count: 6
           then:
@@ -402,13 +402,13 @@ script:
                       condition:
                         lambda: return iteration % 3 == 2;
                       then:
-                        - logger.log: "Cellular: no answer; holding PWRKEY 2.5 s to switch the module off"
+                        - logger.log: { format: "Cellular: no answer; holding PWRKEY 2.5 s to switch the module off", tag: cellular, level: DEBUG }
                         - modem.disable:
                         - output.turn_on: modem_pwrkey
                         - delay: 2500ms
                         - output.turn_off: modem_pwrkey
                         - delay: 5s
-                  - logger.log: "Cellular: pressing PWRKEY"
+                  - logger.log: { format: "Cellular: pressing PWRKEY", tag: cellular, level: DEBUG }
                   - output.turn_on: modem_pwrkey
                   - delay: 200ms
                   - output.turn_off: modem_pwrkey
