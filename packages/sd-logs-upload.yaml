@@ -13,12 +13,21 @@
 # (its "Local network" URL, Settings > System > Network, or the one it works
 # out; https only with a certificate the dongle can check), asked once a start;
 # otherwise, and on other networks, through Home Assistant Cloud. The address
-# is never logged.
+# is never logged: neither by the dongle nor by ESP-IDF's HTTP and TLS
+# messages, which name the host they couldn't reach and are left out of the
+# log here (the dongle's own warnings say what failed).
 # Home Assistant keeps them for a day behind its login and links them in a
 # notification.
 #
 # Needs sd-logs.yaml and uplink-ha-webhook.yaml (and standby.yaml to stay
 # awake for it).
+
+# ESPHome hands ESP-IDF's own messages to the log under this tag, at the
+# log's own level, whatever their severity; ESP-IDF's per-tag levels are
+# compiled out, so they're left out here.
+logger:
+  logs:
+    esp-idf: NONE
 
 compact_gps_uplink:
   - id: !extend ha_uplink

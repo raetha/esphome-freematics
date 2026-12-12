@@ -67,6 +67,8 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- Log uploads: the first line no longer names Home Assistant Cloud before the dongle knows whether it will use the local address; the line that says which way it goes names the address it falls back to. ESP-IDF's own HTTP and TLS messages, which can name a host they couldn't reach, are left out of the log with `sd-logs-upload.yaml` (ESPHome builds ESP-IDF without the per-tag levels that should have silenced them).
+
 - The record kept for each uplink carries a crash's change of speed and a rollover; the record file's format moves to 8, so a backlog stored on the card by an older build starts afresh.
 
 - The packages' own log lines name their area instead of `main`: `standby`, `wifi_first` (Wi-Fi first, switching LTE) and `cellular`, as their other lines already did.

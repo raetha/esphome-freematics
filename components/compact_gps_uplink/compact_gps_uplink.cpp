@@ -8,7 +8,6 @@
 
 #include <esp_app_desc.h>
 #include <esp_crt_bundle.h>
-#include <esp_log.h>
 
 #include "compact.h"
 #include "esphome/components/tracker_uplink/tracker.h"
@@ -53,8 +52,6 @@ bool WebhookPoster::post(const uint8_t *body, size_t len) { return this->post_fi
 void WebhookPoster::set_local_url(const char *url) {
   std::strncpy(this->local_url_, url, LOCAL_URL_MAX);
   this->local_url_[LOCAL_URL_MAX] = '\0';
-  for (const char *tag : {"esp-tls", "esp-tls-mbedtls", "transport_base", "HTTP_CLIENT"})
-    esp_log_level_set(tag, ESP_LOG_NONE);
 }
 
 bool WebhookPoster::post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx,
@@ -457,10 +454,9 @@ void CompactGpsTransport::start_upload_(uint32_t now, bool fresh) {
   this->upload_.good_run = 0;
   // While it's sent, the log isn't rotated (it would begin again)
   this->log_->hold_rotation(true);
-  char host[64];
-  url_host(this->url_, host, sizeof(host));
-  ESP_LOGI(TAG, "Uploading the log to Home Assistant at %s over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", host,
-           this->upload_.size, std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
+  // Which way it goes is logged once the local address is known
+  ESP_LOGI(TAG, "Uploading the log to Home Assistant over Wi-Fi (%" PRIu32 " + %" PRIu32 " bytes)", this->upload_.size,
+           std::min(this->log_->file_size(0), LOG_UPLOAD_MAX));
 }
 
 bool CompactGpsTransport::fill_chunk_(void *ctx, size_t pos, uint8_t *out, size_t len) {
@@ -528,7 +524,9 @@ void CompactGpsTransport::poll_local_(uint32_t now) {
                   "doesn't answer");
   } else if (status == 404 || status > 0) {
     this->local_ = Local::LOCAL_NO;  // none, or an integration that doesn't know the request
-    ESP_LOGI(TAG, "Log upload: Home Assistant gave no local address; through Home Assistant Cloud");
+    char host[64];
+    url_host(this->url_, host, sizeof(host));
+    ESP_LOGI(TAG, "Log upload: Home Assistant gave no local address; through %s", host);
   } else {
     this->local_ = Local::LOCAL_UNKNOWN;  // no answer: asked again with the next chunk
     this->upload_.retry_at = now + 10000;
@@ -573,10 +571,10 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     if (up.local && status < 0) {
       // Not Home Assistant's network (or it's down): Home Assistant Cloud
       // from here, the same chunk at once; the local address again next start
-      ESP_LOGW(TAG,
-               "Log upload: Home Assistant's local address doesn't answer (%s); through Home Assistant Cloud "
-               "until the next start",
-               failure_words(this->poster_.last_error()));
+      char host[64];
+      url_host(this->url_, host, sizeof(host));
+      ESP_LOGW(TAG, "Log upload: Home Assistant's local address doesn't answer (%s); through %s until the next start",
+               failure_words(this->poster_.last_error()), host);
       this->local_ = Local::LOCAL_NO;
       return;
     }
