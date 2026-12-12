@@ -40,7 +40,7 @@ With `obd-read.yaml` on, as now. Park somewhere GPS drifts (a parking garage, th
 
 ## 4. Crash and rollover detection, on USB power
 
-On the bench, with `packages/crash-detection.yaml` uncommented, on the current `try/crash-detection` build. Use the Subaru's dongle or a spare, on USB, near Wi-Fi so its reports reach the servers. The detector learns "upright" from the first second after it's armed, so keep the dongle still, the way it sits in the car, until the log says "Armed". **Turn off any Home Assistant automation on the Impact event first** (and tell the family if one texts them), as these reports are real.
+On the bench, with `packages/crash-detection.yaml` uncommented, on the current `dev`. The motion sensor's reading changed for every configuration with it (the FIFO now carries gyroscope packets when asked), so a drive on this `dev`, with or without the package, should also show movement, wake-on-motion and trips as before. Use the Subaru's dongle or a spare, on USB, near Wi-Fi so its reports reach the servers. The detector learns "upright" from the first second after it's armed, so keep the dongle still, the way it sits in the car, until the log says "Armed". **Turn off any Home Assistant automation on the Impact event first** (and tell the family if one texts them), as these reports are real.
 
 In the device config's substitutions: `crash_test_armed: "true"` (armed without a trip), `logger_level: DEBUG`, and `standby_on_usb: "false"` (it stays awake).
 
