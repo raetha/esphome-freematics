@@ -60,7 +60,14 @@ class WebhookPoster {
   using Fill = bool (*)(void *ctx, size_t pos, uint8_t *out, size_t len);
   /// Post head[0..head_len) (unchanged until the result is taken), then
   /// fill_len bytes from fill. The result is FILL_FAILED when fill fails.
-  bool post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx);
+  /// local: to the local address (set_local_url()) instead of the URL.
+  bool post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx, bool local = false);
+  /// Home Assistant's local address for the webhook, for posts marked local
+  /// (log uploads on Wi-Fi). Set while idle. Never logged: a way in that Home
+  /// Assistant Cloud doesn't guard, so ESP-IDF's HTTP and TLS messages, which
+  /// name the host, are silenced from then on.
+  static constexpr size_t LOCAL_URL_MAX = 160;
+  void set_local_url(const char *url);
   static constexpr int FILL_FAILED = -2;
   /// Free memory, and its largest block, when the last post failed.
   size_t heap_free() const { return this->heap_free_.load(); }
@@ -74,12 +81,9 @@ class WebhookPoster {
   /// answer gets the start of the answer's body (nul-terminated, at most
   /// ANSWER_MAX characters).
   int take_result(char *answer = nullptr);
-#ifdef USE_COMPACT_GPS_FIRMWARE
-  // The answer to a request for a firmware image's link: its letters, then "<md5> <url>"
-  static constexpr size_t ANSWER_MAX = 16 + 33 + 10 + FirmwareOffer::URL_MAX;
-#else
-  static constexpr size_t ANSWER_MAX = 15;
-#endif
+  // The longest answer: Home Assistant's local address, or (with firmware
+  // updates) the firmware image's letters, then "<md5> <size> <url>"
+  static constexpr size_t ANSWER_MAX = 16 + 33 + 10 + LOCAL_URL_MAX;
   /// Close the kept connection (its TLS memory) while idle; false while a post runs.
   bool close_idle();
   /// The ESP-IDF error of the last post that got no answer.
@@ -119,6 +123,10 @@ class WebhookPoster {
   size_t answer_len_{0};
   esp_http_client_handle_t client_{nullptr};
   TaskHandle_t task_handle_{nullptr};
+  const char *url_{nullptr};  // the transport's, which outlives the poster's task
+  char local_url_[LOCAL_URL_MAX + 1]{};
+  std::atomic<bool> want_local_{false};
+  bool at_local_{false};  // where the client points: the poster's task only
 };
 
 /// Compact batches (compact.h) posted to a Home Assistant webhook over HTTPS,
@@ -194,6 +202,13 @@ class CompactGpsTransport final : public Transport {
   const char *fault_codes_{""};
   const char *pending_codes_{nullptr};
   bool identity_in_flight_{false};
+#ifdef USE_FILE_LOGGER
+  // Home Assistant's local address, asked for once a start, when a log upload
+  // begins on Wi-Fi; one that doesn't answer is left for the rest of the start.
+  enum class Local : uint8_t { LOCAL_UNKNOWN, LOCAL_ASKING, LOCAL_YES, LOCAL_NO };
+  Local local_{Local::LOCAL_UNKNOWN};
+  void poll_local_(uint32_t now);
+#endif
 #ifdef USE_COMPACT_GPS_FIRMWARE
   // Held only from the link's answer until the try that uses it
   std::unique_ptr<FirmwareOffer> offer_;
@@ -278,6 +293,7 @@ class CompactGpsTransport final : public Transport {
     uint32_t run_started{0};  // when it started or last went on: LOG_RUN_MAX from here
     uint8_t good_run{0};      // chunks in a row that got through at this size
     bool in_flight{false};
+    bool local{false};  // the chunk in flight went to the local address
     uint8_t file{1};
     uint32_t offset{0};
     uint32_t size{0};  // of what's sent of the file

@@ -8,6 +8,7 @@
 
 #include <esp_app_desc.h>
 #include <esp_crt_bundle.h>
+#include <esp_log.h>
 
 #include "compact.h"
 #include "esphome/components/tracker_uplink/tracker.h"
@@ -23,6 +24,7 @@ namespace esphome::compact_gps_uplink {
 static const char *const TAG = "compact_gps_uplink";
 
 bool WebhookPoster::start(const std::string &url) {
+  this->url_ = url.c_str();
   esp_http_client_config_t config{};
   config.url = url.c_str();  // copied by esp_http_client_init
   config.method = HTTP_METHOD_POST;
@@ -48,9 +50,18 @@ bool WebhookPoster::start(const std::string &url) {
 
 bool WebhookPoster::post(const uint8_t *body, size_t len) { return this->post_filled(body, len, 0, nullptr, nullptr); }
 
-bool WebhookPoster::post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx) {
+void WebhookPoster::set_local_url(const char *url) {
+  std::strncpy(this->local_url_, url, LOCAL_URL_MAX);
+  this->local_url_[LOCAL_URL_MAX] = '\0';
+  for (const char *tag : {"esp-tls", "esp-tls-mbedtls", "transport_base", "HTTP_CLIENT"})
+    esp_log_level_set(tag, ESP_LOG_NONE);
+}
+
+bool WebhookPoster::post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx,
+                                bool local) {
   if (this->state_.load() != IDLE)
     return false;
+  this->want_local_.store(local && this->local_url_[0] != '\0');
   this->head_ = head;
   this->head_len_ = head_len;
   this->fill_len_ = fill_len;
@@ -88,6 +99,15 @@ esp_err_t WebhookPoster::on_event_(esp_http_client_event_t *event) {
 }
 
 int WebhookPoster::perform_() {
+  bool local = this->want_local_.load();
+  if (local != this->at_local_) {
+    // Another host: the kept connection goes. Locally, an address that
+    // doesn't answer soon won't (another network than Home Assistant's).
+    esp_http_client_close(this->client_);
+    esp_http_client_set_url(this->client_, local ? this->local_url_ : this->url_);
+    esp_http_client_set_timeout_ms(this->client_, local ? 5000 : 20000);
+    this->at_local_ = local;
+  }
   this->connects_ = 0;
   int status = this->perform_once_();
   this->last_connects_.store(this->connects_);
@@ -488,6 +508,34 @@ void CompactGpsTransport::end_upload_(uint32_t now, const char *why, bool pause)
 }
 #endif  // USE_FILE_LOGGER
 
+#ifdef USE_FILE_LOGGER
+// The request for Home Assistant's local address: "?H", base64-encoded like every body.
+static constexpr uint8_t LOCAL_REQUEST[] = {'?', 'H'};
+
+void CompactGpsTransport::poll_local_(uint32_t now) {
+  char answer[WebhookPoster::ANSWER_MAX + 1];
+  int status = this->poster_.take_result(answer);
+  if (status == 0)
+    return;
+  bool url = status >= 200 && status < 300 &&
+             (std::strncmp(answer, "http://", 7) == 0 || std::strncmp(answer, "https://", 8) == 0) &&
+             std::strlen(answer) <= WebhookPoster::LOCAL_URL_MAX;
+  if (url) {
+    // Never logged, nor its host
+    this->poster_.set_local_url(answer);
+    this->local_ = Local::LOCAL_YES;
+    ESP_LOGI(TAG, "Log upload: straight to Home Assistant's local address on Wi-Fi, Home Assistant Cloud if it "
+                  "doesn't answer");
+  } else if (status == 404 || status > 0) {
+    this->local_ = Local::LOCAL_NO;  // none, or an integration that doesn't know the request
+    ESP_LOGI(TAG, "Log upload: Home Assistant gave no local address; through Home Assistant Cloud");
+  } else {
+    this->local_ = Local::LOCAL_UNKNOWN;  // no answer: asked again with the next chunk
+    this->upload_.retry_at = now + 10000;
+  }
+}
+#endif
+
 #if defined(USE_FILE_LOGGER) || defined(USE_COMPACT_GPS_FIRMWARE)
 void CompactGpsTransport::background(uint32_t now, bool may_start) {
 #ifdef USE_COMPACT_GPS_FIRMWARE
@@ -497,6 +545,10 @@ void CompactGpsTransport::background(uint32_t now, bool may_start) {
   }
 #endif
 #ifdef USE_FILE_LOGGER
+  if (this->local_ == Local::LOCAL_ASKING) {
+    this->poll_local_(now);
+    return;
+  }
   this->upload_background_(now, may_start);
 #endif
 }
@@ -516,6 +568,16 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     if (status == WebhookPoster::FILL_FAILED) {
       ESP_LOGW(TAG, "Log upload: can't read the card");
       this->end_upload_(now, "stopped");
+      return;
+    }
+    if (up.local && status < 0) {
+      // Not Home Assistant's network (or it's down): Home Assistant Cloud
+      // from here, the same chunk at once; the local address again next start
+      ESP_LOGW(TAG,
+               "Log upload: Home Assistant's local address doesn't answer (%s); through Home Assistant Cloud "
+               "until the next start",
+               failure_words(this->poster_.last_error()));
+      this->local_ = Local::LOCAL_NO;
       return;
     }
     if (status == 409) {
@@ -676,13 +738,21 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     ESP_LOGI(TAG, "The log was cleared or rotated during its upload: beginning again");
     this->start_upload_(now, true);
   }
+  if (this->local_ == Local::LOCAL_UNKNOWN) {
+    // Once a start, before the first chunk: where Home Assistant is locally
+    if (this->poster_.post(LOCAL_REQUEST, sizeof(LOCAL_REQUEST)))
+      this->local_ = Local::LOCAL_ASKING;
+    return;
+  }
   // The poster's task reads the chunk from the card (a few ms to tens of ms),
   // so the main loop doesn't wait for it; an empty file is the header alone.
   size_t header = ::trackcodec::compact_log_header(this->log_head_, up.file, up.offset, up.size, up.fresh);
   size_t len = up.offset < up.size ? std::min<size_t>(this->chunk_max_, up.size - up.offset) : 0;
-  if (this->poster_.post_filled(this->log_head_, header, len, &CompactGpsTransport::fill_chunk_, this)) {
+  bool local = this->local_ == Local::LOCAL_YES;
+  if (this->poster_.post_filled(this->log_head_, header, len, &CompactGpsTransport::fill_chunk_, this, local)) {
     up.len = static_cast<uint32_t>(len);
     up.in_flight = true;
+    up.local = local;
   }
 }
 #endif

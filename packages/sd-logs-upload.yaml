@@ -9,6 +9,11 @@
 # do six failed chunks in a row (the device may sleep at once; awake, it tries
 # again after 30 minutes): it goes on where it was at the next wake on Wi-Fi
 # (Home Assistant keeps its place).
+# The chunks go straight to Home Assistant's local address when it answers
+# (its "Local network" URL, Settings > System > Network, or the one it works
+# out; https only with a certificate the dongle can check), asked once a start;
+# otherwise, and on other networks, through Home Assistant Cloud. The address
+# is never logged.
 # Home Assistant keeps them for a day behind its login and links them in a
 # notification.
 #
