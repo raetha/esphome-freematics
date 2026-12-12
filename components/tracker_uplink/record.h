@@ -29,20 +29,22 @@ struct Record {
   bool has_altitude : 1;     // with a location: send altitude_m (2 bytes)
   bool has_temperature : 1;  // temperature_c is known
   bool has_trip_totals : 1;  // a trip's totals (trip_distance_m, trip_max_kmh), on its stop record
+  bool rollover : 1;         // the vehicle rolled over (crash_detection)
   uint8_t satellites;
   int8_t motion;  // -1: not sent; 0 or 1 (GH3000 IO 240)
   uint8_t hdop;   // HDOP x 10, as the co-processor reports it (compact batches only)
   uint8_t kind;   // why it was recorded: the tracker's Decision (compact batches only)
-  // Extras that ride along with trip starts, stops and heartbeats (and impacts):
+  // Extras that ride along with trip starts, stops and heartbeats (and crashes):
   int8_t temperature_c;  // the dongle's (its motion sensor's) temperature (GH3000 IO 72)
   int8_t signal_dbm;     // cellular signal; 0: unknown (GH3000 IO 205, as -dBm)
-  uint8_t impact_dg;     // an impact's peak in tenths of g; 0: none (GH3000 IO 247)
+  uint8_t impact_dg;     // a crash's peak acceleration in tenths of g; 0: none (GH3000 IO 247)
   uint8_t trip_max_kmh;
   // The vehicle's latest values (OBD), on a trip's stop record:
   uint8_t fuel_pct{VEHICLE_NONE};        // fuel level, %
   uint8_t ev_battery_pct{VEHICLE_NONE};  // hybrid or EV battery, %
   uint8_t fault_count{VEHICLE_NONE};     // stored fault codes
   int8_t check_engine{-1};               // -1: not read; 0 off, 1 on
+  uint8_t crash_kmh;                     // a crash's change of speed, km/h; 0: none
 };
 // Each uplink keeps hundreds of these: a field added is weighed against this.
 static_assert(sizeof(Record) <= 48, "trackcodec::Record grew past 48 bytes");

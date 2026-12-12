@@ -19,6 +19,7 @@ static constexpr uint8_t REG_FIFO_DATA = 0x30;
 static constexpr uint8_t REG_INT_STATUS2 = 0x37;  // wake-on-motion flags, cleared by reading
 static constexpr uint8_t REG_SIGNAL_PATH_RESET = 0x4B;
 static constexpr uint8_t REG_PWR_MGMT0 = 0x4E;
+static constexpr uint8_t REG_GYRO_CONFIG0 = 0x4F;
 static constexpr uint8_t REG_ACCEL_CONFIG0 = 0x50;
 static constexpr uint8_t REG_GYRO_ACCEL_CONFIG0 = 0x52;
 static constexpr uint8_t REG_SMD_CONFIG = 0x57;
@@ -30,13 +31,24 @@ static constexpr uint8_t REG_ACCEL_WOM_X_THR = 0x4A;  // bank 4, then Y and Z
 
 static constexpr uint8_t WHO_AM_I_ICM42627 = 0x20;
 
-static constexpr float RATE_HZ = 100;
 static constexpr float G_PER_LSB = 16.0f / 32768.0f;  // +-16 g
-static constexpr size_t PACKET = 8;                   // FIFO packet 1: header, accel x/y/z (16-bit), temperature
-static constexpr size_t FIFO_READ = 32 * PACKET;      // a third of a second at most per read
+static constexpr float DPS_PER_LSB = 1.0f / 16.4f;    // +-2000 degrees a second
+static constexpr float G = 9.80665f;                  // m/s2 in 1 g
+// FIFO packets: 1 (header, accel x/y/z, temperature) while the gyroscope is
+// off, 3 (header, accel, gyro, temperature, timestamp) while it's on.
+static constexpr size_t PACKET_ACCEL = 8;
+static constexpr size_t PACKET_BOTH = 16;
+static constexpr uint8_t HEADER_EMPTY = 0x80;
+static constexpr uint8_t HEADER_ACCEL = 0x40;
+static constexpr uint8_t HEADER_GYRO = 0x20;
+static constexpr size_t FIFO_READ = 16 * PACKET_BOTH;  // a sixth of a second at most per read
 // The first samples after the accelerometer starts are its start-up, not
 // movement: a quarter of a second of them is left out.
 static constexpr uint8_t SETTLE_SAMPLES = 25;
+// The gyroscope takes 45 ms to start (the datasheet): its first 50 ms are left out.
+static constexpr uint8_t GYRO_SETTLE_SAMPLES = 5;
+// An accelerometer axis this close to the end of its range has clipped.
+static constexpr int16_t CLIP_LSB = 32700;
 
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
@@ -73,7 +85,7 @@ void ICM426xx::setup() {
     this->disable_loop();
     return;
   }
-  this->analyzer_.configure(RATE_HZ, this->motion_g_, this->impact_g_);
+  this->analyzer_.configure(this->motion_g_);
 #ifdef USE_BINARY_SENSOR
   if (this->motion_sensor_ != nullptr)
     this->motion_sensor_->publish_initial_state(false);
@@ -101,16 +113,27 @@ bool ICM426xx::stream_() {
   ok &= this->put_(REG_SMD_CONFIG, 0x00);  // wake-on-motion off
   ok &= this->put_(REG_INT_SOURCE1, 0x00);
   ok &= this->put_(REG_ACCEL_CONFIG0, 0x08);       // +-16 g, 100 Hz
-  ok &= this->put_(REG_GYRO_ACCEL_CONFIG0, 0x01);  // accelerometer filter ODR/2: short impacts pass
-  ok &= this->put_(REG_FIFO_CONFIG1, 0x01);        // accelerometer samples into the FIFO
+  ok &= this->put_(REG_GYRO_CONFIG0, 0x08);        // +-2000 degrees a second, 100 Hz
+  ok &= this->put_(REG_GYRO_ACCEL_CONFIG0, 0x00);  // filters at ODR/2: short jolts pass
   ok &= this->put_(REG_FIFO_CONFIG, 0x40);         // stream into the FIFO
-  ok &= this->put_(REG_PWR_MGMT0, 0x03);           // accelerometer low-noise mode, gyro off, temperature on
-  delayMicroseconds(250);                          // the datasheet's wait after a power mode change
-  ok &= this->put_(REG_SIGNAL_PATH_RESET, 0x02);   // flush what came before
+  this->gyro_on_ = this->gyro_always_ || this->gyro_requested_;
+  ok &= this->power_();
   this->analyzer_.reset();
   this->settle_ = SETTLE_SAMPLES;
   this->streaming_ = ok;
-  this->wake_state_ = WakeState::NONE;
+  this->wake_state_ = WakeState::WAKE_STATE_NONE;
+  return ok;
+}
+
+bool ICM426xx::power_() {
+  bool gyro = this->gyro_on_;
+  bool ok = this->put_(REG_FIFO_CONFIG1, gyro ? 0x03 : 0x01);  // accelerometer (and gyroscope) samples into the FIFO
+  // Low-noise mode for the accelerometer (and gyroscope), temperature on
+  ok &= this->put_(REG_PWR_MGMT0, gyro ? 0x0F : 0x03);
+  delayMicroseconds(250);                         // the datasheet's wait after a power mode change
+  ok &= this->put_(REG_SIGNAL_PATH_RESET, 0x02);  // flush what came before
+  this->gyro_settle_ = gyro ? GYRO_SETTLE_SAMPLES : 0;
+  this->last_gyro_ = {NAN, NAN, NAN};
   return ok;
 }
 
@@ -124,14 +147,20 @@ void ICM426xx::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "  Model: ICM-42627\n"
                 "  Movement: %.2f g between samples, on for %" PRIu32 " s after\n"
-                "  Impact: %.1f g beyond gravity",
-                this->motion_g_, this->motion_hold_ms_ / 1000, this->impact_g_);
+                "  Gyroscope: %s",
+                this->motion_g_, this->motion_hold_ms_ / 1000,
+                this->gyro_always_ ? LOG_STR_LITERAL("always on") : LOG_STR_LITERAL("on while a listener wants it"));
 #ifdef USE_BINARY_SENSOR
   LOG_BINARY_SENSOR("  ", "Motion", this->motion_sensor_);
 #endif
 #ifdef USE_SENSOR
   LOG_SENSOR("  ", "Temperature", this->temperature_sensor_);
-  LOG_SENSOR("  ", "Impact", this->impact_sensor_);
+  LOG_SENSOR("  ", "Acceleration X", this->accel_sensors_[0]);
+  LOG_SENSOR("  ", "Acceleration Y", this->accel_sensors_[1]);
+  LOG_SENSOR("  ", "Acceleration Z", this->accel_sensors_[2]);
+  LOG_SENSOR("  ", "Gyroscope X", this->gyro_sensors_[0]);
+  LOG_SENSOR("  ", "Gyroscope Y", this->gyro_sensors_[1]);
+  LOG_SENSOR("  ", "Gyroscope Z", this->gyro_sensors_[2]);
 #endif
 }
 
@@ -159,80 +188,108 @@ void ICM426xx::loop() {
       since(now, this->last_motion_ms_) >= this->motion_hold_ms_)
     this->motion_sensor_->publish_state(false);
 #endif
-  if (!this->streaming_ || now - this->last_read_ms_ < 50)
+  if (!this->streaming_)
+    return;
+  bool gyro = this->gyro_always_ || this->gyro_requested_;
+  if (gyro != this->gyro_on_) {
+    this->gyro_on_ = gyro;
+    ESP_LOGD(TAG, "Gyroscope %s", gyro ? LOG_STR_LITERAL("on") : LOG_STR_LITERAL("off"));
+    if (!this->power_())
+      ESP_LOGW(TAG, "Couldn't switch the gyroscope");
+  }
+  if (now - this->last_read_ms_ < 50)
     return;
   this->last_read_ms_ = now;
   this->read_fifo_();
 }
+
+static int16_t be16(const uint8_t *p) { return static_cast<int16_t>((p[0] << 8) | p[1]); }
 
 void ICM426xx::read_fifo_() {
   uint8_t count_bytes[2];
   if (this->read_register(REG_FIFO_COUNTH, count_bytes, 2) != i2c::ERROR_OK)
     return;
   size_t count = (static_cast<size_t>(count_bytes[0]) << 8) | count_bytes[1];  // bytes, big-endian
-  count = std::min(count - count % PACKET, FIFO_READ);
+  // Whole packets only; the gyroscope's switch can leave either size in the FIFO
+  size_t packet = this->gyro_on_ ? PACKET_BOTH : PACKET_ACCEL;
+  count = std::min(count - count % packet, FIFO_READ);
   if (count == 0)
     return;
   if (this->read_register(REG_FIFO_DATA, this->fifo_.get(), count) != i2c::ERROR_OK)
     return;
   uint32_t now = now_ms();
-  for (size_t i = 0; i < count; i += PACKET) {
+  for (size_t i = 0; i + PACKET_ACCEL <= count;) {
     const uint8_t *p = this->fifo_.get() + i;
-    if ((p[0] & 0xC0) != 0x40) {
-      // Not an accelerometer packet (empty, or out of step): start afresh.
+    uint8_t kind = p[0] & (HEADER_EMPTY | HEADER_ACCEL | HEADER_GYRO);
+    size_t size = kind == HEADER_ACCEL ? PACKET_ACCEL : kind == (HEADER_ACCEL | HEADER_GYRO) ? PACKET_BOTH : 0;
+    if (size == 0 || i + size > count) {
+      // Not a packet with acceleration (empty, or out of step): start afresh.
       if (++this->fifo_errors_ == 1 || this->fifo_errors_ % 100 == 0)
         ESP_LOGW(TAG, "Unexpected FIFO header 0x%02X; flushing", p[0]);
       this->put_(REG_SIGNAL_PATH_RESET, 0x02);
       this->analyzer_.reset();
       return;
     }
+    i += size;
     if (this->settle_ > 0) {
       this->settle_--;
       continue;
     }
-    motion::Sample s;
-    s.x = static_cast<float>(static_cast<int16_t>((p[1] << 8) | p[2])) * G_PER_LSB;
-    s.y = static_cast<float>(static_cast<int16_t>((p[3] << 8) | p[4])) * G_PER_LSB;
-    s.z = static_cast<float>(static_cast<int16_t>((p[5] << 8) | p[6])) * G_PER_LSB;
-    motion::Result r = this->analyzer_.add(s);
-    if (r.moved)
+    int16_t raw[3] = {be16(p + 1), be16(p + 3), be16(p + 5)};
+    bool clipped = false;
+    for (int16_t r : raw)
+      clipped |= r >= CLIP_LSB || r <= -CLIP_LSB;
+    motion::Sample a{raw[0] * G_PER_LSB, raw[1] * G_PER_LSB, raw[2] * G_PER_LSB};
+    this->last_accel_ = a;
+    if (this->analyzer_.add(a))
       this->moved_(now);
-    if (r.impact_g > 0) {
-      ESP_LOGW(TAG, "Impact: %.1f g", r.impact_g);
-#ifdef USE_SENSOR
-      if (this->impact_sensor_ != nullptr)
-        this->impact_sensor_->publish_state(r.impact_g);
-#endif
+    const motion::Sample *gyro = nullptr;
+    if (size == PACKET_BOTH) {
+      if (this->gyro_settle_ > 0) {
+        this->gyro_settle_--;
+      } else {
+        this->last_gyro_ = {be16(p + 7) * DPS_PER_LSB, be16(p + 9) * DPS_PER_LSB, be16(p + 11) * DPS_PER_LSB};
+        gyro = &this->last_gyro_;
+      }
     }
+    this->sample_callbacks_.call(a, gyro, clipped);
   }
 }
 
 void ICM426xx::update() {
 #ifdef USE_SENSOR
-  if (!this->streaming_ || this->temperature_sensor_ == nullptr)
+  if (!this->streaming_)
+    return;
+  // The latest sample of each
+  const float accel[3] = {this->last_accel_.x * G, this->last_accel_.y * G, this->last_accel_.z * G};
+  const float gyro[3] = {this->last_gyro_.x, this->last_gyro_.y, this->last_gyro_.z};
+  for (int i = 0; i < 3; i++) {
+    PUBLISH_STATE(this->accel_sensors_[i], accel[i]);
+    PUBLISH_STATE(this->gyro_sensors_[i], gyro[i]);
+  }
+  if (this->temperature_sensor_ == nullptr)
     return;
   uint8_t raw[2];
   if (this->read_register(REG_TEMP_DATA1, raw, 2) != i2c::ERROR_OK)
     return;
-  int16_t t = static_cast<int16_t>((raw[0] << 8) | raw[1]);
-  this->temperature_sensor_->publish_state(static_cast<float>(t) / 132.48f + 25.0f);
+  this->temperature_sensor_->publish_state(static_cast<float>(be16(raw)) / 132.48f + 25.0f);
 #endif
 }
 
 void ICM426xx::arm_wake(float threshold_g) {
   if (!this->present_) {
-    this->wake_state_ = WakeState::FAILED;
+    this->wake_state_ = WakeState::WAKE_STATE_FAILED;
     return;
   }
   this->started_ = true;  // the first loop() mustn't start streaming over it
   this->streaming_ = false;
-  this->wake_state_ = WakeState::ARMING;
+  this->wake_state_ = WakeState::WAKE_STATE_ARMING;
   bool ok = this->put_(REG_BANK_SEL, 0x00);
   ok &= this->put_(REG_FIFO_CONFIG, 0x00);  // FIFO bypassed
   if (threshold_g <= 0) {
     ok &= this->put_(REG_SMD_CONFIG, 0x00);
     ok &= this->put_(REG_PWR_MGMT0, 0x00);  // all off
-    this->wake_state_ = ok ? WakeState::ARMED : WakeState::FAILED;
+    this->wake_state_ = ok ? WakeState::WAKE_STATE_ARMED : WakeState::WAKE_STATE_FAILED;
     return;
   }
   // Wake-on-motion thresholds are in 1/256 g whatever the range, up to 1 g.
@@ -248,21 +305,21 @@ void ICM426xx::arm_wake(float threshold_g) {
   ok &= this->put_(REG_INT_SOURCE1, 0x07);  // wake-on-motion on all axes
   if (!ok) {
     ESP_LOGW(TAG, "Couldn't set wake-on-motion up");
-    this->wake_state_ = WakeState::FAILED;
+    this->wake_state_ = WakeState::WAKE_STATE_FAILED;
     return;
   }
   // Wake-on-motion goes on a moment later, compared with the previous sample;
   // its first comparisons can set the flag, so it's cleared once they've passed.
   this->set_timeout("arm", 50, [this, threshold_g]() {
     if (!this->put_(REG_SMD_CONFIG, 0x05)) {
-      this->wake_state_ = WakeState::FAILED;
+      this->wake_state_ = WakeState::WAKE_STATE_FAILED;
       return;
     }
     this->set_timeout("arm", 200, [this, threshold_g]() {
       uint8_t status;
       this->read_register(REG_INT_STATUS2, &status, 1);
       ESP_LOGD(TAG, "Wake on motion above %.2f g", threshold_g);
-      this->wake_state_ = WakeState::ARMED;
+      this->wake_state_ = WakeState::WAKE_STATE_ARMED;
     });
   });
 }

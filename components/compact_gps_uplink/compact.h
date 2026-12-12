@@ -16,7 +16,9 @@
 //             the value's size (0: 1 byte, 1: 2 bytes LE, 2: 4 bytes LE, 3: a
 //             length byte, then that many bytes), so a reader skips the ones it
 //             doesn't know. Extras so far: 1 temperature (int8, deg C),
-//             2 cellular signal (int8, dBm), 3 impact (uint8, peak in 0.1 g),
+//             2 cellular signal (int8, dBm), 3 a crash's peak acceleration
+//             (uint8, 0.1 g), 19 its change of speed (uint8, km/h), 20 a
+//             rollover (uint8, 1),
 //             4 next report within (uint16, minutes: the dongle goes to sleep),
 //             5 model and 6 firmware version (text: on the first record of a
 //             batch until one with them has been acknowledged, once per boot),
@@ -98,6 +100,8 @@ static constexpr uint8_t EXTRA_VIN = 0xCF;             // text (id 15)
 static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;     // text (id 16)
 static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;   // text (id 17); empty: none pending
 static constexpr uint8_t EXTRA_IMAGE = 0xD2;           // text (id 18): the running image's ID
+static constexpr uint8_t EXTRA_CRASH_SPEED = 0x13;     // 1 byte (id 19)
+static constexpr uint8_t EXTRA_ROLLOVER = 0x14;        // 1 byte (id 20)
 static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
@@ -243,6 +247,16 @@ class CompactEncoder {
     if (r.impact_dg > 0) {
       tmp[n++] = EXTRA_IMPACT;
       tmp[n++] = r.impact_dg;
+      extras++;
+    }
+    if (r.crash_kmh > 0) {
+      tmp[n++] = EXTRA_CRASH_SPEED;
+      tmp[n++] = r.crash_kmh;
+      extras++;
+    }
+    if (r.rollover) {
+      tmp[n++] = EXTRA_ROLLOVER;
+      tmp[n++] = 1;
       extras++;
     }
     if (r.next_report_min > 0) {

@@ -98,9 +98,21 @@ void TripTracker::setup() {
       this->last_motion_ms_ = this->motion_run_ms_ = now_ms() | 1;
   }
 #endif
-#ifdef USE_SENSOR
-  if (this->impact_ != nullptr)
-    this->impact_->add_on_state_callback([this](float g) { this->on_impact_(g); });
+#ifdef USE_CRASH_DETECTION
+  if (this->crash_ != nullptr) {
+    // Reported at once, wherever the car is in its trip
+    this->crash_->add_on_crash_callback([this](float delta_v_kmh, float peak_g) {
+      Note note{};
+      note.crash_kmh = static_cast<uint8_t>(std::clamp(std::lround(delta_v_kmh), 1L, 255L));
+      note.impact_dg = static_cast<uint8_t>(std::clamp(std::lround(peak_g * 10), 1L, 255L));
+      this->note_(note);
+    });
+    this->crash_->add_on_rollover_callback([this](float) {
+      Note note{};
+      note.rollover = true;
+      this->note_(note);
+    });
+  }
 #endif
 #ifdef USE_TIME
   if (this->time_ != nullptr) {
@@ -114,6 +126,7 @@ void TripTracker::setup() {
     });
   }
 #endif
+  this->arm_crash_detection_();
 }
 
 void TripTracker::dump_config() {
@@ -340,6 +353,7 @@ void TripTracker::process_fix_(Fix fix) {
     if (now_ms() - this->trip_saved_ms_ >= 60000)
       this->save_trip_(false);
   }
+  this->arm_crash_detection_();
 }
 
 void TripTracker::log_parked_status_() {
@@ -436,6 +450,7 @@ void TripTracker::settle_trip_(const Fix *fix) {
   this->trip_ = SavedTrip{};
   this->save_trip_(true);
   this->trip_stop_trigger_.trigger();
+  this->arm_crash_detection_();
 }
 
 void TripTracker::settle_without_fix_() {
@@ -453,25 +468,27 @@ void TripTracker::settle_without_fix_() {
   this->settle_trip_(nullptr);
 }
 
-void TripTracker::note_(uint8_t impact_dg, uint16_t next_report_min) {
+void TripTracker::note_(const Note &note) {
   uint32_t unix;
   if (!this->now(&unix))
     return;
   for (auto *l : this->listeners_)
-    l->on_trip_note(unix, impact_dg, next_report_min);
+    l->on_trip_note(unix, note);
 }
 
-void TripTracker::on_impact_(float peak_g) {
-  if (std::isnan(peak_g) || peak_g <= 0)
-    return;
-  ESP_LOGW(TAG, "Impact of %.1f g: reporting it now", peak_g);
-  this->note_(static_cast<uint8_t>(std::clamp(std::lround(peak_g * 10), 1L, 255L)), 0);
-  this->impact_trigger_.trigger(peak_g);
+void TripTracker::arm_crash_detection_() {
+#ifdef USE_CRASH_DETECTION
+  // Armed through a trip, from start to stop: a car hit at a red light too
+  if (this->crash_ != nullptr)
+    this->crash_->set_trip_armed(this->is_moving());
+#endif
 }
 
 void TripTracker::going_to_sleep(uint32_t next_report_s) {
   uint32_t minutes = (next_report_s + 59) / 60;
-  this->note_(0, static_cast<uint16_t>(std::clamp<uint32_t>(minutes, 1, 65535)));
+  Note note{};
+  note.next_report_min = static_cast<uint16_t>(std::clamp<uint32_t>(minutes, 1, 65535));
+  this->note_(note);
 }
 
 size_t TripTracker::queued() const {

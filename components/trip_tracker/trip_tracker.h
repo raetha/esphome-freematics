@@ -20,6 +20,10 @@
 #include "esphome/components/time/real_time_clock.h"
 #endif
 
+#ifdef USE_CRASH_DETECTION
+#include "esphome/components/crash_detection/crash_detection.h"
+#endif
+
 #include "trip.h"
 
 namespace esphome::trip_tracker {
@@ -62,6 +66,14 @@ struct TripStart {
   Fix first{};               // the run's first fix at moving speed
 };
 
+/// Something to report at once (on_trip_note).
+struct Note {
+  uint16_t next_report_min{0};  // going to sleep: the next report comes within this many minutes
+  uint8_t impact_dg{0};         // a crash: its peak acceleration, tenths of g
+  uint8_t crash_kmh{0};         // a crash: its change of speed, km/h
+  bool rollover{false};         // the car rolled over
+};
+
 /// An uplink (tracker_uplink) that reports this car's trips.
 class Listener {
  public:
@@ -70,10 +82,9 @@ class Listener {
   /// trip is START. A STOP's fix is dated when the car stopped (the first
   /// still fix), with the position where it stands now.
   virtual void on_trip_fix(const Fix &fix, Trip trip, bool moving, bool going, const TripStart *start) = 0;
-  /// Something to report now, out of the usual sampling: an impact (peak in
-  /// tenths of g), or that the device goes to sleep and reports again within
-  /// next_report_min minutes.
-  virtual void on_trip_note(uint32_t time, uint8_t impact_dg, uint16_t next_report_min) = 0;
+  /// Something to report now, out of the usual sampling: a crash or a
+  /// rollover, or that the device goes to sleep (Note).
+  virtual void on_trip_note(uint32_t time, const Note &note) = 0;
   virtual size_t queued() const = 0;
   virtual bool delivered_any() const = 0;
   virtual void flush() = 0;
@@ -98,7 +109,6 @@ class TripTracker : public Component {
   void set_battery(sensor::Sensor *s) { this->battery_ = s; }
   void set_temperature(sensor::Sensor *s) { this->temperature_ = s; }
   void set_signal(sensor::Sensor *s) { this->signal_ = s; }
-  void set_impact(sensor::Sensor *s) { this->impact_ = s; }
   void set_fuel_level(sensor::Sensor *s) { this->fuel_level_ = s; }
   void set_ev_battery(sensor::Sensor *s) { this->ev_battery_ = s; }
   void set_odometer(sensor::Sensor *s) { this->odometer_ = s; }
@@ -106,6 +116,9 @@ class TripTracker : public Component {
 #endif
 #ifdef USE_BINARY_SENSOR
   void set_check_engine(binary_sensor::BinarySensor *s) { this->check_engine_ = s; }
+#endif
+#ifdef USE_CRASH_DETECTION
+  void set_crash_detection(crash_detection::CrashDetection *c) { this->crash_ = c; }
 #endif
 #ifdef USE_TEXT_SENSOR
   void set_vin(text_sensor::TextSensor *s) { this->vin_ = s; }
@@ -184,12 +197,11 @@ class TripTracker : public Component {
   Trigger<> *get_trip_start_trigger() { return &this->trip_start_trigger_; }
   Trigger<> *get_trip_stop_trigger() { return &this->trip_stop_trigger_; }
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
-  Trigger<float> *get_impact_trigger() { return &this->impact_trigger_; }
 
  protected:
   void process_fix_(Fix fix);
-  void on_impact_(float peak_g);
-  void note_(uint8_t impact_dg, uint16_t next_report_min);
+  void note_(const Note &note);
+  void arm_crash_detection_();
 
   ::trackcodec::TripDetector detector_;
   ::trackcodec::TripTotals totals_;
@@ -200,11 +212,13 @@ class TripTracker : public Component {
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *motion_{nullptr};
 #endif
+#ifdef USE_CRASH_DETECTION
+  crash_detection::CrashDetection *crash_{nullptr};
+#endif
 #ifdef USE_SENSOR
   sensor::Sensor *battery_{nullptr};
   sensor::Sensor *temperature_{nullptr};
   sensor::Sensor *signal_{nullptr};
-  sensor::Sensor *impact_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};
   sensor::Sensor *ev_battery_{nullptr};
   sensor::Sensor *odometer_{nullptr};
@@ -279,7 +293,6 @@ class TripTracker : public Component {
   Trigger<> trip_start_trigger_;
   Trigger<> trip_stop_trigger_;
   Trigger<Fix> fix_trigger_;
-  Trigger<float> impact_trigger_;
 };
 
 template<typename... Ts> class TripMovingCondition : public Condition<Ts...>, public Parented<TripTracker> {

@@ -1,0 +1,64 @@
+# Optional: crash and rollover detection from the dongle's motion sensor,
+# reported at once to the tracking server and Home Assistant's integration.
+# Not an emergency call system: it calls no one, it's no substitute for the
+# car's own (OnStar, eCall), and it can miss a crash or report one that
+# wasn't. docs/crash-detection.md says how it works and what it can't do.
+#
+# - A crash: the car's speed changing by crash_delta_v (8 km/h, the trigger of
+#   the crash recorders cars carry, in the US and the EU alike) or more within
+#   150 ms, along the ground. A knock on the dongle, a pothole or hard braking
+#   don't come near it. Reported with its largest change of speed and its peak
+#   acceleration.
+# - A rollover: the dongle tilting crash_rollover_angle or more from how it
+#   sat while the car was upright, followed by the gyroscope through the roll.
+# - Armed through each trip, from its start to its stop (a car hit at a red
+#   light too), never while parked, and never in the first crash_startup_delay
+#   after power-up (the dongle being plugged in). The gyroscope is on while
+#   armed (about 0.6 mA); nothing else changes outside trips.
+# - On USB power too: crash_test_armed arms it outside trips, for a bench test
+#   (docs/bench-tests.md).
+
+substitutions:
+  crash_delta_v: "8"            # km/h within 150 ms that counts as a crash (8: the car crash recorders' trigger); lower only for a bench test
+  crash_rollover_angle: "60"    # degrees of tilt from upright that count as a rollover; "0": no rollover detection (and no gyroscope)
+  crash_startup_delay: 15s      # nothing counts this long after power-up: the dongle being plugged in
+  crash_test_armed: "false"     # "true": armed outside trips too, for a bench test; never leave it on in a car
+
+crash_detection:
+  id: crash
+  imu_id: motion_sensor
+  delta_v_threshold: ${crash_delta_v}
+  rollover_angle: ${crash_rollover_angle}
+  startup_delay: ${crash_startup_delay}
+  always_armed: ${crash_test_armed}
+  on_crash:
+    - logger.log:
+        tag: crash_detection
+        level: WARN
+        format: "Reporting the crash now"
+  on_rollover:
+    - logger.log:
+        tag: crash_detection
+        level: WARN
+        format: "Reporting the rollover now"
+
+# Reports go out through the trip tracker, at once
+trip_tracker:
+  crash_detection: crash
+
+# For the native API configuration only (uplink-home-assistant.yaml sets
+# api_entities_internal): elsewhere, the reports carry them.
+sensor:
+  - platform: crash_detection
+    delta_v:
+      name: Crash change of speed
+      internal: ${ api_entities_internal | default(true) }
+    peak:
+      name: Crash peak acceleration
+      internal: ${ api_entities_internal | default(true) }
+
+binary_sensor:
+  - platform: crash_detection
+    rollover:
+      name: Rollover
+      internal: ${ api_entities_internal | default(true) }

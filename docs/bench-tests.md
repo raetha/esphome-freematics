@@ -38,7 +38,20 @@ With `obd-read.yaml` on, as now. Park somewhere GPS drifts (a parking garage, th
 
 **Send back:** the log of the drive, and Traccar's and Home Assistant's trips for it.
 
-## Done
+## 4. Crash and rollover detection, on USB power
+
+On the bench, with `packages/crash-detection.yaml` uncommented, on the current `try/crash-detection` build. Use the Subaru's dongle or a spare, on USB, near Wi-Fi so its reports reach the servers. The detector learns "upright" from the first second after it's armed, so keep the dongle still, the way it sits in the car, until the log says "Armed". **Turn off any Home Assistant automation on the Impact event first** (and tell the family if one texts them), as these reports are real.
+
+In the device config's substitutions: `crash_test_armed: "true"` (armed without a trip), `logger_level: DEBUG`, and `standby_on_usb: "false"` (it stays awake).
+
+1. **Start-up:** plug it in and handle it for the first 15 seconds. Nothing is reported; at 15 s "Armed" and "Gyroscope on" show.
+2. **What isn't a crash (8 km/h, the setting it runs with in a car):** tap and knock the dongle hard on the desk, drop it flat onto a cushion from 30 cm, wiggle the USB plug, slide it around. None of these should log "Crash". Any that does: note what you did.
+3. **A crash it can see on a bench:** set `crash_delta_v: "3"` and install. Slide the dongle sharply along the desk into a heavy book, or swing it in your hand and stop it hard against your other palm (about 1 m/s, a brisk push). Look for "Crash: speed changed by N km/h, peak N g", then a record at once: the Impact event in Home Assistant with `delta_v_kmh` and `peak_g`, or `io247` and `io248` in Traccar. Set it back to `"8"` afterwards.
+4. **Rollover:** from upright, tilt it 30 to 45 degrees and hold (no rollover); turn it onto its side (90 degrees), quickly, then slowly over a few seconds: "Rollover: tilted N degrees from upright" each time it passes 60, a rollover event in Home Assistant (`io249` in Traccar). Back upright, then over again: a second one. Upside down counts once, at 60.
+5. **Off again:** `crash_test_armed: "false"` (and `standby_on_usb` as it was). On USB without a trip it stays disarmed: tilting or knocking it reports nothing.
+
+**Send back:** the log of each step, what Home Assistant's Impact event (or Traccar) showed, and anything reported that shouldn't have been.
+
 
 Results in [plan.md](plan.md) → Log; each test's full steps are in this file's history (`git log -p docs/bench-tests.md`).
 

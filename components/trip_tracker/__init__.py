@@ -23,11 +23,10 @@ CONF_START_MOTION = "start_motion"
 CONF_MOTION = "motion"
 CONF_BATTERY_VOLTAGE = "battery_voltage"
 CONF_SIGNAL = "signal"
-CONF_IMPACT = "impact"
+CONF_CRASH_DETECTION = "crash_detection"
 CONF_ON_TRIP_START = "on_trip_start"
 CONF_ON_TRIP_STOP = "on_trip_stop"
 CONF_ON_FIX = "on_fix"
-CONF_ON_IMPACT = "on_impact"
 CONF_FIRMWARE_VERSION = "firmware_version"
 CONF_VEHICLE = "vehicle"
 CONF_FUEL_LEVEL = "fuel_level"
@@ -57,6 +56,8 @@ VEHICLE_SCHEMA = cv.Schema(
 
 trip_tracker_ns = cg.esphome_ns.namespace("trip_tracker")
 TripTracker = trip_tracker_ns.class_("TripTracker", cg.Component)
+# Named here, not imported: crash_detection is optional
+CrashDetection = cg.esphome_ns.namespace("crash_detection").class_("CrashDetection")
 Fix = trip_tracker_ns.struct("Fix")
 TripConfig = cg.global_ns.namespace("trackcodec").struct("TripConfig")
 TripMovingCondition = trip_tracker_ns.class_(
@@ -86,7 +87,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_BATTERY_VOLTAGE): cv.use_id(sensor.Sensor),
         cv.Optional(CONF_TEMPERATURE): cv.use_id(sensor.Sensor),
         cv.Optional(CONF_SIGNAL): cv.use_id(sensor.Sensor),
-        cv.Optional(CONF_IMPACT): cv.use_id(sensor.Sensor),
+        # Crashes and rollovers reported at once; armed during trips
+        cv.Optional(CONF_CRASH_DETECTION): cv.use_id(CrashDetection),
         cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
         cv.Optional(CONF_VEHICLE): VEHICLE_SCHEMA,
         # Who the device is, for uplinks whose protocol carries it (the
@@ -97,7 +99,6 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_ON_TRIP_START): automation.validate_automation({}),
         cv.Optional(CONF_ON_TRIP_STOP): automation.validate_automation({}),
         cv.Optional(CONF_ON_FIX): automation.validate_automation({}),
-        cv.Optional(CONF_ON_IMPACT): automation.validate_automation({}),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -123,10 +124,13 @@ async def to_code(config):
         (CONF_BATTERY_VOLTAGE, var.set_battery),
         (CONF_TEMPERATURE, var.set_temperature),
         (CONF_SIGNAL, var.set_signal),
-        (CONF_IMPACT, var.set_impact),
     ):
         if key in config:
             cg.add(setter(await cg.get_variable(config[key])))
+    if CONF_CRASH_DETECTION in config:
+        cg.add(
+            var.set_crash_detection(await cg.get_variable(config[CONF_CRASH_DETECTION]))
+        )
     if CONF_TIME_ID in config:
         cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
     vehicle = config.get(CONF_VEHICLE, {})
@@ -154,10 +158,6 @@ async def to_code(config):
         await automation.build_automation(var.get_trip_stop_trigger(), [], conf)
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
-    for conf in config.get(CONF_ON_IMPACT, []):
-        await automation.build_automation(
-            var.get_impact_trigger(), [(cg.float_, "peak_g")], conf
-        )
 
 
 def _firmware_version() -> str:

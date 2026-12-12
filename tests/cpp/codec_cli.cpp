@@ -10,6 +10,7 @@
 //   -> records added, then the hex of the batch
 //   identity <model> <firmware> [<mac hex>]  -> nothing; the next compact batch carries them ("-": none)
 //   extras <has_temperature> <temperature_c> <signal_dbm> <impact_dg> <next_report_min>
+//   crash <crash_kmh> <rollover>   (with the next records, like extras)
 //     -> nothing; every record after it (packet, compact) carries these
 //   tripsum <distance_m> <max_kmh>  -> nothing; every record after it carries these trip totals
 //   vehicle <fuel_pct> <ev_pct> <fault_count> <check_engine> <odometer_m>  -> nothing; every record
@@ -73,6 +74,8 @@ static void with_extras(Record &r) {
   r.temperature_c = g_extras.temperature_c;
   r.signal_dbm = g_extras.signal_dbm;
   r.impact_dg = g_extras.impact_dg;
+  r.crash_kmh = g_extras.crash_kmh;
+  r.rollover = g_extras.rollover;
   r.next_report_min = g_extras.next_report_min;
   r.has_trip_totals = g_extras.has_trip_totals;
   r.trip_distance_m = g_extras.trip_distance_m;
@@ -160,6 +163,11 @@ int main() {
       g_extras.signal_dbm = static_cast<int8_t>(signal);
       g_extras.impact_dg = static_cast<uint8_t>(impact);
       g_extras.next_report_min = static_cast<uint16_t>(next);
+    } else if (!std::strcmp(cmd, "crash")) {
+      int kmh, rollover;
+      std::scanf("%d %d", &kmh, &rollover);
+      g_extras.crash_kmh = static_cast<uint8_t>(kmh);
+      g_extras.rollover = rollover != 0;
     } else if (!std::strcmp(cmd, "packet")) {
       unsigned pid, lpid, n;
       char id[80];

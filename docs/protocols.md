@@ -20,7 +20,7 @@ Sizes are estimates for the records this dongle sends (time, position, speed, co
 
 ## What each carries
 
-The vehicle values matter once OBD is read (phase 4); today's records carry position, speed, course, altitude, satellites, HDOP, battery voltage, the dongle's temperature, cellular signal and impacts.
+The vehicle values matter once OBD is read (phase 4); today's records carry position, speed, course, altitude, satellites, HDOP, battery voltage, the dongle's temperature, cellular signal and, with crash detection, crashes and rollovers.
 
 - **Named in Traccar without setup:** Wialon IPS (any name the device chooses; Traccar's standard names such as `fuelLevel`, `rpm`, `coolantTemp` if the device uses them), OsmAnd (the same), Freematics (a fixed list without fuel level), Teltonika codec 8 (power, battery, odometer, and with an FMB model set on the device, the OBD values including fuel level).
 - **Numbers only (`io<N>`):** GH3000's IO elements apart from the few above, and Freematics' unlisted keys. Traccar's computed attributes can name them, but that's setup on every server.

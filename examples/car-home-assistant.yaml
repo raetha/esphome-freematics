@@ -33,7 +33,6 @@ substitutions:
   # modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
   # logger_level: INFO            # the device's log: INFO (what happened: trips, sends, networks, sleep), DEBUG (to troubleshoot), VERBOSE, WARN
   # motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
-  # impact_threshold: 4g          # acceleration beyond gravity that counts as an impact, reported at once (0g: none); hard braking is under 1 g
   # usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
   # battery_voltage_scale: "11.0" # the battery voltage divider's ratio (100k/10k); raise it if a meter on the battery reads higher than the dongle (about 0.5 V low is likely)
   # wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
@@ -69,6 +68,12 @@ substitutions:
   # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
   # set, never tried: asking at the wrong bit rate puts errors on the bus).
   # obd_protocol: auto
+
+  # Crash and rollover detection (crash-detection.yaml): to use it, uncomment it under packages: below
+  # crash_delta_v: "8"            # km/h within 150 ms that counts as a crash (8: the car crash recorders' trigger); lower only for a bench test
+  # crash_rollover_angle: "60"    # degrees of tilt from upright that count as a rollover; "0": no rollover detection (and no gyroscope)
+  # crash_startup_delay: 15s      # nothing counts this long after power-up: the dongle being plugged in
+  # crash_test_armed: "false"     # "true": armed outside trips too, for a bench test; never leave it on in a car
   # End of the settings.
 
 packages:
@@ -89,11 +94,15 @@ packages:
       # Optional: the car's own values as entities, read with standard
       # read-only OBD-II requests during trips (docs/vehicle-data.md)
       # - packages/obd-read.yaml
+      # Optional: crash and rollover detection, reported at once during trips.
+      # Not an emergency call system: it calls no one and can miss a crash or
+      # report one that wasn't (docs/crash-detection.md)
+      # - packages/crash-detection.yaml
 
 external_components:
   - source: github://raetha/esphome-freematics@dev
     refresh: 0s
-    components: [freematics_link, icm426xx, trip_tracker, modem_supervisor, sd_card, file_logger]
+    components: [freematics_link, icm426xx, trip_tracker, crash_detection, modem_supervisor, sd_card, file_logger]
 
 wifi:
   networks:

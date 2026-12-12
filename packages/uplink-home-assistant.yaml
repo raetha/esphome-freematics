@@ -47,9 +47,6 @@ sensor:
       - or:
           - throttle: 15min
           - delta: 2
-  - platform: copy
-    source_id: impact_peak
-    name: Impact
   - platform: uptime
     name: Uptime
     update_interval: 15min
