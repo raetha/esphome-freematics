@@ -173,14 +173,16 @@ void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip
     this->flush_requested_ = true;
 }
 
-void TrackerUplink::on_trip_note(uint32_t time, uint8_t impact_dg, uint16_t next_report_min) {
+void TrackerUplink::on_trip_note(uint32_t time, const trip_tracker::Note &note) {
   bool moving = this->parent_->is_moving();
   // On a trip it's a fix (the trip goes on); parked, a heartbeat.
   Record r = this->base_record_(time, moving ? Decision::RECORD : Decision::HEARTBEAT);
   if (moving)
     this->set_extras_(r);  // the extras a heartbeat carries
-  r.impact_dg = impact_dg;
-  r.next_report_min = next_report_min;
+  r.impact_dg = note.impact_dg;
+  r.crash_kmh = note.crash_kmh;
+  r.rollover = note.rollover;
+  r.next_report_min = note.next_report_min;
   uint32_t fix_ms = this->parent_->last_fix_ms();
   if (fix_ms != 0 && now_ms() - fix_ms < 10000)
     this->set_location_(r, this->parent_->last_fix());

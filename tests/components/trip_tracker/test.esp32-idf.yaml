@@ -14,7 +14,18 @@ external_components:
   - source:
       type: local
       path: ../../../components
-    components: [trip_tracker]
+    components: [trip_tracker, icm426xx, crash_detection]
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+
+icm426xx:
+  id: imu
+
+crash_detection:
+  id: crash
+  imu_id: imu
 
 time:
   - platform: sntp
@@ -34,8 +45,6 @@ sensor:
   - platform: template
     id: cell_rssi
     lambda: return -85;
-  - platform: template
-    id: impact
   - platform: template
     id: fuel
   - platform: template
@@ -71,7 +80,7 @@ trip_tracker:
   battery_voltage: battery
   temperature: temperature
   signal: cell_rssi
-  impact: impact
+  crash_detection: crash
   time_id: sntp_time
   vehicle:
     fuel_level: fuel
@@ -88,8 +97,6 @@ trip_tracker:
     - logger.log: "trip stopped"
   on_fix:
     - lambda: ESP_LOGD("test", "fix at %.5f, %.5f", fix.latitude, fix.longitude);
-  on_impact:
-    - lambda: ESP_LOGW("test", "impact %.1f g", peak_g);
 
 # A fix source with the members add_fix reads
 interval:

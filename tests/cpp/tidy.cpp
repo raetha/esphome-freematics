@@ -7,6 +7,7 @@
 #include "tracker.h"
 #include "trip.h"
 #include "motion.h"
+#include "crash.h"
 #include "link_parse.h"
 #include "obd_parse.h"
 #include "backlog.h"

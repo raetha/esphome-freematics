@@ -1053,6 +1053,33 @@ def test_extras_in_every_format(cli):
     assert len(bytes.fromhex(out[1])) == 7 + 3
 
 
+def test_a_crash_and_a_rollover_in_every_format(cli):
+    """A crash's change of speed and a rollover ride with its peak: numbered IO
+    elements in GH3000, the compact format's extras 19 and 20, and in codec 8
+    Teltonika's crash IO (Traccar's accident alarm) for either."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    crash = "extras 0 0 0 87 0\ncrash 32 0\n"
+    rollover = "crash 0 1\n"
+    record = f"packet 1 1 car1 1\n{t} 1 43.8 -72.3 0 0 9 0 0\n"
+    (rec,) = decode(bytes.fromhex(cli(crash + record)[0]))["records"]
+    assert (rec["io247"], rec["io248"]) == (87, 32) and "io249" not in rec
+    (rec,) = decode(bytes.fromhex(cli(rollover + record)[0]))["records"]
+    assert rec["io249"] == 1 and "io247" not in rec
+
+    for lines in (crash, rollover):
+        (hex_packet,) = cli("codec 8\n" + lines + record)
+        (rec,) = decode_codec8(bytes.fromhex(hex_packet))["records"]
+        assert rec["io247"] == 1 and rec["event"] == 247 and rec["priority"] == 2
+
+    batch = f"compact 1024 7 {t} 1\n0 {t} 1 43.8 -72.3 0 0 9 9 0\n"
+    _, (got,) = decode_compact(bytes.fromhex(cli(crash + batch)[1]))
+    assert (got.impact_g, got.crash_kmh, got.rollover) == (8.7, 32, False)
+    _, (got,) = decode_compact(bytes.fromhex(cli(rollover + batch)[1]))
+    assert (got.impact_g, got.crash_kmh, got.rollover) == (None, None, True)
+
+
 def test_compact_carries_the_trip_totals_on_the_stop(cli):
     from compact import decode as decode_compact
 

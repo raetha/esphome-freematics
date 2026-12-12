@@ -35,14 +35,19 @@ static constexpr uint32_t GH3000_EPOCH = 1167609600UL;
 
 // GH3000 IO elements Traccar keeps as io<id> attributes (its GH3000 decoder
 // names only a few: 67 battery, 240 motion). Values are unsigned there.
-static constexpr uint8_t IO_TEMPERATURE = 72;  // degrees C; above 127 is negative (subtract 256)
-static constexpr uint8_t IO_SIGNAL = 205;      // cellular signal, -dBm (85: -85 dBm)
-static constexpr uint8_t IO_IMPACT = 247;      // an impact's peak, tenths of g
-static constexpr uint8_t IO_BATTERY = 67;      // millivolts (Traccar: battery)
-static constexpr uint8_t IO_MOTION = 240;      // 0 or 1 (Traccar: motion)
-static constexpr uint8_t IO_TRIP = 199;        // 4 bytes: the trip's distance, metres (Teltonika's trip odometer id)
+static constexpr uint8_t IO_TEMPERATURE = 72;   // degrees C; above 127 is negative (subtract 256)
+static constexpr uint8_t IO_SIGNAL = 205;       // cellular signal, -dBm (85: -85 dBm)
+static constexpr uint8_t IO_IMPACT = 247;       // a crash's peak acceleration, tenths of g
+static constexpr uint8_t IO_CRASH_SPEED = 248;  // a crash's change of speed, km/h
+static constexpr uint8_t IO_ROLLOVER = 249;     // 1: the vehicle rolled over
+static constexpr uint8_t IO_BATTERY = 67;       // millivolts (Traccar: battery)
+static constexpr uint8_t IO_MOTION = 240;       // 0 or 1 (Traccar: motion)
+static constexpr uint8_t IO_TRIP = 199;         // 4 bytes: the trip's distance, metres (Teltonika's trip odometer id)
 
-// The 1-byte IO elements a record carries, in ids[] and values[]; returns how many.
+static constexpr size_t IO_BYTES_MAX = 6;
+
+// The 1-byte IO elements a record carries, in ids[] and values[] (IO_BYTES_MAX
+// each); returns how many.
 inline size_t io_bytes(const Record &r, uint8_t *ids, uint8_t *values) {
   size_t n = 0;
   if (r.motion >= 0) {
@@ -61,6 +66,14 @@ inline size_t io_bytes(const Record &r, uint8_t *ids, uint8_t *values) {
     ids[n] = IO_IMPACT;
     values[n++] = r.impact_dg;
   }
+  if (r.crash_kmh > 0) {
+    ids[n] = IO_CRASH_SPEED;
+    values[n++] = r.crash_kmh;
+  }
+  if (r.rollover) {
+    ids[n] = IO_ROLLOVER;
+    values[n++] = 1;
+  }
   return n;
 }
 
@@ -71,7 +84,7 @@ inline size_t record_size(const Record &r, bool repeat = false) {
   // mask, lat/lon, (altitude,) course, speed, satellites
   if (r.has_location || repeat)
     n += 1 + 8 + 1 + 1 + 1 + (r.has_location && r.has_altitude ? 2 : 0);
-  uint8_t ids[4], values[4];
+  uint8_t ids[IO_BYTES_MAX], values[IO_BYTES_MAX];
   size_t bytes = io_bytes(r, ids, values);
   if (bytes > 0)
     n += 1 + 2 * bytes;  // count, then an id and a 1-byte value each
@@ -133,6 +146,10 @@ inline uint8_t signal_bars(int8_t dbm) {
   return bars;
 }
 
+/// Whether a record reports a crash or a rollover: codec 8 carries either as
+/// Teltonika's crash IO (Traccar's accident alarm), which has no rollover of its own.
+inline bool alarm(const Record &r) { return r.impact_dg > 0 || r.rollover; }
+
 /// A record's codec 8 IO elements, by size (1, 2, 4 bytes) in that order; returns how many.
 inline size_t codec8_ios(const Record &r, Io *out) {
   size_t n = 0;
@@ -140,7 +157,7 @@ inline size_t codec8_ios(const Record &r, Io *out) {
     out[n++] = {FMB_MOVEMENT, 1, static_cast<uint32_t>(r.motion ? 1 : 0)};
   if (r.signal_dbm < 0)
     out[n++] = {FMB_SIGNAL, 1, signal_bars(r.signal_dbm)};
-  if (r.impact_dg > 0)
+  if (alarm(r))
     out[n++] = {FMB_CRASH, 1, 1};
   if (r.next_report_min > 0)
     out[n++] = {FMB_SLEEP, 1, 2};
@@ -258,7 +275,7 @@ inline void put_codec8_record(uint8_t *&p, const Record &r, bool extended, LastP
   uint64_t ms = static_cast<uint64_t>(r.time) * 1000;
   put32(p, static_cast<uint32_t>(ms >> 32));
   put32(p, static_cast<uint32_t>(ms));
-  put8(p, r.impact_dg > 0 ? 2 : 0);  // priority: panic for an impact, otherwise low
+  put8(p, alarm(r) ? 2 : 0);  // priority: panic for a crash or rollover, otherwise low
   if (r.has_location) {
     int16_t altitude = r.has_altitude ? r.altitude_m : (last.known ? last.altitude_m : 0);
     last = {true, r.latitude, r.longitude, altitude};
@@ -283,7 +300,7 @@ inline void put_codec8_record(uint8_t *&p, const Record &r, bool extended, LastP
   }
   Io ios[CODEC8_MAX_IOS];
   size_t n = codec8_ios(r, ios);
-  put_ext(p, r.impact_dg > 0 ? FMB_CRASH : 0, extended);  // the IO that caused the record
+  put_ext(p, alarm(r) ? FMB_CRASH : 0, extended);  // the IO that caused the record
   put_ext(p, static_cast<uint16_t>(n), extended);
   for (uint8_t size : {1, 2, 4, 8}) {
     uint16_t count = 0;
@@ -353,7 +370,7 @@ inline size_t encode_packet(uint8_t *out, size_t cap, uint16_t packet_id, uint8_
     const Record &r = records[i];
     uint32_t t = r.time > GH3000_EPOCH ? r.time - GH3000_EPOCH : 0;
     put32(p, t & 0x3fffffff);
-    uint8_t ids[4], values[4];
+    uint8_t ids[IO_BYTES_MAX], values[IO_BYTES_MAX];
     size_t bytes = io_bytes(r, ids, values);
     bool repeat = !r.has_location && position.known;
     uint8_t global = r.has_location || repeat ? 0x01 : 0x00;

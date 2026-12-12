@@ -26,7 +26,6 @@ icm426xx:
   id: imu
   address: 0x68
   motion_threshold: 80mg
-  impact_threshold: 3.5g
   motion_hold: 15s
   update_interval: 60s
 
@@ -39,8 +38,18 @@ sensor:
   - platform: icm426xx
     temperature:
       name: Temperature
-    impact:
-      name: Impact
+    acceleration_x:
+      name: Acceleration X
+    acceleration_y:
+      name: Acceleration Y
+    acceleration_z:
+      name: Acceleration Z
+    gyroscope_x:
+      name: Gyroscope X
+    gyroscope_y:
+      name: Gyroscope Y
+    gyroscope_z:
+      name: Gyroscope Z
 
 interval:
   - interval: 60s
