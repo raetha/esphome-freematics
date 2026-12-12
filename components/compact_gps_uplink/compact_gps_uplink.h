@@ -169,6 +169,9 @@ class CompactGpsTransport final : public Transport {
   /// then restarts. Blocks the loop until done; false when it failed (the offer
   /// is dropped, so the next try asks again) or the log upload comes first.
   bool install_firmware();
+  /// At start: notes the image now running beside the MD5 of the one
+  /// install_firmware() last installed, so the same offer isn't taken twice.
+  void note_installed_image();
   bool release() {
 #ifdef USE_FILE_LOGGER
     if (this->log_wanted_ || this->upload_.active)

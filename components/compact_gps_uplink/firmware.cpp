@@ -2,6 +2,8 @@
 
 #ifdef USE_COMPACT_GPS_FIRMWARE
 
+#include <cstring>
+
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
@@ -10,7 +12,9 @@
 #include "esphome/components/ota/ota_backend_factory.h"
 #include "esphome/components/watchdog/watchdog.h"
 #include "esphome/core/application.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 #include "esphome/core/version.h"
 
 namespace esphome::compact_gps_uplink {
@@ -46,11 +50,44 @@ int read_more(OtaInflateState *state) {
   return d->input[0];
 }
 
+// What this installer last installed, and the image it then ran: an offer of
+// the same image while that image still runs isn't downloaded again (the
+// integration once kept asking, and the same image went in six times).
+struct Installed {
+  char md5[33];
+  char image[9];
+};
+
+ESPPreferenceObject installed_pref() {
+  return global_preferences->make_preference<Installed>(fnv1_hash("compact_gps_uplink_installed"));
+}
+
 }  // namespace
+
+void CompactGpsTransport::note_installed_image() {
+  Installed installed{};
+  auto pref = installed_pref();
+  // The first start after an install: the image now running is the one it
+  // installed (or the one it rolled back to, which isn't offered again either)
+  if (pref.load(&installed) && installed.image[0] == '\0') {
+    std::strncpy(installed.image, this->image_, sizeof(installed.image));
+    pref.save(&installed);
+  }
+}
 
 bool CompactGpsTransport::install_firmware() {
   const FirmwareOffer *offer = this->offer_.get();
-  if (offer == nullptr || !this->release())
+  if (offer == nullptr)
+    return false;
+  Installed installed{};
+  if (installed_pref().load(&installed) && std::strncmp(installed.md5, offer->md5, sizeof(installed.md5)) == 0 &&
+      std::strncmp(installed.image, this->image_, sizeof(installed.image)) == 0) {
+    ESP_LOGW(TAG, "Firmware update: Home Assistant offers the image already installed and running; not downloading it "
+                  "again");
+    this->offer_.reset();
+    return false;
+  }
+  if (!this->release())
     return false;
   // A read may wait out the whole timeout
   watchdog::WatchdogManager watchdog(TIMEOUT_MS + 5000);
@@ -132,6 +169,10 @@ bool CompactGpsTransport::install_firmware() {
   }
   ESP_LOGI(TAG, "Firmware update installed: %" PRIu32 " bytes from %u downloaded in %" PRIu32 " s; restarting",
            offer->size, (unsigned) received, (millis() - started) / 1000);
+  // The new image's ID is known once it runs: note_installed_image() adds it
+  std::strncpy(installed.md5, offer->md5, sizeof(installed.md5));
+  installed.image[0] = '\0';
+  installed_pref().save(&installed);
   App.safe_reboot();
   return true;
 }

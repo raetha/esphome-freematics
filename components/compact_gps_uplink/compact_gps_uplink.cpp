@@ -175,6 +175,7 @@ void WebhookPoster::task_(void *arg) {
 bool CompactGpsTransport::setup(size_t batch_max) {
 #ifdef USE_COMPACT_GPS_FIRMWARE
   esp_app_get_elf_sha256(this->image_, sizeof(this->image_));
+  this->note_installed_image();
 #endif
   // A new start begins at a random batch number, so Home Assistant never
   // mistakes the first batches after a restart for ones it has seen.
