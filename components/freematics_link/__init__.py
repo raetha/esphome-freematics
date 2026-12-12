@@ -30,6 +30,7 @@ MULTI_CONF = False
 CONF_FREEMATICS_LINK_ID = "freematics_link_id"
 CONF_GNSS_INTERVAL = "gnss_interval"
 CONF_BATTERY_INTERVAL = "battery_interval"
+CONF_CORRECTED_VOLTAGE = "corrected_voltage"
 CONF_GNSS_RESTART = "gnss_restart"
 CONF_ON_FIX = "on_fix"
 CONF_OBD = "obd"
@@ -74,6 +75,10 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_RESET_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_GNSS_INTERVAL, default="2s"): _interval_or_off,
             cv.Optional(CONF_BATTERY_INTERVAL, default="60s"): _interval_or_off,
+            # The dongle's own battery reading, which adds battery_offset(): its
+            # correction is learned against the co-processor's reading and the
+            # car's (with obd:)
+            cv.Optional(CONF_CORRECTED_VOLTAGE): cv.use_id(sensor.Sensor),
             # No fix this long: the GNSS is switched off and on again (0s: never)
             cv.Optional(CONF_GNSS_RESTART, default="10min"): _interval_or_off,
             cv.Optional(CONF_ON_FIX): automation.validate_automation({}),
@@ -143,6 +148,8 @@ async def to_code(config):
     cg.add(var.set_gnss_interval(config[CONF_GNSS_INTERVAL].total_milliseconds))
     cg.add(var.set_gnss_restart(config[CONF_GNSS_RESTART].total_milliseconds))
     cg.add(var.set_battery_interval(config[CONF_BATTERY_INTERVAL].total_milliseconds))
+    if corrected := config.get(CONF_CORRECTED_VOLTAGE):
+        cg.add(var.set_corrected_voltage(await cg.get_variable(corrected)))
     # 0: found by asking (auto)
     cg.add_define("FREEMATICS_OBD_PROTOCOL", config[CONF_OBD_PROTOCOL])
     if obd := config.get(CONF_OBD):

@@ -140,8 +140,45 @@ float FreematicsLink::battery_offset() {
       this->battery_offset_ = saved;
       this->saved_offset_ = saved;
     }
+    this->offset_source_pref_ =
+        global_preferences->make_preference<uint8_t>(fnv1_hash("freematics_link_battery_offset_source"));
+    uint8_t source;
+    // Before the co-processor could set it, only the car did
+    this->offset_from_car_ = this->offset_source_pref_.load(&source) ? source == 1 : this->battery_offset_ != 0.0f;
   }
   return this->battery_offset_;
+}
+
+// The difference between a reference (the car's reading, or the
+// co-processor's) and the dongle's own, learned slowly within sane limits.
+void FreematicsLink::learn_offset_(float reference, bool from_car) {
+  if (!from_car && this->offset_from_car_)
+    return;  // the car's figure stands
+  float adc = this->corrected_voltage_ != nullptr ? this->corrected_voltage_->state - this->battery_offset() : NAN;
+  // A car's 12 V system, and a dongle reading within 1.5 V of it
+  if (std::isnan(adc) || std::isnan(reference) || reference < 10.5f || reference > 16.0f)
+    return;
+  float diff = reference - adc;
+  if (diff < -1.0f || diff > 1.5f) {
+    ESP_LOGW(TAG, "Battery voltage: the dongle reads %.2f V off the %s: not used to correct it", diff,
+             from_car ? LOG_STR_LITERAL("car") : LOG_STR_LITERAL("co-processor"));
+    return;
+  }
+  bool first = from_car != this->offset_from_car_ || this->battery_offset_ == 0.0f;
+  float offset = first ? diff : this->battery_offset_ + 0.25f * (diff - this->battery_offset_);
+  this->battery_offset_ = offset;
+  // Flash only for a change worth keeping: readings come every few minutes
+  if (first || std::fabs(offset - this->saved_offset_) >= 0.05f) {
+    this->offset_pref_.save(&offset);
+    this->saved_offset_ = offset;
+    if (from_car != this->offset_from_car_) {
+      this->offset_from_car_ = from_car;
+      uint8_t source = from_car ? 1 : 0;
+      this->offset_source_pref_.save(&source);
+    }
+    ESP_LOGI(TAG, "Battery voltage: the dongle's reading corrected by %+.2f V (from the %s's)", offset,
+             from_car ? LOG_STR_LITERAL("car") : LOG_STR_LITERAL("co-processor"));
+  }
 }
 
 void FreematicsLink::setup() {
@@ -428,9 +465,16 @@ void FreematicsLink::handle_reply_(Command cmd, const char *reply) {
     }
     case Command::BATTERY: {
       float volts = ::freematics::parse_number(reply);
-#ifdef USE_FREEMATICS_OBD
       this->coproc_volts_ = volts;
+      // Its reading on its own (not the one an OBD reading compares with the car's)
+#ifdef USE_FREEMATICS_OBD
+      if (this->obd_pass_ == ObdStep::OBD_STEP_IDLE)
 #endif
+      {
+        ESP_LOGD(TAG, "Battery voltage: the co-processor reads %.2f V, the dongle %.2f V", volts,
+                 this->corrected_voltage_ != nullptr ? this->corrected_voltage_->state : NAN);
+        this->learn_offset_(volts, false);
+      }
 #ifdef USE_SENSOR
       if (this->battery_voltage_ != nullptr && !std::isnan(volts))
         this->battery_voltage_->publish_state(volts);
@@ -549,37 +593,15 @@ void FreematicsLink::obd_read(bool pending) {
   this->obd_next_at_ = now_ms();
 }
 
-// The car's reading against the dongle's (its ADC, as published and without
-// the learned offset) and the co-processor's: all three logged, and the
-// difference the dongle reads low by learned slowly, within sane limits.
+// The car's reading against the dongle's and the co-processor's, all three
+// logged; the car's is what the dongle's reading is corrected by.
 void FreematicsLink::compare_voltage_(float car) {
-  float shown = this->obd_voltage_ != nullptr ? this->obd_voltage_->state : NAN;
-  float adc = shown - this->battery_offset();
+  float shown = this->corrected_voltage_ != nullptr ? this->corrected_voltage_->state : NAN;
   ESP_LOGI(TAG,
            "OBD: battery voltage: the car reads %.2f V, the dongle %.2f V (%.2f V before its correction), the "
            "co-processor %.2f V",
-           car, shown, adc, this->coproc_volts_);
-  // A running car's 12 V system, and a dongle reading within 1.5 V of it
-  if (std::isnan(adc) || car < 11.0f || car > 16.0f)
-    return;
-  float diff = car - adc;
-  if (diff < -1.0f || diff > 1.5f) {
-    ESP_LOGW(TAG, "OBD: the dongle's reading is %.2f V off the car's: not used to correct it", diff);
-    return;
-  }
-  float learned = this->battery_offset_ == 0.0f ? diff : this->battery_offset_ + 0.25f * (diff - this->battery_offset_);
-  this->set_battery_offset_(learned);
-}
-
-void FreematicsLink::set_battery_offset_(float offset) {
-  float before = this->battery_offset();
-  this->battery_offset_ = offset;
-  // Flash only for a change worth keeping: readings come every few minutes
-  if (std::fabs(offset - this->saved_offset_) >= 0.05f || before == 0.0f) {
-    this->offset_pref_.save(&offset);
-    this->saved_offset_ = offset;
-    ESP_LOGI(TAG, "Battery voltage: the dongle's reading corrected by %+.2f V (from the car's)", offset);
-  }
+           car, shown, shown - this->battery_offset(), this->coproc_volts_);
+  this->learn_offset_(car, true);
 }
 
 void FreematicsLink::obd_allow_again() {
@@ -676,7 +698,7 @@ void FreematicsLink::obd_send_next_() {
         return;
       case ObdStep::OBD_STEP_SUPPORTED:
         if (this->obd_car_.list_count != 0) {
-          this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+          this->obd_pass_ = ObdStep::OBD_STEP_COPROC_VOLTAGE;
           continue;
         }
         this->send_(Command::OBD_SUPPORTED);  // its answer moves on to the next list or STATUS
@@ -719,13 +741,14 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::OBD_HYBRID);
         return;
       case ObdStep::OBD_STEP_ODOMETER:
-        this->obd_pass_ = ObdStep::OBD_STEP_COPROC_VOLTAGE;
+        this->obd_pass_ = ObdStep::OBD_STEP_DONE;
         if (this->odometer_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0xA6))
           continue;
         this->send_(Command::OBD_ODOMETER);
         return;
       case ObdStep::OBD_STEP_COPROC_VOLTAGE:
-        // The co-processor's own reading (not a bus request), to compare
+        // First, as a car switched off answers 0 V and then 0 for its other
+        // values: the co-processor's own reading (not a bus request), to compare
         this->obd_pass_ = ObdStep::OBD_STEP_MODULE_VOLTAGE;
         if (!::freematics::obd_pid_supported(lists, count, 0x42))
           continue;
@@ -733,7 +756,7 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::BATTERY);
         return;
       case ObdStep::OBD_STEP_MODULE_VOLTAGE:
-        this->obd_pass_ = ObdStep::OBD_STEP_DONE;
+        this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
         if (!::freematics::obd_pid_supported(lists, count, 0x42))
           continue;
         this->send_(Command::OBD_MODULE_VOLTAGE);
@@ -900,7 +923,7 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
                YESNO(::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x01)),
                this->obd_car_.lists[0], this->obd_car_.lists[1], this->obd_car_.lists[2], this->obd_car_.lists[3],
                this->obd_car_.lists[4], this->obd_car_.lists[5]);
-      this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+      this->obd_pass_ = ObdStep::OBD_STEP_COPROC_VOLTAGE;
       break;
     }
     case Command::OBD_STATUS: {
@@ -948,8 +971,18 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     case Command::OBD_MODULE_VOLTAGE: {
       uint8_t len = 0;
       const uint8_t *d = none ? nullptr : ::freematics::obd_pid_data(msgs, 0x42, &len);
-      if (d != nullptr && len >= 2)
-        this->compare_voltage_(encode_uint16(d[0], d[1]) / 1000.0f);
+      if (d == nullptr || len < 2)
+        break;
+      if (d[0] == 0 && d[1] == 0) {
+        // Switched off (the Subaru, 2026-12-11, after the dongle restarted
+        // mid-trip): its other values would be 0 too. Nothing published, and the
+        // trip tracker hears it as a check finding the car off.
+        ESP_LOGI(TAG, "OBD: the car reads 0 V: it's switched off; nothing more read");
+        this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
+        this->obd_check_ = {static_cast<uint16_t>(this->obd_check_.count + 1), false, NAN, NAN};
+        return;
+      }
+      this->compare_voltage_(encode_uint16(d[0], d[1]) / 1000.0f);
       break;
     }
     case Command::OBD_ODOMETER: {

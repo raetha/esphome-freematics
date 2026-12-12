@@ -465,7 +465,7 @@ sensor:
     device_class: voltage
     filters:
       - multiply: ${battery_voltage_scale}
-      # With obd-read.yaml: corrected by what the car itself reads (0142), learned during trips
+      # Corrected by the co-processor's reading, or the car's own with obd-read.yaml (freematics_link)
       - lambda: return x + id(coproc_link).battery_offset();
   - platform: icm426xx
     temperature:
@@ -512,6 +512,10 @@ freematics_link:
   reset_pin:
     number: GPIO15
     ignore_strapping_warning: true
-  battery_interval: 0s               # the ADC reads battery voltage; ATRV is the alternative
+  # The co-processor's battery reading (ATRV) every 5 min while awake, which
+  # tracks the car's within about 0.15 V: the ADC's reading is corrected by it
+  # (by the car's own, with obd-read.yaml)
+  battery_interval: 300s
+  corrected_voltage: battery_voltage
   on_fix:
     - lambda: id(trips).add_fix(fix);
