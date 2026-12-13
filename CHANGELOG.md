@@ -67,6 +67,8 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 
 ### Internal
 
+- After a software restart (an update, a restart, a crash) the co-processor is no longer reset, only asked who it is, and reset only if it doesn't answer: its connection to the car's bus isn't reset while the car may be on. After power-on or a wake from deep sleep it's reset as before.
+
 - The integration's ideas set aside moved to its own backlog (`docs/backlog.md` in raetha/ha-compact-gps-tracker); this backlog keeps the dongle's and those that change both sides.
 - Log uploads: the first line no longer names Home Assistant Cloud before the dongle knows whether it will use the local address; the line that says which way it goes names the address it falls back to. ESP-IDF's own HTTP and TLS messages, which can name a host they couldn't reach, are left out of the log with `sd-logs-upload.yaml` (ESPHome builds ESP-IDF without the per-tag levels that should have silenced them).
 

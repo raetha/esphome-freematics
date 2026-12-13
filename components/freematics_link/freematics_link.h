@@ -240,7 +240,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint32_t last_gnss_{0};
   uint32_t last_battery_{0};
   uint8_t identify_tries_{0};
-  bool identified_{false};  // ATI answered since the co-processor's last reset
+  bool identified_{false};     // ATI answered since the co-processor's last reset
+  bool reset_skipped_{false};  // a software restart: not reset unless it doesn't answer
   // Diagnostics: every byte received since boot, and GNSS reads in a row with no reply.
   uint32_t rx_total_{0};
   uint32_t gnss_replies_{0};

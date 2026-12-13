@@ -189,12 +189,27 @@ void FreematicsLink::setup() {
     this->device_id_sensor_->publish_state(this->device_id());
 #endif
   // The library resets co-processors from version 14 on with this pin; holding
-  // it low briefly is harmless for older ones, which ignore it.
+  // it low briefly is harmless for older ones, which ignore it. After a
+  // software restart (an update, a restart, a crash) the co-processor kept
+  // running and wasn't sent to low power: it's only asked who it is, and reset
+  // only if it doesn't answer, so the car's bus side isn't reset while the car
+  // may be on. After power-on or deep sleep it's reset (that's what wakes it).
+  switch (esp_reset_reason()) {
+    case ESP_RST_SW:
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+      this->reset_skipped_ = true;
+      break;
+    default:
+      break;
+  }
   if (this->reset_pin_ != nullptr) {
     this->reset_pin_->setup();
-    this->reset_pin_->digital_write(false);
+    this->reset_pin_->digital_write(this->reset_skipped_);
   }
-  this->state_ = State::RESETTING;
+  this->state_ = this->reset_skipped_ ? State::IDENTIFYING : State::RESETTING;
   this->state_since_ = now_ms();
 #ifdef USE_FREEMATICS_OBD
   this->obd_pref_ = global_preferences->make_preference<ObdCar>(fnv1_hash("freematics_link_obd_car"));
@@ -352,6 +367,16 @@ void FreematicsLink::loop() {
       }
       return;
     case State::IDENTIFYING:
+      if (!this->identified_ && this->identify_tries_ >= 3 && this->reset_skipped_) {
+        ESP_LOGW(TAG, "The co-processor didn't answer after the restart; resetting it");
+        this->reset_skipped_ = false;
+        this->identify_tries_ = 0;
+        if (this->reset_pin_ != nullptr)
+          this->reset_pin_->digital_write(false);
+        this->state_ = State::RESETTING;
+        this->state_since_ = now;
+        return;
+      }
       if (this->identified_ || this->identify_tries_ >= 3) {
         if (!this->identified_)
           ESP_LOGW(TAG, "The co-processor didn't identify itself; carrying on");
