@@ -7,7 +7,7 @@
 **This is not an emergency call system.** It calls no one. It is no substitute for a car's own crash notification (OnStar, eCall and the like), for a phone's crash detection, or for calling for help yourself. Read everything below before relying on it for anything.
 
 - It can miss a crash. The dongle sits in the OBD port, not bolted to the car's frame as a car's crash sensors are, so what it feels is softened and delayed by the port and the dash around it. A crash that cuts power to the OBD port (or knocks the dongle out of it) ends the dongle's reports, and nothing goes out without a network: a crash where there's no coverage waits until there is. Its sensor measures up to 16 g; a severe crash goes beyond that, and then both the change of speed and the peak read low (the log says so).
-- It can report a crash that wasn't: the dongle knocked hard or pulled out during a trip, a very hard impact with a kerb or a pothole, or something no test has found yet.
+- It can report a crash that wasn't: the dongle itself stopped hard from a brisk movement (swung by hand into a leg, it read 8 and 9 km/h on the bench: a real stop from that speed), knocked hard or pulled out during a trip, a very hard impact with a kerb or a pothole, or something no test has found yet.
 - Nothing about it has been tested in a real crash. The thresholds come from the car industry's rules for crash recorders; how they behave on this dongle, in this port, has only been tried on a bench.
 - The severity it reports (the change of speed) is a rough guide, not a measurement to rely on.
 

@@ -16,42 +16,7 @@ The Volvo's 12-04 to 12-06 card log covered the rest of this test (cellular, sle
 
 **Send back:** the card's log from each dongle, and anything Traccar or Home Assistant showed that looks wrong.
 
-## 2. Firmware updates through the integration
-
-Install the integration's newest test build, uncomment `packages/uplink-ha-firmware.yaml` in the device config, and install that once with Device Builder. After the dongle's next batch, its device has a Firmware update entity.
-
-1. Build the same config again in Device Builder (any change shows, a new build time is enough), Download → "OTA format", and upload it in the integration's options (Configure), cellular off.
-2. Install from the update entity while the car is parked somewhere with Wi-Fi the dongle knows (the office's). Look for "Home Assistant asks for a firmware update, over Wi-Fi", "Downloading the firmware update over Wi-Fi", "Firmware update installed: ... bytes from ... downloaded", the restart, and the entity no longer in progress with the new build time as installed.
-3. Roll back: upload the build from before step 1 and install it the same way.
-4. On cellular only, with the option off: the dongle logs that it's asked, and downloads nothing until it's on Wi-Fi.
-5. A cut download: start an install, and switch the Wi-Fi off (or move out of range) partway. Look for "Firmware update failed: the download was cut short" and the dongle running its old image; it tries again 30 minutes later.
-
-**Send back:** the log from the request to the restart, how long the download took, the update entity's states, and whether `config/compact_gps_tracker/<entry ID>/firmware.deflate` is gone once the dongle runs the new build.
-
-## 3. Trips refined by OBD (the Volvo)
-
-With `obd-read.yaml` on, as now. Park somewhere GPS drifts (a parking garage, the hospital's), switch the car off and leave it.
-
-1. Look for "OBD check: speed 0 km/h, fuel level 0 %: switched off" (or the hybrid battery) a minute or two after parking, then "The car says it stands still", and the trip's stop about 5 minutes after the car stopped, dated when it stopped, even with fixes at 6 km/h or more in between.
-2. At a long light or in a queue (a minute or more), the check says "on" at 0 km/h, and the trip goes on once the car drives off (felt moving).
-3. On a long smooth road, no check at all, or one every 5 minutes at most if the motion sensor feels nothing.
-
-**Send back:** the log of the drive, and Traccar's and Home Assistant's trips for it.
-
-## 4. Crash and rollover detection, on USB power
-
-On the bench, with `packages/crash-detection.yaml` uncommented, on the current `dev`. The motion sensor's reading changed for every configuration with it (the FIFO now carries gyroscope packets when asked), so a drive on this `dev`, with or without the package, should also show movement, wake-on-motion and trips as before. Use the Subaru's dongle or a spare, on USB, near Wi-Fi so its reports reach the servers. The detector learns "upright" from the first second after it's armed, so keep the dongle still, the way it sits in the car, until the log says "Armed". **Turn off any Home Assistant automation on the Impact event first** (and tell the family if one texts them), as these reports are real.
-
-In the device config's substitutions: `crash_test_armed: "true"` (armed without a trip), `logger_level: DEBUG`, and `standby_on_usb: "false"` (it stays awake).
-
-1. **Start-up:** plug it in and handle it for the first 15 seconds. Nothing is reported; at 15 s "Armed" and "Gyroscope on" show.
-2. **What isn't a crash (8 km/h, the setting it runs with in a car):** tap and knock the dongle hard on the desk, drop it flat onto a cushion from 30 cm, wiggle the USB plug, slide it around. None of these should log "Crash". Any that does: note what you did.
-3. **A crash it can see on a bench:** set `crash_delta_v: "3"` and install. Slide the dongle sharply along the desk into a heavy book, or swing it in your hand and stop it hard against your other palm (about 1 m/s, a brisk push). Look for "Crash: speed changed by N km/h, peak N g", then a record at once: the Impact event in Home Assistant with `delta_v_kmh` and `peak_g`, or `io247` and `io248` in Traccar. Set it back to `"8"` afterwards.
-4. **Rollover:** from upright, tilt it 30 to 45 degrees and hold (no rollover); turn it onto its side (90 degrees), quickly, then slowly over a few seconds: "Rollover: tilted N degrees from upright" each time it passes 60, a rollover event in Home Assistant (`io249` in Traccar). Back upright, then over again: a second one. Upside down counts once, at 60.
-5. **Off again:** `crash_test_armed: "false"` (and `standby_on_usb` as it was). On USB without a trip it stays disarmed: tilting or knocking it reports nothing.
-
-**Send back:** the log of each step, what Home Assistant's Impact event (or Traccar) showed, and anything reported that shouldn't have been.
-
+## Done
 
 Results in [plan.md](plan.md) → Log; each test's full steps are in this file's history (`git log -p docs/bench-tests.md`).
 
@@ -65,3 +30,6 @@ Results in [plan.md](plan.md) → Log; each test's full steps are in this file's
 - ESPHome 2026.11.2 and the supervisor with a SIM the module didn't read (was 5, 2026-12-08): four power-ons with the module restarted at its first answer, 9 s after the press, as in the two losses of 11-22; each time the SIM read "SIM failure", ESPHome powered it up with CFUN=1 within 3 to 4 s (#23163), and PPP came up about 10 s after the restart. ESPHome's restart for a SIM still unready after 60 s (#23166) was never needed, so the double restart plan.md describes can't be brought on this way.
 - A new SIM's first registration (was 2, 2026-11-30 to 12-01): `bench-sim-reset.yaml` made the Volvo's dongle's SIM look never-registered, and on the next drive the normal firmware, LTE-M only, registered it and connected by itself (the drive's PPP drops on 12-01 came after it had). How long the first registration took wasn't recorded. So the fallback (was 3, `bench-sim-setup.yaml` for a SIM that won't register) wasn't needed; the config stays in `examples/` for that case.
 - Vehicle data on the Volvo (was 4, 2026-12-06 to 12-08): the button's pass parked, then readings during drives; the values reached Home Assistant and Traccar with each stop, with no dash alert (the owner, 12-08). `obd-read.yaml` is in the examples, commented out.
+- Firmware updates through the integration (was 2, 2026-12-09 to 12-12): installed over Wi-Fi from the update entity and rolled back; the same image isn't downloaded twice (the owner, 12-12).
+- Trips refined by OBD on the Volvo (was 3, seen in its card log of 12-11 and 12-12): "switched off" made the car stand still and the trip stopped 300 s after it stopped; "on" at 0 km/h at lights kept the trip going once it drove off; checks came minutes apart on the move.
+- Crash and rollover detection on USB power (was 4, 2026-12-12): armed 15 s after power-up with the gyroscope on; drops onto a bed and taps reported nothing at 8 km/h; the dongle swung by hand into the owner's leg read 8 and 9 km/h (9.8 and 11.2 g), a real stop at that speed; rollovers reported at 60 to 62 degrees, again each time it came back upright; Home Assistant got each as an Impact event of the right type.
