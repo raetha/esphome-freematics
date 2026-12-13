@@ -864,6 +864,13 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   if (cmd <= Command::OBD_HEADERS_ON) {
     // ATZ, ATE0, ATSP<n>, ATH0, ATH1: set-up, answered by the co-processor
     // itself (ATZ with its name, the others "OK")
+    if (cmd == Command::OBD_HEADERS_ON && std::strstr(reply, "OK") == nullptr) {
+      // Only for the log: without it, the pass goes on as usual
+      ESP_LOGI(TAG, "OBD: the co-processor doesn't give module addresses (%s); not logging them", reply);
+      this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+      this->obd_next_at_ = now_ms();
+      return;
+    }
     if (cmd != Command::OBD_RESET && std::strstr(reply, "OK") == nullptr) {
       this->obd_stop_("the co-processor refused its OBD set-up", reply);
       return;
