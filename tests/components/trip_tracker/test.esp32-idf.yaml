@@ -78,6 +78,7 @@ trip_tracker:
   start_motion: 120s
   motion: moved
   battery_voltage: battery
+  battery_min_voltage: 9V
   temperature: temperature
   signal: cell_rssi
   crash_detection: crash

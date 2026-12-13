@@ -107,6 +107,7 @@ class TripTracker : public Component {
 #endif
 #ifdef USE_SENSOR
   void set_battery(sensor::Sensor *s) { this->battery_ = s; }
+  void set_battery_min_voltage(float v) { this->battery_min_v_ = v; }
   void set_temperature(sensor::Sensor *s) { this->temperature_ = s; }
   void set_signal(sensor::Sensor *s) { this->signal_ = s; }
   void set_fuel_level(sensor::Sensor *s) { this->fuel_level_ = s; }
@@ -217,6 +218,7 @@ class TripTracker : public Component {
 #endif
 #ifdef USE_SENSOR
   sensor::Sensor *battery_{nullptr};
+  float battery_min_v_{0};  // below: not the vehicle's battery, not sent
   sensor::Sensor *temperature_{nullptr};
   sensor::Sensor *signal_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};

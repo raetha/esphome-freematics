@@ -463,8 +463,10 @@ sensor:
     device_class: voltage
     filters:
       - multiply: ${battery_voltage_scale}
-      # Corrected by the co-processor's reading, or the car's own with obd-read.yaml (freematics_link)
-      - lambda: return x + id(coproc_link).battery_offset();
+      # Corrected by the co-processor's reading, or the car's own with obd-read.yaml (freematics_link);
+      # not on USB power (below usb_voltage), where the car's offset means nothing and is never relearned
+      - lambda: |-
+          return x < ${usb_voltage} ? x : x + id(coproc_link).battery_offset();
   - platform: icm426xx
     temperature:
       id: dongle_temperature           # the motion sensor's chip, inside the dongle
@@ -483,6 +485,7 @@ trip_tracker:
   stop_delay: ${trip_stop_delay}
   motion: car_motion
   battery_voltage: battery_voltage
+  battery_min_voltage: ${usb_voltage}  # below, on USB power: no car battery to report
   temperature: dongle_temperature
   signal: cell_signal
   time_id: sntp_time

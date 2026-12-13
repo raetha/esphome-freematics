@@ -22,6 +22,7 @@ CONF_START_DISTANCE = "start_distance"
 CONF_START_MOTION = "start_motion"
 CONF_MOTION = "motion"
 CONF_BATTERY_VOLTAGE = "battery_voltage"
+CONF_BATTERY_MIN_VOLTAGE = "battery_min_voltage"
 CONF_SIGNAL = "signal"
 CONF_CRASH_DETECTION = "crash_detection"
 CONF_ON_TRIP_START = "on_trip_start"
@@ -85,6 +86,10 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_START_MOTION, default="300s"): _seconds_or_off,
         cv.Optional(CONF_MOTION): cv.use_id(binary_sensor.BinarySensor),
         cv.Optional(CONF_BATTERY_VOLTAGE): cv.use_id(sensor.Sensor),
+        # A lower reading isn't the vehicle's battery (USB power): not sent
+        cv.Optional(CONF_BATTERY_MIN_VOLTAGE, default=0.0): cv.All(
+            cv.voltage, cv.Range(min=0.0, max=60.0)
+        ),
         cv.Optional(CONF_TEMPERATURE): cv.use_id(sensor.Sensor),
         cv.Optional(CONF_SIGNAL): cv.use_id(sensor.Sensor),
         # Crashes and rollovers reported at once; armed during trips
@@ -118,6 +123,7 @@ async def to_code(config):
         )
     )
     cg.add(var.set_start_motion(config[CONF_START_MOTION].total_milliseconds))
+    cg.add(var.set_battery_min_voltage(config[CONF_BATTERY_MIN_VOLTAGE]))
     if CONF_MOTION in config:
         cg.add(var.set_motion(await cg.get_variable(config[CONF_MOTION])))
     for key, setter in (

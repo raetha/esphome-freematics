@@ -195,7 +195,9 @@ bool TripTracker::now(uint32_t *unix) const {
 Extras TripTracker::extras() const {
   Extras e;
 #ifdef USE_SENSOR
-  if (this->battery_ != nullptr && this->battery_->has_state() && !std::isnan(this->battery_->state))
+  // Below the minimum it isn't the vehicle's battery (the device is on USB power): not sent
+  if (this->battery_ != nullptr && this->battery_->has_state() && !std::isnan(this->battery_->state) &&
+      this->battery_->state >= this->battery_min_v_)
     e.battery_mv = static_cast<uint16_t>(std::clamp(this->battery_->state * 1000.0f, 0.0f, 65535.0f));
   if (this->temperature_ != nullptr && this->temperature_->has_state() && !std::isnan(this->temperature_->state)) {
     e.has_temperature = true;
