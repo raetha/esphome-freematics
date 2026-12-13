@@ -64,6 +64,7 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 - Each trip's stop reaches Traccar's trip reports: it goes out with a parked position dated when the stop is decided (one record more per trip), since Traccar counts a stop only once a later parked position confirms it 5 minutes on, even when the car drives off again soon after.
 - A trip's end is dated when the car stopped, not when the stop was decided minutes later, in Traccar and Home Assistant alike, and nothing is recorded while a trip stands still; with that, `trip_stop_delay` is 300 s, so a long light or a drive-through stays one trip and the end time is still right.
 - Stop-and-go traffic stays one trip: creeping along at 2 km/h or more while the motion sensor feels the car move counts as driving, so only a full stop (or a car that's still) counts toward a trip's end.
+- Stored fault codes are read at each trip's first OBD reading, not only when the car's status answer counts some: a module that keeps a code may not answer that status request (a U0100 that a scan tool read, and the dongle missed, on the Volvo). The codes clear only when a reading finds none.
 
 ### Internal
 

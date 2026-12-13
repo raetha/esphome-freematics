@@ -738,7 +738,9 @@ void FreematicsLink::obd_send_next_() {
       case ObdStep::OBD_STEP_CODES:
         this->obd_pass_ = ObdStep::OBD_STEP_PENDING;
 #ifdef USE_TEXT_SENSOR
-        if (this->fault_codes_ != nullptr && this->obd_stored_faults_ != 0) {
+        // Also at each trip's first reading whatever the count: a module that
+        // keeps a code may not be among those that answer the status request
+        if (this->fault_codes_ != nullptr && (this->obd_stored_faults_ != 0 || this->obd_pending_due_)) {
           this->send_(Command::OBD_CODES);
           return;
         }
@@ -964,15 +966,12 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
 #endif
       if (this->fault_count_ != nullptr)
         this->fault_count_->publish_state(faults);
-#ifdef USE_TEXT_SENSOR
-      if (faults == 0 && this->fault_codes_ != nullptr && this->fault_codes_->get_state() != "")
-        this->fault_codes_->publish_state("");
-#endif
       break;
     }
 #ifdef USE_TEXT_SENSOR
     case Command::OBD_CODES:
-      this->obd_publish_codes_(this->fault_codes_, 0x03);
+      if (this->obd_publish_codes_(this->fault_codes_, 0x03) != 0 && this->obd_stored_faults_ == 0)
+        ESP_LOGW(TAG, "OBD: stored fault codes from a module that didn't count them in its status answer");
       break;
     case Command::OBD_PENDING:
       this->obd_pending_due_ = false;
@@ -1026,9 +1025,9 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
 }
 
 #ifdef USE_TEXT_SENSOR
-void FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service) {
+uint8_t FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service) {
   if (sensor == nullptr)
-    return;
+    return 0;
   static constexpr uint8_t MAX_CODES = 8;
   uint16_t codes[MAX_CODES];
   uint8_t n = ::freematics::obd_fault_codes(this->obd_msgs_, service, codes, MAX_CODES);
@@ -1043,6 +1042,7 @@ void FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t
   // publish that first one whatever it is, or "none" is never sent
   if (!sensor->has_state() || sensor->get_state() != text)
     sensor->publish_state(text);
+  return n;
 }
 #endif
 #endif

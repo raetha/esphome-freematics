@@ -194,7 +194,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void obd_answer_(Command cmd, const char *reply);
   void obd_stop_(const char *why, const char *reply);
   bool obd_wants_status_() const;
-  void obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service);
+  /// Publishes the codes a reply holds; returns how many.
+  uint8_t obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service);
 #endif
 
   GPIOPin *reset_pin_{nullptr};
