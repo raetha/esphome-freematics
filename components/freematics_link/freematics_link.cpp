@@ -53,6 +53,12 @@ static const char *command_text(Command cmd) {
 #ifdef USE_FREEMATICS_OBD
     case Command::OBD_HEADERS_OFF:
       return "ATH0\r";
+    case Command::OBD_HEADERS_ON:
+      return "ATH1\r";
+    case Command::OBD_STATUS_MODULES:
+      return "0101\r";
+    case Command::OBD_CODES_MODULES:
+      return "03\r";
     case Command::OBD_STATUS:
       return "0101\r";
     case Command::OBD_FUEL:
@@ -680,6 +686,13 @@ void FreematicsLink::obd_send_next_() {
   const uint32_t *lists = this->obd_car_.lists;
   uint8_t count = this->obd_car_.list_count;
   while (true) {
+    // Headers left on by a pass cut short: off first, or answers don't parse
+    if (this->obd_headers_on_ && this->obd_pass_ != ObdStep::OBD_STEP_IDLE &&
+        this->obd_pass_ != ObdStep::OBD_STEP_MODULES_STATUS && this->obd_pass_ != ObdStep::OBD_STEP_MODULES_CODES &&
+        this->obd_pass_ != ObdStep::OBD_STEP_MODULES_OFF) {
+      this->send_(Command::OBD_HEADERS_OFF);
+      return;
+    }
     switch (this->obd_pass_) {
       case ObdStep::OBD_STEP_IDLE:
         return;
@@ -728,7 +741,28 @@ void FreematicsLink::obd_send_next_() {
         }
         this->send_(Command::OBD_SUPPORTED);  // its answer moves on to the next list or STATUS
         return;
+      case ObdStep::OBD_STEP_MODULES_STATUS:
+        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_CODES;
+        this->send_(Command::OBD_STATUS_MODULES);
+        return;
+      case ObdStep::OBD_STEP_MODULES_CODES:
+        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_OFF;
+        this->send_(Command::OBD_CODES_MODULES);
+        return;
+      case ObdStep::OBD_STEP_MODULES_OFF:
+        this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+        this->send_(Command::OBD_HEADERS_OFF);
+        return;
       case ObdStep::OBD_STEP_STATUS:
+        // Once a start: the status and stored codes with each module's address,
+        // logged, so a module that keeps a code or the light shows by name
+        if (!this->obd_modules_logged_ && this->obd_wants_status_() &&
+            ::freematics::obd_pid_supported(lists, count, 0x01)) {
+          this->obd_modules_logged_ = true;
+          this->obd_pass_ = ObdStep::OBD_STEP_MODULES_STATUS;
+          this->send_(Command::OBD_HEADERS_ON);
+          return;
+        }
         this->obd_pass_ = ObdStep::OBD_STEP_CODES;
         this->obd_stored_faults_ = 0;
         if (!this->obd_wants_status_() || !::freematics::obd_pid_supported(lists, count, 0x01))
@@ -827,18 +861,29 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   this->obd_next_at_ = now_ms() + 1000;
-  if (cmd < Command::OBD_HEADERS_OFF || cmd == Command::OBD_HEADERS_OFF) {
-    // ATZ, ATE0, ATSP<n>, ATH0: set-up, answered by the co-processor itself (ATZ
-    // with its name, the others "OK")
+  if (cmd <= Command::OBD_HEADERS_ON) {
+    // ATZ, ATE0, ATSP<n>, ATH0, ATH1: set-up, answered by the co-processor
+    // itself (ATZ with its name, the others "OK")
     if (cmd != Command::OBD_RESET && std::strstr(reply, "OK") == nullptr) {
       this->obd_stop_("the co-processor refused its OBD set-up", reply);
       return;
     }
+    if (cmd == Command::OBD_HEADERS_ON || cmd == Command::OBD_HEADERS_OFF)
+      this->obd_headers_on_ = cmd == Command::OBD_HEADERS_ON;
+    // ATZ also turns headers off
+    if (cmd == Command::OBD_RESET)
+      this->obd_headers_on_ = false;
     // ATZ resets only the OBD side: the GNSS keeps its fix (Freematics'
     // telelogger sends it mid-drive and never restarts the GNSS after)
     if (cmd == Command::OBD_PROTOCOL)
       this->obd_ready_ = true;
     this->obd_next_at_ = now_ms();
+    return;
+  }
+  if (cmd == Command::OBD_STATUS_MODULES || cmd == Command::OBD_CODES_MODULES) {
+    // Logged as they came, each module's answer behind its CAN ID; not parsed
+    ESP_LOGI(TAG, "OBD: %s by module (CAN ID, then the answer): %s",
+             cmd == Command::OBD_STATUS_MODULES ? LOG_STR_LITERAL("status") : LOG_STR_LITERAL("stored codes"), reply);
     return;
   }
   ::freematics::ObdMessages &msgs = this->obd_msgs_;
@@ -964,15 +1009,26 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       if (this->check_engine_ != nullptr)
         this->check_engine_->publish_state(mil);
 #endif
+      // At least the codes last read: a module may keep codes it doesn't count
       if (this->fault_count_ != nullptr)
-        this->fault_count_->publish_state(faults);
+        this->fault_count_->publish_state(std::max(faults, this->obd_codes_read_));
       break;
     }
 #ifdef USE_TEXT_SENSOR
-    case Command::OBD_CODES:
-      if (this->obd_publish_codes_(this->fault_codes_, 0x03) != 0 && this->obd_stored_faults_ == 0)
-        ESP_LOGW(TAG, "OBD: stored fault codes from a module that didn't count them in its status answer");
+    case Command::OBD_CODES: {
+      uint8_t n = this->obd_publish_codes_(this->fault_codes_, 0x03);
+      this->obd_codes_read_ = n;
+      // Codes the status answers didn't count are still the car's: the count says so
+      if (n > this->obd_stored_faults_) {
+        ESP_LOGW(TAG,
+                 "OBD: %u stored fault codes, %u counted in the status answers: a module that keeps codes "
+                 "didn't count them",
+                 n, this->obd_stored_faults_);
+        if (this->fault_count_ != nullptr)
+          this->fault_count_->publish_state(n);
+      }
       break;
+    }
     case Command::OBD_PENDING:
       this->obd_pending_due_ = false;
       this->obd_publish_codes_(this->pending_fault_codes_, 0x07);
