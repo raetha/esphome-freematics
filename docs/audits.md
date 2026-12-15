@@ -9,10 +9,22 @@ Quality, security and housekeeping reviews. Repeat when the owner asks for a ful
 3. **Checks:** everything in development.md → "Setup and testing" passes, and CI's compile is green on `dev`.
 4. **Secrets:** nothing real in `examples/`, no keys or passwords in logs the package writes, the debug MQTT topic level appropriate for LTE.
 5. **Vehicle safety:** every bus access follows development.md → "Vehicle safety".
-6. **Workflows:** `contents: read` at the top, write only on the jobs that release or push; actions pinned to commit SHAs; no `${{ }}` inside `run:`; no secrets on pull requests (`tests/test_workflows.py` checks the first three).
-7. **Docs:** plan.md's status and open questions current; hardware.md's observations recorded; README and CLAUDE.md match how things work.
-8. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
-9. **Record it:** a dated section below, and changelog lines for anything users notice.
+6. **Resource budget, measured each time** (the project's first constraint, then memory): each example's flash and static RAM from its compile (CI's run summary lists every build; compare with the last review's figures below and explain any growth), `esphome analyze-memory` on the main examples for the components that grew, the lowest free heap and largest block in the owner's latest logs, and the data use: `tests/test_simulation.py` for the tracking server, the webhook batches' costs (each batch's connection kind in the logs, the request costs in configurations.md, re-measured if Home Assistant Link or ESP-IDF changed), and the owner's carrier figures per day when he can send them. Look for bytes to save where they count: on LTE first (records, headers, connections, how often anything is sent, in both directions), then RAM held from boot, then flash; a refactor or a protocol change (the webhook's included, with the integration) is worth it only for measured savings there.
+7. **Workflows:** `contents: read` at the top, write only on the jobs that release or push; actions pinned to commit SHAs; no `${{ }}` inside `run:`; no secrets on pull requests (`tests/test_workflows.py` checks the first three).
+8. **Docs:** plan.md's status and open questions current; hardware.md's observations recorded; README and CLAUDE.md match how things work.
+9. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
+10. **Record it:** a dated section below, and changelog lines for anything users notice.
+
+## 2026-12-15: resource budget review
+
+The owner asked whether the final review covered code size, cellular data and memory as the project's first constraints: only in part (the data simulation and the cost of settings entities), with no flash or RAM figures recorded and the webhook's data still an estimate. This review measures them, and the checklist above now has a step for it.
+
+- **Flash and static RAM** (ESPHome 2026.11.3, `dev` at this review): `car.yaml` (the tracking server) 938,643 B and 51,952 B; with its optional packages 1,180,807 B and 57,232 B; `car-home-assistant.yaml` (the native API) 986,215 B and 52,584 B; with its optional packages 1,079,343 B and 55,128 B. The flash partition holds 1.75 MB per image, so an update over the air has room. This project's own components are small beside ESP-IDF's Wi-Fi, network and TLS stacks (`esphome analyze-memory` on `car.yaml`: `trip_tracker` 3.8 KB of flash, `freematics_link` 2.9 KB, `tracker_uplink` 2.3 KB, `icm426xx` 2.2 KB; the most static RAM is `teltonika_uplink`'s 1.6 KB of buffers); the largest parts that could go are mDNS (15.6 KB of flash, 1.5 KB of RAM) and ESP-IDF's Wi-Fi buffers (backlog: both trade convenience or speed). Moving the Tracking device ID entity to its own package saved 3.4 KB and 168 B in `car.yaml`.
+- **Heap:** the lowest free in the owner's 12-11 to 12-15 logs was 31 KB (largest block 19 KB), during log uploads; nothing near the 3 KB of 12-06.
+- **Data, tracking server:** `tests/test_simulation.py` unchanged: about 12 KB an hour of driving.
+- **Data, webhook:** measured against Home Assistant Link: a TLS handshake is 4.8 KB new and 0.7 KB resumed with its session ticket (which it issues, valid about 18 hours, and which the dongle keeps), plus about 1.2 KB of TCP, IP and HTTP headers per batch. Home Assistant Link keeps an idle connection about 5 minutes (the owner's logs: kept at up to 297 s after the last batch, new from 318 s), so at the old 5-minute `ha_send_interval` a trip's batches mostly needed a new connection. **Changed:** `ha_send_interval` defaults to 270 s, so they go over the kept connection: about 16 KB an hour of driving at the defaults (from about 23 KB), configurations.md updated with the figures. The owner's own setting (`ha_moving_interval: 0s`, starts and stops only) costs about 4 to 5 KB a trip. Not yet confirmed on the device: that its new connections resume the TLS session; the carrier's daily figures will show it.
+- **Considered and set aside** (backlog): base85 for the webhook's body (0.35 KB an hour), dropping its `Content-Type` header (26 bytes a batch).
+- **CI** now lists every build's flash and static RAM in its run summary, so growth shows on the push that caused it.
 
 ## 2026-12-14: final review before 0.1.0
 

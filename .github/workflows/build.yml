@@ -149,11 +149,18 @@ jobs:
 
       - name: esphome config and compile every example and component test
         run: |
+          # Each build's flash and static RAM go to the run's summary, to compare
+          # between pushes (docs/audits.md: the resource budget)
+          echo "| Config | Flash | Static RAM |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
           for f in build/local/*.yaml tests/components/*/test.*.yaml; do
             case "$f" in */secrets*) continue ;; esac
             esphome config "$f" > /dev/null
             echo "$f: valid"
-            esphome compile "$f"
+            esphome compile "$f" 2>&1 | tee build/compile.log
+            flash=$(grep -oE 'Flash: .*used [0-9]+ bytes' build/compile.log | grep -oE '[0-9]+ bytes' | tail -1 || true)
+            ram=$(grep -oE 'RAM: .*used [0-9]+ bytes' build/compile.log | grep -oE '[0-9]+ bytes' | tail -1 || true)
+            echo "| \`$f\` | $flash | $ram |" >> "$GITHUB_STEP_SUMMARY"
           done
 
   release:
