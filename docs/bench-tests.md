@@ -4,15 +4,7 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; with `sd-logs-upload.yaml`, the integration's "Request log upload" switch fetches it over Wi-Fi). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** test 1, then tell Claude the release is ready.
-
-## 1. A drive in each car on the current `dev`
-
-Everything else in this test has passed (the drives in both cars, last on 12-14; plan.md → Log). Left:
-
-- **"Request stay awake (timed)"** on the Subaru's device in the integration, with the dongle asleep (the Volvo stays awake while it charges, so it can't show this): at its next wake (open a door, or wait for the 6-hourly heartbeat) the card log should show "Standby: Home Assistant asked it to stay awake", the dongle's "Stay awake for 30min" switch on, and sleep 30 minutes later.
-
-**Send back:** the card's log from that dongle.
+**Before 0.1.0:** nothing left; tell Claude when the release is ready.
 
 ## Done
 
@@ -31,3 +23,4 @@ Results in [plan.md](plan.md) → Log; each test's full steps are in this file's
 - Firmware updates through the integration (was 2, 2026-12-09 to 12-12): installed over Wi-Fi from the update entity and rolled back; the same image isn't downloaded twice (the owner, 12-12).
 - Trips refined by OBD on the Volvo (was 3, seen in its card log of 12-11 and 12-12): "switched off" made the car stand still and the trip stopped 300 s after it stopped; "on" at 0 km/h at lights kept the trip going once it drove off; checks came minutes apart on the move.
 - Crash and rollover detection on USB power (was 4, 2026-12-12): armed 15 s after power-up with the gyroscope on; drops onto a bed and taps reported nothing at 8 km/h; the dongle swung by hand into the owner's leg read 8 and 9 km/h (9.8 and 11.2 g), a real stop at that speed; rollovers reported at 60 to 62 degrees, again each time it came back upright; Home Assistant got each as an Impact event of the right type.
+- A drive in each car on the current `dev`, with the timed stay-awake request (was 1; drives last on 12-14, the request on 12-06 and 12-09).
