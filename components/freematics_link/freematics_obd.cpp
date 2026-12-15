@@ -97,6 +97,17 @@ void FreematicsLink::obd_allow_again() {
   ESP_LOGI(TAG, "OBD: requests allowed again (an error answer stopped them during the last trip)");
 }
 
+void FreematicsLink::obd_release_bus() {
+  if (!this->obd_ready_ || this->reset_pin_ == nullptr || this->state_ != State::RUNNING ||
+      this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->pending_ != Command::NONE)
+    return;  // nothing set up, or busy: tried again at the next call
+  ESP_LOGI(TAG, "OBD: trip over; resetting the co-processor so it leaves the car's bus");
+  this->reset_skipped_ = false;
+  this->reset_pin_->digital_write(false);
+  this->state_ = State::RESETTING;
+  this->state_since_ = now_ms();
+}
+
 bool FreematicsLink::obd_check() {
   // Only a car already found on its bus, whose values are known: a check
   // never searches for the bus

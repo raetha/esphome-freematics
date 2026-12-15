@@ -154,6 +154,7 @@ interval:
       - lambda: |-
           uint32_t now = millis();
           if (!id(trips).is_moving()) {
+            id(coproc_link).obd_release_bus();  // off the car's bus until the next trip
             id(coproc_link).obd_allow_again();  // an error stops requests for one trip only
             id(obd_trip_since) = 0;
             id(obd_last_read) = 0;

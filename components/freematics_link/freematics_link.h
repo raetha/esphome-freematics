@@ -168,6 +168,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// all requests, and forgets that the car was seen on; obd-read.yaml calls
   /// it while the car is parked, so both last one trip.
   void obd_allow_again();
+  /// Between trips: resets the co-processor if this trip set up its OBD side, so it isn't a working node on the
+  /// car's bus while the car is parked (it sends nothing, but acknowledges what it hears). The GNSS restarts with it.
+  void obd_release_bus();
 
   /// What the last check (obd_check) found.
   struct ObdCheck {
