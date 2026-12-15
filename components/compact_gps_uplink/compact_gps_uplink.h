@@ -245,7 +245,7 @@ class CompactGpsTransport final : public Transport {
   // stalls, halves it. Each post costs a round trip through Home Assistant
   // Cloud, so the bigger the faster; it's streamed from the card, so its size
   // costs no RAM. The largest the integration takes: its 64 KB of base64 hold
-  // 48 KB, the header included (Home Assistant Cloud takes bodies past that,
+  // 48 KB, the header included (Home Assistant Link takes bodies past that,
   // and a 413 halves it should either limit shrink).
   static constexpr size_t LOG_CHUNK = 49152 - ::trackcodec::COMPACT_LOG_HEADER;
   // Above this, any failure halves the chunk first, in case something on the

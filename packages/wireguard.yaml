@@ -1,7 +1,7 @@
 # A WireGuard tunnel home, on chosen networks only: on Wi-Fi (any network, or
 # only those named in wireguard_ssids), on cellular, or both. Through it the
 # dongle reaches what's at home without anything at home being open to the
-# internet: Home Assistant's webhook without Home Assistant Cloud, or ESPHome
+# internet: Home Assistant's webhook without Home Assistant Link, or ESPHome
 # Device Builder's updates and logs while parked on another Wi-Fi (an office).
 # Only the addresses in wireguard_allowed_ip go through it; Traccar reports and
 # everything else go direct. docs/networking.md -> "WireGuard" has the server

@@ -36,7 +36,7 @@
 //   flags:  bits 0-1 the kind (fix, trip start, trip stop, heartbeat),
 //           0x04 POSITION, 0x08 ALTITUDE, 0x10 BATTERY, 0x20 EXTRAS; the rest 0
 //
-// On the wire the batch is base64 text: Home Assistant Cloud relays a webhook's
+// On the wire the batch is base64 text: Home Assistant Link relays a webhook's
 // body as a UTF-8 string, which binary doesn't survive (a third more bytes,
 // small beside the HTTPS overhead of each post).
 //

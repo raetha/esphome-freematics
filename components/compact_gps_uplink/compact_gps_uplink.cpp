@@ -521,7 +521,7 @@ void CompactGpsTransport::poll_local_(uint32_t now) {
     this->poster_.set_local_url(answer);
     this->local_ = Local::LOCAL_YES;
     this->local_stalls_ = 0xFF;
-    ESP_LOGI(TAG, "Log upload: straight to Home Assistant's local address on Wi-Fi, Home Assistant Cloud if it "
+    ESP_LOGI(TAG, "Log upload: straight to Home Assistant's local address on Wi-Fi, Home Assistant Link if it "
                   "doesn't answer");
   } else if (status == 404 || status > 0) {
     this->local_ = Local::LOCAL_NO;  // none, or an integration that doesn't know the request
@@ -579,7 +579,7 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
       return;
     }
     if (up.local && status < 0) {
-      // Not Home Assistant's network (or it's down): Home Assistant Cloud
+      // Not Home Assistant's network (or it's down): Home Assistant Link
       // from here, the same chunk at once, where the upload was; the local
       // address again next start
       char host[64];
@@ -769,7 +769,7 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
 #endif
 
 void CompactGpsTransport::note_connection_(uint32_t now) {
-  // Whether Home Assistant (or Home Assistant Cloud) keeps the connection open
+  // Whether Home Assistant (or Home Assistant Link) keeps the connection open
   // between batches decides much of each batch's cost on LTE: a new one costs a
   // TCP and TLS handshake, and one that closed while idle costs the request twice.
   const char *how;

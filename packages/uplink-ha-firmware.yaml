@@ -22,8 +22,8 @@
 #
 # Needs uplink-ha-webhook.yaml, ESPHome's native OTA (ota: - platform:
 # esphome, as the board package has), and Home Assistant reachable from the
-# internet at an https address that isn't the webhook's Home Assistant Cloud
-# relay (Home Assistant Cloud's remote access, or your own domain): the relay
+# internet at an https address that isn't the webhook's Home Assistant Link
+# relay (Home Assistant Link's remote access, or your own domain): the relay
 # can't carry a binary download. The integration finds it.
 #
 # Adds a few KB of flash and nothing to the memory held from boot.
