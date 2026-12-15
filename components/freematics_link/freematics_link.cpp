@@ -1078,9 +1078,9 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       if (d == nullptr || len < 2)
         break;
       if (d[0] == 0 && d[1] == 0) {
-        // Switched off (the Subaru, 2026-12-11, after the dongle restarted
-        // mid-trip): its other values would be 0 too. Nothing published, and the
-        // trip tracker hears it as a check finding the car off.
+        // Switched off (the Subaru answers so after the engine stops): its
+        // other values would be 0 too. Nothing published, and the trip tracker
+        // hears it as a check finding the car off.
         ESP_LOGI(TAG, "OBD: the car reads 0 V: it's switched off; nothing more read");
         this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
         this->obd_check_ = {static_cast<uint16_t>(this->obd_check_.count + 1), false, NAN, NAN};

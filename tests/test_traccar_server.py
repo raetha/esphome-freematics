@@ -17,6 +17,7 @@ import shutil
 import socket
 import subprocess
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -110,7 +111,10 @@ def api(method: str, path: str, body: dict | None = None):
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Content-Type": "application/json"},
     )
-    auth = base64.b64encode(f"{url.username}:{url.password}".encode()).decode()
+    # An email login is written with %40 for its @ in the URL
+    user = urllib.parse.unquote(url.username or "")
+    login = f"{user}:{urllib.parse.unquote(url.password or '')}"
+    auth = base64.b64encode(login.encode()).decode()
     request.add_header("Authorization", f"Basic {auth}")
     with urllib.request.urlopen(request, timeout=10) as answer:
         return json.loads(answer.read() or b"null")

@@ -123,7 +123,6 @@ async def to_code(config):
         )
     )
     cg.add(var.set_start_motion(config[CONF_START_MOTION].total_milliseconds))
-    cg.add(var.set_battery_min_voltage(config[CONF_BATTERY_MIN_VOLTAGE]))
     if CONF_MOTION in config:
         cg.add(var.set_motion(await cg.get_variable(config[CONF_MOTION])))
     for key, setter in (
@@ -133,6 +132,9 @@ async def to_code(config):
     ):
         if key in config:
             cg.add(setter(await cg.get_variable(config[key])))
+    # Only with a battery reading (and so a sensor build) is there one to limit
+    if CONF_BATTERY_VOLTAGE in config:
+        cg.add(var.set_battery_min_voltage(config[CONF_BATTERY_MIN_VOLTAGE]))
     if CONF_CRASH_DETECTION in config:
         cg.add(
             var.set_crash_detection(await cg.get_variable(config[CONF_CRASH_DETECTION]))

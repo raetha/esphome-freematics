@@ -193,8 +193,7 @@ interval:
             return;  // no reading from a car that's off
           // Standing still a minute or more: likely parked, the stop not yet
           // decided. The Volvo still answers then, with 0 for its fuel level
-          // and battery (2026-12-08): the trip keeps the values read on the
-          // move.
+          // and battery: the trip keeps the values read on the move.
           if (id(trips).still_s() >= 60)
             return;
           if (id(obd_trip_since) == 0)

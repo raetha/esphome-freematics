@@ -306,8 +306,8 @@ script:
                      id(stay_awake).state || id(log_uploading) || id(parked_s) == 0;
           then:
             # parked_s went back to 0 while it was sending: the car came on
-            # (or moved off) in that minute, as on 2026-12-05 at 09:42, when
-            # it slept with the car on and woke a minute later.
+            # (or moved off) in that minute, and sleeping now would leave it
+            # asleep with the car on until the next minute check.
             - logger.log: { format: "Standby: not sleeping: the car is on, or asked to stay awake or for the log", tag: standby, level: INFO }
           else:
             - lambda: id(coproc_link).enter_standby();
