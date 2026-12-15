@@ -82,28 +82,29 @@ static constexpr uint8_t COMPACT_ALTITUDE = 0x08;
 static constexpr uint8_t COMPACT_BATTERY = 0x10;
 static constexpr uint8_t COMPACT_EXTRAS = 0x20;
 // Extra tags: the id, with the value's size in the top two bits.
-static constexpr uint8_t EXTRA_TEMPERATURE = 0x01;     // 1 byte
-static constexpr uint8_t EXTRA_SIGNAL = 0x02;          // 1 byte
-static constexpr uint8_t EXTRA_IMPACT = 0x03;          // 1 byte
-static constexpr uint8_t EXTRA_NEXT_REPORT = 0x44;     // 2 bytes (id 4)
-static constexpr uint8_t EXTRA_MODEL = 0xC5;           // text (id 5)
-static constexpr uint8_t EXTRA_FIRMWARE = 0xC6;        // text (id 6)
-static constexpr uint8_t EXTRA_MAC = 0xC9;             // 6 bytes in a text-sized extra (id 9)
-static constexpr uint8_t EXTRA_TRIP_DISTANCE = 0x87;   // 4 bytes (id 7)
-static constexpr uint8_t EXTRA_TRIP_MAX_SPEED = 0x08;  // 1 byte
-static constexpr uint8_t EXTRA_FUEL_LEVEL = 0x0A;      // 1 byte (id 10)
-static constexpr uint8_t EXTRA_EV_BATTERY = 0x0B;      // 1 byte (id 11)
-static constexpr uint8_t EXTRA_ODOMETER = 0x8C;        // 4 bytes (id 12)
-static constexpr uint8_t EXTRA_CHECK_ENGINE = 0x0D;    // 1 byte (id 13)
-static constexpr uint8_t EXTRA_FAULT_COUNT = 0x0E;     // 1 byte (id 14)
-static constexpr uint8_t EXTRA_VIN = 0xCF;             // text (id 15)
-static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;     // text (id 16)
-static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;   // text (id 17); empty: none pending
-static constexpr uint8_t EXTRA_IMAGE = 0xD2;           // text (id 18): the running image's ID
-static constexpr uint8_t EXTRA_CRASH_SPEED = 0x13;     // 1 byte (id 19)
-static constexpr uint8_t EXTRA_ROLLOVER = 0x14;        // 1 byte (id 20)
-static constexpr uint8_t EXTRA_CELLULAR_DATA = 0x95;   // 4 bytes (id 21): cellular bytes since power-on, once a batch
-static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
+static constexpr uint8_t EXTRA_TEMPERATURE = 0x01;      // 1 byte
+static constexpr uint8_t EXTRA_SIGNAL = 0x02;           // 1 byte
+static constexpr uint8_t EXTRA_IMPACT = 0x03;           // 1 byte
+static constexpr uint8_t EXTRA_NEXT_REPORT = 0x44;      // 2 bytes (id 4)
+static constexpr uint8_t EXTRA_MODEL = 0xC5;            // text (id 5)
+static constexpr uint8_t EXTRA_FIRMWARE = 0xC6;         // text (id 6)
+static constexpr uint8_t EXTRA_MAC = 0xC9;              // 6 bytes in a text-sized extra (id 9)
+static constexpr uint8_t EXTRA_TRIP_DISTANCE = 0x87;    // 4 bytes (id 7)
+static constexpr uint8_t EXTRA_TRIP_MAX_SPEED = 0x08;   // 1 byte
+static constexpr uint8_t EXTRA_FUEL_LEVEL = 0x0A;       // 1 byte (id 10)
+static constexpr uint8_t EXTRA_EV_BATTERY = 0x0B;       // 1 byte (id 11)
+static constexpr uint8_t EXTRA_ODOMETER = 0x8C;         // 4 bytes (id 12)
+static constexpr uint8_t EXTRA_CHECK_ENGINE = 0x0D;     // 1 byte (id 13)
+static constexpr uint8_t EXTRA_FAULT_COUNT = 0x0E;      // 1 byte (id 14)
+static constexpr uint8_t EXTRA_VIN = 0xCF;              // text (id 15)
+static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;      // text (id 16)
+static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;    // text (id 17); empty: none pending
+static constexpr uint8_t EXTRA_PERMANENT_CODES = 0xD6;  // text (id 22); empty: none permanent
+static constexpr uint8_t EXTRA_IMAGE = 0xD2;            // text (id 18): the running image's ID
+static constexpr uint8_t EXTRA_CRASH_SPEED = 0x13;      // 1 byte (id 19)
+static constexpr uint8_t EXTRA_ROLLOVER = 0x14;         // 1 byte (id 20)
+static constexpr uint8_t EXTRA_CELLULAR_DATA = 0x95;    // 4 bytes (id 21): cellular bytes since power-on, once a batch
+static constexpr size_t EXTRA_TEXT_MAX = 32;            // longer text is cut
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
 enum CompactKind : uint8_t { COMPACT_FIX = 0, COMPACT_START = 1, COMPACT_STOP = 2, COMPACT_HEARTBEAT = 3 };
@@ -198,6 +199,8 @@ class CompactEncoder {
   /// The vehicle's pending fault codes (space-separated; empty: none; nullptr:
   /// not read), for the trip stops added.
   void set_pending_codes(const char *codes) { this->pending_codes_ = codes; }
+  /// The vehicle's permanent fault codes (service 0A; as the pending ones), for the trip stops added.
+  void set_permanent_codes(const char *codes) { this->permanent_codes_ = codes; }
   /// The running firmware image's ID (hex, the start of its ELF SHA-256), sent
   /// with the identity: Home Assistant matches it to an image it offers.
   void set_image(const char *image) { this->image_ = image; }
@@ -211,7 +214,7 @@ class CompactEncoder {
 
   /// Add a record of the given kind. Returns false, writing nothing, when it doesn't fit.
   bool add(const Record &r, CompactKind kind) {
-    uint8_t tmp[96 + 4 * (2 + EXTRA_TEXT_MAX)];
+    uint8_t tmp[96 + 7 * (2 + EXTRA_TEXT_MAX)];  // every text extra at its longest
     size_t n = 1;
     uint8_t flags = kind & 0x03;
     // Records are in time order; a clock that stepped back counts as no time.
@@ -313,6 +316,8 @@ class CompactEncoder {
       add_text(EXTRA_FAULT_CODES, this->fault_codes_);
     if (kind == COMPACT_STOP)
       add_text(EXTRA_PENDING_CODES, this->pending_codes_, true);  // empty says none are pending any more
+    if (kind == COMPACT_STOP)
+      add_text(EXTRA_PERMANENT_CODES, this->permanent_codes_, true);
     bool identity = false;
     for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_},
                              std::pair{EXTRA_VIN, this->vin_}, std::pair{EXTRA_IMAGE, this->image_}}) {
@@ -377,6 +382,7 @@ class CompactEncoder {
   const char *image_{nullptr};
   const char *fault_codes_{nullptr};
   const char *pending_codes_{nullptr};
+  const char *permanent_codes_{nullptr};
   bool identity_added_{false};
   bool has_cellular_data_{false};
   uint32_t cellular_data_{0};

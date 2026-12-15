@@ -23,6 +23,7 @@
 //   offer <answer>  -> the firmware offer on its second line: "<md5>|<size>|<url>", or "none" ("|": a line break)
 //   image <id>  -> nothing; the next compact batch carries the image ID with the identity
 //   cellular <bytes>  -> nothing; the next compact batch carries the cellular data total
+//   permanent <codes>  -> nothing; the next compact batch's stops carry the permanent codes ("-": none)
 //   logheader <file> <offset> <size>  -> a log chunk's header, as hex
 //   logfresh  -> the file byte of a fresh chunk of file 1, as hex
 //   logplace <answer>  -> where a 409's answer says to go on ("none")
@@ -61,7 +62,9 @@ static const char *identity_model = "";
 static const char *identity_firmware = "";
 static uint8_t identity_mac[6];
 static bool has_identity_mac = false;
-static long long g_cellular = -1;  // the next compact batch's cellular data; -1: none
+static long long g_cellular = -1;
+static char g_permanent[64];
+static bool g_permanent_read = false;  // the next compact batch's cellular data; -1: none
 static Record g_extras{};
 static char g_vin[32] = "";
 static const char *g_image = nullptr;  // the next compact batch's image ID
@@ -300,6 +303,15 @@ int main() {
         std::printf("%.*s", static_cast<int>(base64_encode(raw, n, text)), text);
       }
       std::printf("\n");
+    } else if (!std::strcmp(cmd, "permanent")) {
+      std::scanf("%63s", g_permanent);
+      g_permanent_read = true;
+      if (!std::strcmp(g_permanent, "-"))
+        g_permanent[0] = '\0';
+      for (char *c = g_permanent; *c != '\0'; c++) {
+        if (*c == '_')
+          *c = ' ';
+      }
     } else if (!std::strcmp(cmd, "cellular")) {
       std::scanf("%lld", &g_cellular);
     } else if (!std::strcmp(cmd, "identity")) {
@@ -333,6 +345,7 @@ int main() {
       g_cellular = -1;
       enc.set_fault_codes(g_codes);
       enc.set_pending_codes(g_pending_read ? g_pending : nullptr);
+      enc.set_permanent_codes(g_permanent_read ? g_permanent : nullptr);
       identity_model = identity_firmware = "";
       has_identity_mac = false;
       unsigned added = 0;

@@ -233,9 +233,11 @@ static ::trackcodec::CompactKind compact_kind(uint8_t decision) {
   }
 }
 
-void CompactGpsTransport::set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes) {
+void CompactGpsTransport::set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes,
+                                           const char *permanent_codes) {
   this->fault_codes_ = fault_codes;
   this->pending_codes_ = pending_codes;
+  this->permanent_codes_ = permanent_codes;
   if (std::strcmp(vin, this->vin_) == 0)
     return;
   std::strncpy(this->vin_, vin, sizeof(this->vin_) - 1);
@@ -257,6 +259,7 @@ size_t CompactGpsTransport::send(const RecordQueue &records, size_t max) {
 #endif
   enc.set_fault_codes(this->fault_codes_);
   enc.set_pending_codes(this->pending_codes_);
+  enc.set_permanent_codes(this->permanent_codes_);
   size_t count = 0;
   while (count < records.size() && count < max && enc.add(records.at(count), compact_kind(records.at(count).kind)))
     count++;

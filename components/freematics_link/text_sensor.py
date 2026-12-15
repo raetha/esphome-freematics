@@ -14,6 +14,7 @@ CONF_DEVICE_ID = "device_id"
 CONF_VIN = "vin"
 CONF_FAULT_CODES = "fault_codes"
 CONF_PENDING_FAULT_CODES = "pending_fault_codes"
+CONF_PERMANENT_FAULT_CODES = "permanent_fault_codes"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -33,11 +34,15 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_PENDING_FAULT_CODES): text_sensor.text_sensor_schema(
             icon="mdi:engine-outline"
         ),
+        # Service 0A: codes only the car clears, once it has seen the fault gone
+        cv.Optional(CONF_PERMANENT_FAULT_CODES): text_sensor.text_sensor_schema(
+            icon="mdi:engine-outline"
+        ),
     }
 )
 
 FINAL_VALIDATE_SCHEMA = require_obd(
-    (CONF_VIN, CONF_FAULT_CODES, CONF_PENDING_FAULT_CODES)
+    (CONF_VIN, CONF_FAULT_CODES, CONF_PENDING_FAULT_CODES, CONF_PERMANENT_FAULT_CODES)
 )
 
 
@@ -50,6 +55,7 @@ async def to_code(config):
         (CONF_VIN, "set_vin_text_sensor"),
         (CONF_FAULT_CODES, "set_fault_codes_text_sensor"),
         (CONF_PENDING_FAULT_CODES, "set_pending_fault_codes_text_sensor"),
+        (CONF_PERMANENT_FAULT_CODES, "set_permanent_fault_codes_text_sensor"),
     ):
         if conf := config.get(key):
             cg.add(getattr(parent, setter)(await text_sensor.new_text_sensor(conf)))

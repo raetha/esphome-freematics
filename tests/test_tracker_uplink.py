@@ -1135,6 +1135,25 @@ def test_compact_says_when_no_codes_are_pending(cli):
     assert got.pending_codes == "" and moving.pending_codes is None
 
 
+def test_compact_carries_permanent_codes_on_stops(cli):
+    """Permanent codes (service 0A) ride on stops once read; empty says none."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    stop = f"2 {t} 1 43.8 -72.3 0 0 9 9 0"
+    fix = f"0 {t} 1 43.8 -72.3 30 0 9 9 0"
+    out = cli(
+        f"compact 1024 6 {t} 1\n{stop}\n"
+        f"permanent U0100\ncompact 1024 7 {t} 2\n{fix}\n{stop}\n"
+        f"permanent -\ncompact 1024 8 {t} 1\n{stop}\n"
+    )
+    _, (unread,) = decode_compact(bytes.fromhex(out[1]))
+    _, (moving, got) = decode_compact(bytes.fromhex(out[3]))
+    _, (cleared,) = decode_compact(bytes.fromhex(out[5]))
+    assert unread.permanent_codes is None and moving.permanent_codes is None
+    assert got.permanent_codes == "U0100" and cleared.permanent_codes == ""
+
+
 def test_compact_carries_the_identity_on_the_first_record(cli):
     """Model and firmware version ride on the batch's first record only."""
     from compact import decode as decode_compact

@@ -25,9 +25,10 @@
 #   sensor decide alone.
 # - One request at a time, a second apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
-#   the co-processor's own search); read-only services only (01, 03, 07, 09).
-#   Stored fault codes only when the car counts some; pending ones (no count
-#   to go by) once a trip, at its first reading. Any error answer, or none
+#   the co-processor's own search); read-only services only (01, 03, 07, 09,
+#   0A). Stored fault codes at a trip's first reading and whenever the car
+#   counts some; pending and permanent ones (no count to go by) once a trip,
+#   at its first reading. Any error answer, or none
 #   from the co-processor, stops all requests for the rest of that trip; a
 #   car that doesn't answer at all ("NO DATA") ends that reading only.
 # - On USB power (below the board's usb_voltage) nothing is ever asked: the log says so
@@ -109,6 +110,10 @@ text_sensor:
       id: obd_pending_codes
       name: Pending fault codes
       internal: ${ api_entities_internal | default(true) }
+    permanent_fault_codes:
+      id: obd_permanent_codes
+      name: Permanent fault codes
+      internal: ${ api_entities_internal | default(true) }
 
 trip_tracker:
   id: trips
@@ -121,6 +126,7 @@ trip_tracker:
     vin: obd_vin
     fault_codes: obd_fault_codes
     pending_fault_codes: obd_pending_codes
+    permanent_fault_codes: obd_permanent_codes
 
 globals:
   - id: obd_trip_since           # loop time the trip under way began; 0: none

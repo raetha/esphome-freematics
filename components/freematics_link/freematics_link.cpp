@@ -71,6 +71,8 @@ static const char *command_text(Command cmd) {
       return "03\r";
     case Command::OBD_PENDING:
       return "07\r";
+    case Command::OBD_PERMANENT:
+      return "0A\r";
     case Command::OBD_VIN:
       return "0902\r";
     case Command::OBD_SPEED:

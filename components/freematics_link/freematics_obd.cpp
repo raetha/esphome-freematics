@@ -63,8 +63,10 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
 }
 
 void FreematicsLink::obd_read(bool pending) {
-  if (pending)
+  if (pending) {
     this->obd_pending_due_ = true;
+    this->obd_permanent_due_ = true;
+  }
   if (!this->obd_can_ask_(false))
     return;
   ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", this->obd_voltage_->state);
@@ -232,10 +234,19 @@ void FreematicsLink::obd_send_next_() {
 #endif
         continue;
       case ObdStep::OBD_STEP_PENDING:
-        this->obd_pass_ = ObdStep::OBD_STEP_FUEL;
+        this->obd_pass_ = ObdStep::OBD_STEP_PERMANENT;
 #ifdef USE_TEXT_SENSOR
         if (this->pending_fault_codes_ != nullptr && this->obd_pending_due_) {
           this->send_(Command::OBD_PENDING);
+          return;
+        }
+#endif
+        continue;
+      case ObdStep::OBD_STEP_PERMANENT:
+        this->obd_pass_ = ObdStep::OBD_STEP_FUEL;
+#ifdef USE_TEXT_SENSOR
+        if (this->permanent_fault_codes_ != nullptr && this->obd_permanent_due_) {
+          this->send_(Command::OBD_PERMANENT);
           return;
         }
 #endif
@@ -491,6 +502,10 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       this->obd_pending_due_ = false;
       this->obd_publish_codes_(this->pending_fault_codes_, 0x07);
       break;
+    case Command::OBD_PERMANENT:
+      this->obd_permanent_due_ = false;
+      this->obd_publish_codes_(this->permanent_fault_codes_, 0x0A);
+      break;
 #endif
     case Command::OBD_FUEL:
     case Command::OBD_HYBRID: {
@@ -550,7 +565,10 @@ uint8_t FreematicsLink::obd_publish_codes_(text_sensor::TextSensor *sensor, uint
     ::freematics::obd_code_text(codes[i], text + 6 * i);
     text[6 * i + 5] = i + 1 < n ? ' ' : '\0';
   }
-  ESP_LOGI(TAG, "OBD: %s fault codes: %s", service == 0x03 ? LOG_STR_LITERAL("stored") : LOG_STR_LITERAL("pending"),
+  ESP_LOGI(TAG, "OBD: %s fault codes: %s",
+           service == 0x03   ? LOG_STR_LITERAL("stored")
+           : service == 0x07 ? LOG_STR_LITERAL("pending")
+                             : LOG_STR_LITERAL("permanent"),
            n != 0 ? text : LOG_STR_LITERAL("none"));
   // "None" is empty text, which is also a sensor's state before its first:
   // publish that first one whatever it is, or "none" is never sent

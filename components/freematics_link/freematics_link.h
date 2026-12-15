@@ -55,6 +55,7 @@ enum class Command : uint8_t {
   OBD_ODOMETER,        // 01A6: odometer
   OBD_CODES,           // 03: stored fault codes
   OBD_PENDING,         // 07: pending fault codes
+  OBD_PERMANENT,       // 0A: permanent fault codes (cleared only by the car, once it has seen the fault gone)
   OBD_VIN,             // 0902: VIN
   OBD_SPEED,           // 010D: vehicle speed (the check during a trip that stands still)
   OBD_MODULE_VOLTAGE,  // 0142: the control module's voltage, the car's own battery reading
@@ -153,6 +154,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void set_vin_text_sensor(text_sensor::TextSensor *s) { this->vin_ = s; }
   void set_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
   void set_pending_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
+  void set_permanent_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->permanent_fault_codes_ = s; }
 #endif
   /// One pass of standard OBD-II requests, one at a time, a second apart: the
   /// VIN after a power-on, the supported-PID lists for a new car, then the
@@ -297,6 +299,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_STATUS,
     OBD_STEP_CODES,
     OBD_STEP_PENDING,
+    OBD_STEP_PERMANENT,
     OBD_STEP_FUEL,
     OBD_STEP_HYBRID,
     OBD_STEP_ODOMETER,
@@ -329,6 +332,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *vin_{nullptr};
   text_sensor::TextSensor *fault_codes_{nullptr};
   text_sensor::TextSensor *pending_fault_codes_{nullptr};
+  text_sensor::TextSensor *permanent_fault_codes_{nullptr};
 #endif
   float obd_min_voltage_{9.0f};
   float obd_on_voltage_{13.2f};
@@ -337,6 +341,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint8_t obd_list_{0};             // which supported-PID list is being read
   uint8_t obd_stored_faults_{0};    // this pass's 0101 count
   bool obd_ready_{false};           // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
+  bool obd_permanent_due_{false};   // as obd_pending_due_, for the permanent codes
   bool obd_pending_due_{false};     // asked for and not yet read: a refused or cut-short pass keeps it
   uint8_t obd_codes_read_{0};       // stored codes the last 03 answer held
   bool obd_modules_logged_{false};  // this start's answers with module addresses are logged
