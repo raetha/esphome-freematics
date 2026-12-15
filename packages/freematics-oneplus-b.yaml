@@ -119,13 +119,12 @@ text_sensor:
     device_id:
       name: Device ID
 
-# A "Restart" button, shown only in the native API configuration
-# (uplink-home-assistant.yaml): elsewhere the integration's Request restart
-# reaches the dongle wherever it is.
+# A "Restart" button in every configuration: at once, on the device's page in
+# Home Assistant while it's on Wi-Fi (the API Device Builder's logs use).
+# Away from home, the integration's Request restart reaches it at its next post.
 button:
   - platform: restart
     name: Restart
-    internal: ${ api_entities_internal | default(true) }
 
 # ---------- Wi-Fi first (see the top of this file) ----------
 wifi:

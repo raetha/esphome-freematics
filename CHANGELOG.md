@@ -65,6 +65,8 @@ First release: ESPHome on the Freematics ONE+ Model B in place of the stock tele
 - A trip's end is dated when the car stopped, not when the stop was decided minutes later, in Traccar and Home Assistant alike, and nothing is recorded while a trip stands still; with that, `trip_stop_delay` is 300 s, so a long light or a drive-through stays one trip and the end time is still right.
 - Stop-and-go traffic stays one trip: creeping along at 2 km/h or more while the motion sensor feels the car move counts as driving, so only a full stop (or a car that's still) counts toward a trip's end.
 - Stored fault codes are read at each trip's first OBD reading, not only when the car's status answer counts some: a module that keeps a code may not count it there (a U0100 that a scan tool read, and the dongle missed, on the Volvo). The fault count is then at least the codes read, and the codes clear only when a reading finds none. The check engine light still comes only from the modules' own status. Once a start, the status and stored codes are also logged with each answering module's address, to show which module keeps a code or the light.
+- A Restart button on the device in every configuration, for a restart at once while it's on Wi-Fi at home (the integration's restart request waits for the dongle's next post).
+- Log uploads: a stall on Home Assistant's local address, once it has taken chunks, is tried there again (up to 3 times in a row) before the upload moves to Home Assistant Cloud, whose relay is slower. Either way the upload goes on where it was.
 
 ### Internal
 

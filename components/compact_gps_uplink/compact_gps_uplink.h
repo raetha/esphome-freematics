@@ -207,6 +207,7 @@ class CompactGpsTransport final : public Transport {
   // begins on Wi-Fi; one that doesn't answer is left for the rest of the start.
   enum class Local : uint8_t { LOCAL_UNKNOWN, LOCAL_ASKING, LOCAL_YES, LOCAL_NO };
   Local local_{Local::LOCAL_UNKNOWN};
+  uint8_t local_stalls_{0};  // local chunks failed in a row since one got through (0xFF: none has yet)
   void poll_local_(uint32_t now);
 #endif
 #ifdef USE_COMPACT_GPS_FIRMWARE
@@ -250,6 +251,8 @@ class CompactGpsTransport final : public Transport {
   // Above this, any failure halves the chunk first, in case something on the
   // way starts refusing large bodies without saying 413.
   static constexpr size_t LOG_CHUNK_PROVEN = 8192;
+  // A local address that has taken chunks: stalls tried again there before the cloud
+  static constexpr uint8_t LOCAL_STALLS_MAX = 3;
   static constexpr size_t LOG_CHUNK_MIN = 512;
   // A chunk waits until there's this much memory: a new TLS connection takes
   // about 30 KB, a stalled one holds its unsent data too, and the rest of the

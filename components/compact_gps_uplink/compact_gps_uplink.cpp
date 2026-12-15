@@ -520,6 +520,7 @@ void CompactGpsTransport::poll_local_(uint32_t now) {
     // Never logged, nor its host
     this->poster_.set_local_url(answer);
     this->local_ = Local::LOCAL_YES;
+    this->local_stalls_ = 0xFF;
     ESP_LOGI(TAG, "Log upload: straight to Home Assistant's local address on Wi-Fi, Home Assistant Cloud if it "
                   "doesn't answer");
   } else if (status == 404 || status > 0) {
@@ -568,9 +569,19 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
       this->end_upload_(now, "stopped");
       return;
     }
+    if (up.local && status < 0 && this->local_stalls_ < LOCAL_STALLS_MAX) {
+      // The local address has taken chunks: a stall on the home network is
+      // tried again there (the cloud's relay is slower still), a few times
+      this->local_stalls_++;
+      ESP_LOGW(TAG, "Log upload: the local address stalled (%s); trying it again in 10 s",
+               failure_words(this->poster_.last_error()));
+      up.retry_at = now + 10000;
+      return;
+    }
     if (up.local && status < 0) {
       // Not Home Assistant's network (or it's down): Home Assistant Cloud
-      // from here, the same chunk at once; the local address again next start
+      // from here, the same chunk at once, where the upload was; the local
+      // address again next start
       char host[64];
       url_host(this->url_, host, sizeof(host));
       ESP_LOGW(TAG, "Log upload: Home Assistant's local address doesn't answer (%s); through %s until the next start",
@@ -662,6 +673,8 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     }
     this->take_answer_(answer);
     up.fresh = false;
+    if (up.local)
+      this->local_stalls_ = 0;
     if (this->poster_.first_error() != ESP_OK) {
       ESP_LOGD(TAG, "Log chunk at file %u, %" PRIu32 " KB: %" PRIu32 " ms, sent again on a new connection after %s",
                up.file, up.offset / 1024, this->poster_.took_ms(), esp_err_to_name(this->poster_.first_error()));
