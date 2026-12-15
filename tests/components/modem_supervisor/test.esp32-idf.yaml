@@ -38,6 +38,7 @@ modem_supervisor:
     - "AT+CNMP=38"
     - "AT+CMNB=1"
   settings_delay: 8s
+  count_traffic: true
 
 interval:
   - interval: 60s

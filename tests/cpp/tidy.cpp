@@ -15,3 +15,4 @@
 #include "pending_ops.h"
 #include "log_line.h"
 #include "supervisor.h"
+#include "traffic.h"

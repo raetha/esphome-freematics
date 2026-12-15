@@ -20,6 +20,7 @@ CONF_FIRST_REGISTRATION_WAIT = "first_registration_wait"
 CONF_FIRST_ANSWER_COMMANDS = "first_answer_commands"
 CONF_SETTINGS = "settings"
 CONF_SETTINGS_DELAY = "settings_delay"
+CONF_COUNT_TRAFFIC = "count_traffic"
 
 # AT_COMMAND_SIZE - 1 in the modem component
 MAX_AT_COMMAND_LENGTH = 127
@@ -56,6 +57,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(
             CONF_SETTINGS_DELAY, default="8s"
         ): cv.positive_time_period_milliseconds,
+        cv.Optional(CONF_COUNT_TRAFFIC, default=True): cv.boolean,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -86,3 +88,7 @@ async def to_code(config):
     for command in config[CONF_SETTINGS]:
         cg.add(var.add_setting(command))
     cg.add(var.set_settings_delay(config[CONF_SETTINGS_DELAY].total_milliseconds))
+    if config[CONF_COUNT_TRAFFIC]:
+        # Each cellular session's bytes and TCP resends, logged when it ends
+        cg.add_define("USE_MODEM_TRAFFIC")
+        cg.add_build_flag("-Wl,--wrap=ip4_input")

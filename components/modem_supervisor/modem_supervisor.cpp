@@ -9,9 +9,60 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
+#ifdef USE_MODEM_TRAFFIC
+#include <esp_netif.h>
+#include <esp_netif_net_stack.h>
+#include <lwip/netif.h>
+#include <lwip/pbuf.h>
+#endif
+
 namespace esphome::modem_supervisor {
 
 static const char *const TAG = "modem_supervisor";
+
+#ifdef USE_MODEM_TRAFFIC
+// Counted where lwIP hands packets to PPP and takes them from it, in lwIP's
+// task: outbound by taking the PPP interface's output function, inbound by
+// wrapping ip4_input (the linker's --wrap), which PPP calls directly.
+static modemsup::TrafficCounter traffic_counter;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+static struct netif *ppp_netif = nullptr;         // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+static netif_output_fn ppp_output = nullptr;      // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+static void count_packet(struct pbuf *p, bool out) {
+  uint8_t head[modemsup::TrafficCounter::HEADER_BYTES];
+  uint16_t avail = pbuf_copy_partial(p, head, sizeof(head), 0);
+  if (out) {
+    traffic_counter.outbound(head, avail, p->tot_len);
+  } else {
+    traffic_counter.inbound(head, avail, p->tot_len);
+  }
+}
+
+static err_t counted_output(struct netif *netif, struct pbuf *p, const ip4_addr_t *addr) {
+  count_packet(p, true);
+  return ppp_output(netif, p, addr);
+}
+
+// Takes the PPP interface's output (the interface exists once the modem has connected)
+static void hook_ppp() {
+  if (ppp_netif != nullptr && ppp_netif->output == counted_output)
+    return;
+  esp_netif_t *handle = esp_netif_get_handle_from_ifkey("PPP_DEF");
+  if (handle == nullptr)
+    return;
+  auto *netif = static_cast<struct netif *>(esp_netif_get_netif_impl(handle));
+  if (netif == nullptr || netif->output == nullptr || netif->output == counted_output)
+    return;
+  ppp_output = netif->output;
+  netif->output = counted_output;
+  ppp_netif = netif;
+}
+
+static const char *kb(uint32_t bytes, char *buf, size_t size) {
+  snprintf(buf, size, "%" PRIu32 ".%" PRIu32 " KB", bytes / 1000, (bytes % 1000) / 100);
+  return buf;
+}
+#endif
 
 // The modem component takes one AT command at a time: at least this long
 // between two, and a dropped one is tried again this much later.
@@ -52,6 +103,15 @@ void ModemSupervisor::dump_config() {
                 this->restart_command_, YESNO(c.restart_on_boot), (unsigned) c.restart_after_syncs,
                 c.restart_after_ms / 1000, c.first_registration_ms / 1000,
                 (unsigned) this->first_answer_commands_.size(), (unsigned) this->settings_.size());
+#ifdef USE_MODEM_TRAFFIC
+  modemsup::TrafficTotals t = traffic_counter.totals();
+  char out[16], in[16];
+  ESP_LOGCONFIG(TAG,
+                "  Cellular since boot: %s out, %s in, %" PRIu32 " TCP connections, %" PRIu32
+                " segments sent again, %" PRIu32 " received twice",
+                kb(t.bytes_out, out, sizeof(out)), kb(t.bytes_in, in, sizeof(in)), t.connects, t.resent,
+                t.received_twice);
+#endif
 }
 
 void ModemSupervisor::loop() {
@@ -73,6 +133,10 @@ void ModemSupervisor::loop() {
 
 void ModemSupervisor::on_state_(modem::ModemState state) {
   uint32_t now = App.get_loop_component_start_time();
+#ifdef USE_MODEM_TRAFFIC
+  if (state != modem::ModemState::MODEM_STATE_CONNECTED)
+    this->close_session_(now, "connection ended");
+#endif
   switch (state) {
     case modem::ModemState::MODEM_STATE_SYNCED: {
       modemsup::SyncPlan plan = this->logic_.on_sync(now);
@@ -100,6 +164,9 @@ void ModemSupervisor::on_state_(modem::ModemState state) {
       break;
     }
     case modem::ModemState::MODEM_STATE_CONNECTED:
+#ifdef USE_MODEM_TRAFFIC
+      this->open_session_(now);
+#endif
       if (this->logic_.on_connect(now)) {
         ESP_LOGI(TAG, "First connection since the last power-on; the usual restarts apply again");
         this->save_new_sim_();
@@ -155,4 +222,49 @@ void ModemSupervisor::save_new_sim_() {
   global_preferences->sync();
 }
 
+#ifdef USE_MODEM_TRAFFIC
+void ModemSupervisor::open_session_(uint32_t now) {
+  hook_ppp();
+  if (this->session_open_)
+    return;
+  this->session_start_ = traffic_counter.totals();
+  this->session_began_ = now;
+  this->session_open_ = true;
+}
+
+void ModemSupervisor::close_session_(uint32_t now, const char *why) {
+  if (!this->session_open_)
+    return;
+  this->session_open_ = false;
+  modemsup::TrafficTotals d = traffic_counter.totals().since(this->session_start_);
+  char out[16], in[16], tcp_out[16], tcp_in[16], udp_out[16], udp_in[16], resent[16], twice[16];
+  ESP_LOGI(TAG,
+           "Cellular session (%s) after %" PRIu32 " s: %s out, %s in (IP, %" PRIu32 " and %" PRIu32
+           " packets); TCP %s out, %s in, %" PRIu32 " connections, %" PRIu32 " segments sent again (%s), %" PRIu32
+           " received twice (%s); UDP %s out, %s in",
+           why, (now - this->session_began_) / 1000, kb(d.bytes_out, out, sizeof(out)), kb(d.bytes_in, in, sizeof(in)),
+           d.packets_out, d.packets_in, kb(d.tcp_out, tcp_out, sizeof(tcp_out)), kb(d.tcp_in, tcp_in, sizeof(tcp_in)),
+           d.connects, d.resent, kb(d.resent_bytes, resent, sizeof(resent)), d.received_twice,
+           kb(d.received_twice_bytes, twice, sizeof(twice)), kb(d.udp_out, udp_out, sizeof(udp_out)),
+           kb(d.udp_in, udp_in, sizeof(udp_in)));
+}
+
+void ModemSupervisor::on_shutdown() { this->close_session_(millis(), "ended by sleep or restart"); }
+#endif
+
 }  // namespace esphome::modem_supervisor
+
+#ifdef USE_MODEM_TRAFFIC
+modemsup::TrafficCounter *modemsup::cellular_traffic() { return &esphome::modem_supervisor::traffic_counter; }
+#endif
+
+#ifdef USE_MODEM_TRAFFIC
+extern "C" err_t __real_ip4_input(struct pbuf *p, struct netif *inp);  // NOLINT(bugprone-reserved-identifier)
+
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" err_t __wrap_ip4_input(struct pbuf *p, struct netif *inp) {
+  if (inp != nullptr && inp == esphome::modem_supervisor::ppp_netif)
+    esphome::modem_supervisor::count_packet(p, false);
+  return __real_ip4_input(p, inp);
+}
+#endif

@@ -19,6 +19,9 @@
 #ifdef USE_FILE_LOGGER
 #include "esphome/components/file_logger/file_logger.h"
 #endif
+#ifdef USE_MODEM_TRAFFIC
+#include "esphome/components/modem_supervisor/traffic.h"
+#endif
 
 namespace esphome::compact_gps_uplink {
 
@@ -91,6 +94,11 @@ class WebhookPoster {
   /// Connections the last post opened: 0 it went over the kept one, 1 a new
   /// one, 2 the kept one had closed and the request went again over a new one.
   uint8_t last_connects() const { return this->last_connects_.load(); }
+#ifdef USE_MODEM_TRAFFIC
+  /// The cellular link's traffic while the last post ran (anything else sent meanwhile too). Read once the
+  /// result is taken.
+  const modemsup::TrafficTotals &last_cellular() const { return this->cellular_; }
+#endif
 
  protected:
   enum State : uint8_t { IDLE, QUEUED, DONE };
@@ -127,6 +135,9 @@ class WebhookPoster {
   char local_url_[LOCAL_URL_MAX + 1]{};
   std::atomic<bool> want_local_{false};
   bool at_local_{false};  // where the client points: the poster's task only
+#ifdef USE_MODEM_TRAFFIC
+  modemsup::TrafficTotals cellular_{};  // written by the poster's task before the result is published
+#endif
 };
 
 /// Compact batches (compact.h) posted to a Home Assistant webhook over HTTPS,
@@ -237,7 +248,7 @@ class CompactGpsTransport final : public Transport {
   uint32_t last_answer_ms_{0};  // 0: none yet
   uint8_t requests_{0};         // from the answers, until taken
   bool log_wanted_{false};      // the last answer asked for the log
-  char ack_note_[96]{};
+  char ack_note_[192]{};
   uint8_t buf_[1024];
 #ifdef USE_FILE_LOGGER
   // Uploads go in chunks of up to this much of a file, one post at a time;

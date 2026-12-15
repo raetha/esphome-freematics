@@ -183,8 +183,15 @@ void WebhookPoster::task_(void *arg) {
     if (self->state_.load() != QUEUED)
       continue;
     uint32_t began = millis();  // the poster's own task: not the loop's time
+#ifdef USE_MODEM_TRAFFIC
+    modemsup::TrafficCounter *traffic = modemsup::cellular_traffic();
+    modemsup::TrafficTotals before = traffic->totals();
+#endif
     self->status_.store(self->perform_());
     self->took_ms_.store(millis() - began);
+#ifdef USE_MODEM_TRAFFIC
+    self->cellular_ = traffic->totals().since(before);
+#endif
     self->state_.store(DONE);
   }
 }
@@ -283,6 +290,15 @@ SendResult CompactGpsTransport::poll(uint32_t now) {
              " s; free memory %u, largest block %u); %u records kept",
              esp_err_to_name(this->poster_.last_error()), this->poster_.took_ms() / 1000,
              (unsigned) this->poster_.heap_free(), (unsigned) this->poster_.heap_block(), (unsigned) n);
+#ifdef USE_MODEM_TRAFFIC
+    const modemsup::TrafficTotals &c = this->poster_.last_cellular();
+    if (c.bytes_out != 0 || c.bytes_in != 0) {
+      ESP_LOGW(TAG,
+               "That try's cellular traffic: %" PRIu32 " B out, %" PRIu32 " B in, %" PRIu32 " sent again, %" PRIu32
+               " received twice",
+               c.bytes_out, c.bytes_in, c.resent, c.received_twice);
+    }
+#endif
   } else if (status == 404 || status == 405) {
     ESP_LOGW(TAG, "Home Assistant doesn't know this webhook (HTTP %d): check the URL and the integration", status);
   } else {
@@ -787,12 +803,20 @@ void CompactGpsTransport::note_connection_(uint32_t now) {
       this->batches_resent_++;
       break;
   }
-  if (this->last_answer_ms_ == 0) {
-    snprintf(this->ack_note_, sizeof(this->ack_note_), " (%s)", how);
-  } else {
-    snprintf(this->ack_note_, sizeof(this->ack_note_), " (%s, %" PRIu32 " s after the last)", how,
-             (now - this->last_answer_ms_) / 1000);
+  char after[32] = "";
+  if (this->last_answer_ms_ != 0)
+    snprintf(after, sizeof(after), ", %" PRIu32 " s after the last", (now - this->last_answer_ms_) / 1000);
+  char cellular[112] = "";
+#ifdef USE_MODEM_TRAFFIC
+  const modemsup::TrafficTotals &c = this->poster_.last_cellular();
+  if (c.bytes_out != 0 || c.bytes_in != 0) {
+    snprintf(cellular, sizeof(cellular),
+             "; cellular %" PRIu32 " B out, %" PRIu32 " B in in %" PRIu32 " s, %" PRIu32 " sent again, %" PRIu32
+             " received twice",
+             c.bytes_out, c.bytes_in, this->poster_.took_ms() / 1000, c.resent, c.received_twice);
   }
+#endif
+  snprintf(this->ack_note_, sizeof(this->ack_note_), " (%s%s%s)", how, after, cellular);
   this->last_answer_ms_ = now | 1;
 }
 

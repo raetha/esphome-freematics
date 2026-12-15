@@ -10,6 +10,7 @@
 #include "esphome/core/preferences.h"
 
 #include "supervisor.h"
+#include "traffic.h"
 
 namespace esphome::modem_supervisor {
 
@@ -28,6 +29,9 @@ class ModemSupervisor final : public Component {
   void setup() override;
   void loop() override;
   void dump_config() override;
+#ifdef USE_MODEM_TRAFFIC
+  void on_shutdown() override;
+#endif
   // Before the automations that ask whether a first registration is awaited
   float get_setup_priority() const override { return setup_priority::DATA; }
 
@@ -51,6 +55,10 @@ class ModemSupervisor final : public Component {
   void enqueue_(const char *command, uint32_t not_before);
   void send_next_(uint32_t now);
   void save_new_sim_();
+#ifdef USE_MODEM_TRAFFIC
+  void open_session_(uint32_t now);
+  void close_session_(uint32_t now, const char *why);
+#endif
 
   modem::ModemComponent *modem_{nullptr};
   modemsup::Supervisor logic_;
@@ -67,6 +75,11 @@ class ModemSupervisor final : public Component {
   size_t queue_head_{0};
   size_t queue_len_{0};
   uint32_t last_send_{0};
+#ifdef USE_MODEM_TRAFFIC
+  modemsup::TrafficTotals session_start_{};
+  uint32_t session_began_{0};
+  bool session_open_{false};
+#endif
 };
 
 }  // namespace esphome::modem_supervisor

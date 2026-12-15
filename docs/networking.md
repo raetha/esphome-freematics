@@ -19,6 +19,8 @@ ESPHome's modem component (2026.11.2 or later, the board package's `min_version`
 
 None of it costs cellular data: AT commands stay between the ESP32 and the module. The logic (`supervisor.h`) is plain C++, tested on the host (`tests/test_modem_supervisor.py`); its log lines come from `modem_supervisor`.
 
+`modem_supervisor` also counts the cellular data (`count_traffic`, on by default), at the IP level, as the carrier bills it: every packet the PPP link sends or receives, by protocol, and for TCP the connections opened and the segments sent again or received twice (each connection's highest sequence number so far, for the last 8 connections; `traffic.h`, tested on the host). It hooks lwIP where PPP hands packets over: the PPP interface's output function, and `ip4_input` through the linker's `--wrap` (PPP calls it directly). Each session's totals are logged at INFO when the connection ends or the dongle sleeps or restarts (`Cellular session (...) after N s: ...`), the totals since boot are in the configuration dump, and each acknowledged webhook batch adds what the link carried while it was posted (anything else sent meanwhile too). Set it against the carrier's session records to see where the data goes.
+
 ## Wi-Fi first, LTE otherwise
 
 The board package does what the telelogger does: ESPHome keeps looking for the configured Wi-Fi networks, and when one connects, LTE is switched off (`modem.disable`); when Wi-Fi has been gone 30 s, LTE comes back (`modem.enable`). So nothing goes over LTE while a known network is in range, and the modem isn't attached there either.
