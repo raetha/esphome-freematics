@@ -2,7 +2,7 @@
 
 **Where it stands (2026-12-08):** asking works and is the path: `obd-read.yaml` reads the Volvo's values with standard read-only requests, and each trip's stop carries them to both servers ("Asking" below). Listening was built (12-06) and tried twice on the Volvo, parked with the car on (12-07, without `ATZ`) and driving (12-08, with it): 0 frames both times, as expected behind a gateway, and this co-processor has no silent mode (`ATCSM1` answers `?`). The owner decided (12-08) to remove it: it can't be relied on, and on a car where it might hear something the frames would need decoding car by car. What follows from here to "Asking" is the research from before anything was built.
 
-Research for phase 4, done before writing any code because the owner's rule is that nothing is sent to the vehicle bus. Conclusion first: **nothing is built for phase 4 yet**, because the one listening mode the co-processor offers can't be shown to be silent, and a CAN node that isn't silent does put bits on the bus.
+The research below came first, done before any code because nothing was to be sent to the vehicle bus. It found that the one listening mode the co-processor offers can't be shown to be silent (a CAN node that isn't silent does put bits on the bus), which led to the owner's decision (2026-12-06) to allow standard read-only requests instead, as an option users turn on: by default the dongle still sends nothing to the car.
 
 ## What the co-processor offers
 
