@@ -90,7 +90,7 @@ def test_a_drop_restarts_nothing_and_starts_the_count_again(run):
         DEFAULTS,
         "start 0 wake 0",
         "sync 1000",
-        "connect",
+        "connect 1500",
         "disconnect 60000",
         "sync 61000",
         "sync 62000",
@@ -138,7 +138,7 @@ def test_the_watchdog_restarts_a_module_that_answers_but_never_connects(run):
         f"check {1000 + 30 * MIN} 1 0",
         # Connected, or switched off for Wi-Fi: no restart
         f"check {1000 + 45 * MIN} 0 0",
-        "connect",
+        "connect 1500",
         f"check {1000 + 90 * MIN} 1 0",
     )
     assert [o["restart"] for o in out[3:6]] == [0, 1, 1]
@@ -151,7 +151,7 @@ def test_a_drop_arms_the_watchdog(run):
         DEFAULTS,
         "start 0 wake 0",
         "sync 1000",
-        "connect",
+        "connect 1500",
         "disconnect 100000",
         f"check {100000 + 15 * MIN} 1 0",
     )
@@ -212,19 +212,38 @@ def test_restarts_that_bring_no_connection_back_off(run):
     assert restarts == [2, 5, 10, 19, 36]
 
 
-def test_a_connection_ends_the_back_off(run):
+def test_a_steady_connection_ends_the_back_off(run):
     out = run(
         f"config {15 * MIN} 1 {20 * MIN} 1",
         "start 0 wake 0",
         "sync 1000",
         "sync 2000",
-        "connect",
-        "disconnect 3000",
-        "sync 4000",
-        "sync 5000",
+        "connect 2500",
+        f"disconnect {2500 + 5 * MIN}",
+        f"sync {3000 + 5 * MIN}",
+        f"sync {4000 + 5 * MIN}",
     )
     assert out[3]["restart"] == 1
     assert out[7]["restart"] == 1
+
+
+def test_brief_connections_keep_the_back_off(run):
+    """Patchy coverage: a connection that drops within minutes doesn't bring a
+    restart at the next failed try; the count keeps doubling."""
+    out = run(
+        f"config {15 * MIN} 1 {20 * MIN} 1",
+        "start 0 wake 0",
+        "sync 1000",
+        "sync 2000",  # the first restart: after 1 more answer
+        "connect 2500",
+        f"disconnect {2500 + 5 * MIN - 1}",
+        f"sync {3000 + 5 * MIN}",
+        f"sync {4000 + 5 * MIN}",
+        f"sync {5000 + 5 * MIN}",
+    )
+    assert out[3]["restart"] == 1
+    # 2 answers now, not 1
+    assert [o["restart"] for o in out[6:9]] == [0, 0, 1]
 
 
 def test_the_watchdogs_restart_starts_the_count_again(run):
@@ -248,8 +267,8 @@ def test_the_first_connection_ends_the_wait_for_good(run):
         DEFAULTS,
         "start 0 power_on 0",
         "sync 1000",
-        "connect",
-        "connect",
+        "connect 1500",
+        "connect 1500",
         f"check {1000 + 30 * MIN} 1 0",
     )
     assert out[3] == {"saved": 1}  # no longer a new SIM: saved

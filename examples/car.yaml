@@ -65,7 +65,7 @@ substitutions:
 
   # A tracking server such as Traccar (uplink-tracking-server.yaml)
   tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
-  # tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
+  # tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); settings-tracking-server.yaml's "Tracking device ID" entity can change it later
   # tracking_codec: auto           # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
   # tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
   # tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
@@ -121,6 +121,9 @@ packages:
       # Where it reports: a tracking server, Home Assistant's integration, or both
       - packages/uplink-tracking-server.yaml
       # - packages/uplink-ha-webhook.yaml
+      # Optional, with the tracking server: its device ID as an entity on the
+      # ESPHome device, to change from Home Assistant while on Wi-Fi
+      # - packages/settings-tracking-server.yaml
       # Optional: the SD card, keeping the log (and each server's records) on it
       # - packages/sd-logs.yaml
       # - packages/sd-tracking-server.yaml
@@ -163,8 +166,9 @@ ota:
     encryption:                       # uses the API key below
 
 # For Device Builder's logs, and for Home Assistant if you add the device there
-# (optional: its Tracking device ID, the Stay awake switch and diagnostics, while
-# it's on Wi-Fi). Nothing connects over LTE: the carrier's NAT keeps it unreachable.
+# (optional: its diagnostics, and with settings-tracking-server.yaml its
+# Tracking device ID, while it's on Wi-Fi). Nothing connects over LTE: the
+# carrier's NAT keeps it unreachable.
 api:
   encryption:
     key: !secret freematics_api_key   # 32 random bytes, base64 (Device Builder's new-device wizard makes one)

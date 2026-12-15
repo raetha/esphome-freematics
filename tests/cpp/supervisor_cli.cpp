@@ -41,7 +41,10 @@ int main() {
       modemsup::SyncPlan p = s.on_sync(now);
       std::printf("first %d restart %d stuck %d tries %u\n", p.first_answer, p.restart, p.stuck, (unsigned) p.tries);
     } else if (std::strcmp(cmd, "connect") == 0) {
-      std::printf("saved %d\n", s.on_connect());
+      unsigned now;
+      if (std::scanf("%u", &now) != 1)
+        return 2;
+      std::printf("saved %d\n", s.on_connect(now));
     } else if (std::strcmp(cmd, "disconnect") == 0) {
       unsigned now;
       if (std::scanf("%u", &now) != 1)

@@ -21,14 +21,12 @@
 # impacts): in Traccar, the device's Model field set to FMB003, Teltonika's
 # OBD dongle; elsewhere, the device type "Teltonika FMB003".
 #
-# A "Tracking device ID" text entity (Home Assistant, through the native API)
-# shows the identifier in use and changes it without building the firmware
-# again, keeping it through restarts and sleep; cleared, the device goes back
-# to tracking_device_id (or the dongle's own ID).
+# settings-tracking-server.yaml adds a "Tracking device ID" entity, to see and
+# change the identifier from Home Assistant through the native API.
 
 substitutions:
   # tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
-  tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); the "Tracking device ID" entity can change it later
+  tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); settings-tracking-server.yaml's "Tracking device ID" entity can change it later
   tracking_codec: auto           # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
   tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
   tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
@@ -49,35 +47,10 @@ teltonika_uplink:
     altitude: ${tracking_altitude}
     heartbeat_interval: ${tracking_heartbeat_interval}
 
-text:
-  - platform: template
-    id: tracking_device_id_entity
-    name: Tracking device ID
-    icon: mdi:identifier
-    entity_category: config
-    mode: text                        # shown, like a hostname (the log has it only at VERBOSE)
-    max_length: 32
-    pattern: "[ -~]{0,32}"            # printable ASCII; empty: tracking_device_id or the dongle's own
-    optimistic: true
-    restore_value: true               # kept in flash, written only when it changes
-    initial_value: ""
-    on_value:
-      # Cleared, or not a valid identifier: show the one in use instead.
-      - lambda: |-
-          id(tracking).set_device_id(x);
-          if (x != id(tracking).device_id())
-            id(tracking_device_id_entity).publish_state(id(tracking).device_id());
-
 esphome:
   on_boot:
     # The dongle's own ID, used when tracking_device_id is empty; set before
-    # anything is sent and before the text entity restores its value.
+    # anything is sent and before settings-tracking-server.yaml's entity restores it.
     - priority: 800
       then:
         - lambda: id(tracking).set_fallback_device_id(id(coproc_link).device_id());
-    # Nothing set from Home Assistant (or cleared): show the configured one.
-    - priority: -100
-      then:
-        - lambda: |-
-            if (id(tracking_device_id_entity).state.empty())
-              id(tracking_device_id_entity).publish_state(id(tracking).device_id());

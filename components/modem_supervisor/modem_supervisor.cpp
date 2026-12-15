@@ -100,7 +100,7 @@ void ModemSupervisor::on_state_(modem::ModemState state) {
       break;
     }
     case modem::ModemState::MODEM_STATE_CONNECTED:
-      if (this->logic_.on_connect()) {
+      if (this->logic_.on_connect(now)) {
         ESP_LOGI(TAG, "First connection since the last power-on; the usual restarts apply again");
         this->save_new_sim_();
       }

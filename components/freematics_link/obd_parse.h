@@ -255,4 +255,18 @@ inline bool obd_vin(const ObdMessages &msgs, char out[18]) {
   return false;
 }
 
+/// For logs: the bus a protocol number (ATSP<n>) stands for.
+inline const char *obd_protocol_name(uint8_t protocol) {
+  switch (protocol) {
+    case 7:
+      return "29-bit IDs, 500 kbit/s";
+    case 8:
+      return "29-bit IDs, 250 kbit/s";
+    case 9:
+      return "11-bit IDs, 250 kbit/s";
+    default:
+      return "11-bit IDs, 500 kbit/s";
+  }
+}
+
 }  // namespace freematics

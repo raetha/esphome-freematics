@@ -20,7 +20,9 @@ struct Config {
   /// is searching (a dead zone, a new SIM): the first-registration wait doesn't
   /// hold it. Each such restart that brings no connection doubles the count for
   /// the next one, up to 16 times, so a fault a restart can't fix isn't
-  /// restarted every few seconds. The modem component's own restart of a
+  /// restarted every few seconds; only a connection that lasts
+  /// STEADY_CONNECTION_MS ends the doubling, so patchy coverage's brief
+  /// connections don't bring a restart after every drop. The modem component's own restart of a
   /// module whose SIM stays unready is followed by an answer too, counted like
   /// the others: nothing it makes public tells the two apart.
   uint8_t restart_after_syncs{3};
@@ -95,9 +97,10 @@ class Supervisor {
   }
 
   /// Connected. Returns whether the SIM stopped counting as new (save it).
-  bool on_connect() {
+  bool on_connect(uint32_t now) {
     this->syncs_ = 0;
-    this->stuck_restarts_ = 0;
+    this->connected_ = true;
+    this->connected_at_ = now;
     this->watch_ = false;
     this->waiting_ = false;
     if (!this->new_sim_)
@@ -110,6 +113,9 @@ class Supervisor {
   /// again by itself; one that can't is restarted by the count or the watchdog.
   void on_disconnect(uint32_t now) {
     this->syncs_ = 0;
+    if (this->connected_ && now - this->connected_at_ >= STEADY_CONNECTION_MS)
+      this->stuck_restarts_ = 0;
+    this->connected_ = false;
     this->arm_(now);
   }
 
@@ -158,6 +164,8 @@ class Supervisor {
 
   // The count's doubling stops here: 16 times restart_after_syncs
   static constexpr uint8_t MAX_BACKOFF = 4;
+  // A connection this long ends the doubling (the module and its network were fine)
+  static constexpr uint32_t STEADY_CONNECTION_MS = 5 * 60 * 1000;
 
   Config config_;
   Start how_{Start::POWER_ON};
@@ -165,8 +173,10 @@ class Supervisor {
   bool waiting_{false};
   bool answered_{false};
   bool watch_{false};
+  bool connected_{false};
   uint8_t syncs_{0};
-  uint8_t stuck_restarts_{0};  // restarts for answers without a connection since the last connection
+  uint8_t stuck_restarts_{0};  // restarts for answers without a connection since the last steady one
+  uint32_t connected_at_{0};   // when the connection under way (connected_) began
   uint32_t wait_started_{0};
   uint32_t watch_started_{0};
 };
