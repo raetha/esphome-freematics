@@ -140,8 +140,10 @@ def updated(text: str) -> str:
 def main() -> int:
     check = "--check" in sys.argv[1:]
     stale = []
-    for path in sorted((ROOT / "examples").glob("car*.yaml")):
+    for path in sorted((ROOT / "examples").glob("*.yaml")):
         text = path.read_text(encoding="utf-8")
+        if BEGIN not in text.splitlines():
+            continue  # the bench tools and secrets have no settings list
         new = updated(text)
         if new != text:
             stale.append(path.name)

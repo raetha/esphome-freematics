@@ -27,10 +27,10 @@ body:
     attributes:
       label: Configuration
       options:
-        - Traccar (car.yaml)
-        - Home Assistant integration (car.yaml)
-        - Traccar and the Home Assistant integration (car.yaml)
-        - Home Assistant native API (car-home-assistant.yaml)
+        - Tracking server such as Traccar (tracking-server.yaml)
+        - Home Assistant integration (ha-integration.yaml)
+        - Tracking server and the Home Assistant integration (tracking-server-and-ha.yaml)
+        - Home Assistant native API (native-api.yaml)
         - Something else (say below)
     validations:
       required: true

@@ -1,28 +1,16 @@
-# One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to a
-# tracking server (Traccar, or another platform that reads Teltonika
-# trackers), to Home Assistant's Compact GPS Tracker integration
-# (https://github.com/raetha/ha-compact-gps-tracker), or to both (docs/configurations.md
-# compares them).
+# One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to
+# Home Assistant's Compact GPS Tracker integration
+# (https://github.com/raetha/ha-compact-gps-tracker; docs/configurations.md
+# compares the configurations).
+#
+# Add the dongle in the integration first: it shows a webhook URL for each
+# dongle. Save it in Device Builder's Secrets and name that secret in
+# ha_webhook_url below.
 #
 # Paste this whole file into a new device in ESPHome Device Builder, set the
 # uncommented substitutions below, and install. Everything else comes from
 # GitHub. Secrets it uses (Device Builder -> Secrets): wifi_ssid, wifi_password,
-# freematics_api_key.
-#
-# Where it reports, under packages: below:
-# - A tracking server (on as given): set tracking_host. Its device ID is the
-#   dongle's own (the "Device ID" entity: the one Freematics' firmware used),
-#   unless tracking_device_id sets another.
-#   Traccar takes the default protocol; for another platform, set
-#   tracking_codec: codec8 and add the device there as a Teltonika FMB003.
-# - Home Assistant's integration: uncomment uplink-ha-webhook.yaml, and in its
-#   section below uncomment ha_webhook_url and name the secret that holds the
-#   webhook URL the integration shows when you add the dongle (one per dongle).
-#   For Home Assistant alone, comment out uplink-tracking-server.yaml (and
-#   sd-tracking-server.yaml); for a tracking server alone, uplink-ha-webhook.yaml
-#   (and sd-ha-webhook.yaml).
-# Beside a tracking server, ha_moving_interval: 0s sends Home Assistant only
-# each trip's start and stop (with the trip's distance and top speed).
+# freematics_api_key, car1_webhook_url.
 #
 # Each package has a section of settings below. An optional package's section
 # says to uncomment the package; its settings that need a value then need
@@ -63,19 +51,8 @@ substitutions:
   # standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
   # standby_stay_awake: 30min     # how long a stay-awake request keeps it awake (the integration's, or the native API's "Stay awake for ..." switch)
 
-  # A tracking server such as Traccar (uplink-tracking-server.yaml)
-  tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
-  # tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); settings-tracking-server.yaml's "Tracking device ID" entity can change it later
-  # tracking_codec: auto           # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
-  # tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
-  # tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
-  # tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
-  # tracking_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
-  # tracking_altitude: "true"            # send altitude: 2 bytes per GH3000 position, about 7% more data while driving (codec 8 always carries it)
-  # tracking_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
-
-  # Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml): to use it, uncomment it under packages: below
-  # ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
+  # Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml)
+  ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
   # ha_send_interval: 270s            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping); under Home Assistant Link's 5 minutes, after which it closes an idle connection, so each batch goes over the open one
   # ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (a tracking server can do the live tracking)
   # ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
@@ -85,9 +62,6 @@ substitutions:
   # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below
   # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
   # sd_log_max_size: 1MB      # two files at most: 2 MB
-
-  # SD card: the tracking server's records (sd-tracking-server.yaml): to use it, uncomment it under packages: below
-  # tracking_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving
 
   # SD card: Home Assistant's records (sd-ha-webhook.yaml): to use it, uncomment it under packages: below
   # ha_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving at a 10 s moving interval
@@ -118,18 +92,13 @@ packages:
       # Sleep while parked, waking when the car is turned on or moved: without it
       # the dongle stays fully awake on the car's battery
       - packages/standby.yaml
-      # Where it reports: a tracking server, Home Assistant's integration, or both
-      - packages/uplink-tracking-server.yaml
-      # - packages/uplink-ha-webhook.yaml
-      # Optional, with the tracking server: its device ID as an entity on the
-      # ESPHome device, to change from Home Assistant while on Wi-Fi
-      # - packages/settings-tracking-server.yaml
-      # Optional: the SD card, keeping the log (and each server's records) on it
+      # Where it reports: Home Assistant's integration
+      - packages/uplink-ha-webhook.yaml
+      # Optional: the SD card, keeping the log (and the records) on it
       # - packages/sd-logs.yaml
-      # - packages/sd-tracking-server.yaml
       # - packages/sd-ha-webhook.yaml
       # Optional: send that log to Home Assistant's integration when it asks
-      # (its Upload log switch), over Wi-Fi: needs uplink-ha-webhook.yaml
+      # (its Upload log switch), over Wi-Fi
       # - packages/sd-logs-upload.yaml
       # Optional: the car's own values (fuel, odometer, hybrid or EV battery,
       # check engine light, fault codes, VIN), read with standard read-only
@@ -141,9 +110,8 @@ packages:
       # report one that wasn't (docs/crash-detection.md)
       # - packages/crash-detection.yaml
       # Optional: firmware updates through Home Assistant's integration, for a
-      # dongle that rarely sees Device Builder on Wi-Fi: needs
-      # uplink-ha-webhook.yaml; over cellular only if the integration allows it
-      # (about 1.2 MB of data each try). Adds about 12 KB of flash
+      # dongle that rarely sees Device Builder on Wi-Fi; over cellular only if
+      # the integration allows it (about 1.2 MB of data each try). Adds about 12 KB of flash
       # (docs/configurations.md)
       # - packages/uplink-ha-firmware.yaml
 
@@ -166,10 +134,17 @@ ota:
     encryption:                       # uses the API key below
 
 # For Device Builder's logs, and for Home Assistant if you add the device there
-# (optional: its diagnostics, and with settings-tracking-server.yaml its
-# Tracking device ID, while it's on Wi-Fi). Nothing connects over LTE: the
-# carrier's NAT keeps it unreachable.
+# (optional: its diagnostics, while it's on Wi-Fi). Nothing connects over LTE:
+# the carrier's NAT keeps it unreachable.
 api:
   encryption:
     key: !secret freematics_api_key   # 32 random bytes, base64 (Device Builder's new-device wizard makes one)
   reboot_timeout: 0s                  # never restart for want of a connection
+
+# mDNS left out: Home Assistant's integration needs no discovery, and leaving it
+# out saves about 15 KB of flash and 1.5 KB of RAM. ESPHome Device Builder then
+# can't find the dongle by name on Wi-Fi: updates come from the integration
+# (uplink-ha-firmware.yaml), or from Device Builder with the dongle's address
+# (wifi: use_address:). "disabled: false" turns it back on.
+mdns:
+  disabled: true

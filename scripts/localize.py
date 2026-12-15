@@ -5,9 +5,9 @@ The examples fetch the packages and components from GitHub (`url:` packages and 
 `github://` external component), so users can paste them into ESPHome Device
 Builder. CI and local testing need the files in this checkout instead:
 
-    python3 scripts/localize.py examples/car.yaml build/local
+    python3 scripts/localize.py examples/tracking-server.yaml build/local
 
-writes build/local/car.yaml with the remote package files as `!include`s
+writes build/local/tracking-server.yaml with the remote package files as `!include`s
 of packages/ and the external components from components/. Copy the secrets file
 next to it (CI copies examples/secrets.example.yaml).
 

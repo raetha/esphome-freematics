@@ -2,7 +2,8 @@
 # WireGuard tunnel home (docs/configurations.md, docs/networking.md).
 #
 # UNTESTED, AND MAY BE REMOVED: it builds but has never run on a dongle. For
-# Home Assistant, examples/car.yaml with its integration is the tested configuration.
+# Home Assistant, examples/ha-integration.yaml (the integration) is the tested
+# configuration.
 #
 # Paste this whole file into a new device in ESPHome Device Builder, change the
 # substitutions below, and install. Everything else comes from GitHub.
@@ -125,3 +126,8 @@ ota:
 # substitutions above). Only Home Assistant's address goes through it.
 wireguard:
   peer_preshared_key: !secret wg_preshared_key
+
+# mDNS: how Home Assistant discovers the dongle and ESPHome Device Builder finds
+# it by name on Wi-Fi; this configuration needs it.
+mdns:
+  disabled: false

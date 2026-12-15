@@ -1,0 +1,174 @@
+# One car with ESPHome on a Freematics ONE+ Model B, reporting its trips to a
+# tracking server (Traccar, or another platform that reads Teltonika trackers)
+# for the whole route, and to Home Assistant's Compact GPS Tracker integration
+# (https://github.com/raetha/ha-compact-gps-tracker) only at each trip's start
+# and stop, with the trip's distance and top speed (docs/configurations.md
+# compares the configurations).
+#
+# For the tracking server, see examples/tracking-server.yaml; for the
+# integration, add the dongle there first: it shows a webhook URL for each
+# dongle. Save it in Device Builder's Secrets and name that secret in
+# ha_webhook_url below.
+#
+# Paste this whole file into a new device in ESPHome Device Builder, set the
+# uncommented substitutions below, and install. Everything else comes from
+# GitHub. Secrets it uses (Device Builder -> Secrets): wifi_ssid, wifi_password,
+# freematics_api_key, car1_webhook_url.
+#
+# Each package has a section of settings below. An optional package's section
+# says to uncomment the package; its settings that need a value then need
+# uncommenting too.
+
+substitutions:
+  ha_moving_interval: 0s        # Home Assistant gets only each trip's start and stop; the tracking server has the route
+
+  # Settings by package. Uncommented lines must be set; uncomment any other to change its default.
+
+  # The device and the board: pins, cellular module, Wi-Fi, beeps, logs, trips
+  name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
+  friendly_name: Car 1          # required: its name in Home Assistant and the logs
+  cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
+  # modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
+  # modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
+  # modem_tx_pin: GPIO2           # ...and GPIO33
+  # sd_clk_pin: GPIO18            # the microSD slot (SPI), for the sd-* packages
+  # sd_mosi_pin: GPIO23
+  # sd_miso_pin: GPIO19
+  # sd_cs_pin: GPIO5
+  # beep_on_boot: "true"          # a 200 ms beep when the firmware has started
+  # beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
+  # modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
+  # modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
+  # modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
+  # logger_level: INFO            # the device's log: INFO (what happened: trips, sends, networks, sleep), DEBUG (to troubleshoot), VERBOSE, WARN
+  # motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
+  # usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
+  # battery_voltage_scale: "11.0" # the battery voltage divider's ratio (100k/10k); raise it if a meter on the battery reads higher than the dongle (about 0.5 V low is likely)
+  # wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
+  # trip_stop_delay: 300s         # standing still this long: the trip is over; its stop is dated when the car stopped (telelogger: 180 s)
+
+  # Sleep while parked (standby.yaml)
+  # standby_voltage: "13.2"       # V: at or above, the car is on (its 12 V system is charging) while the dongle is awake
+  # standby_voltage_rise: "0.5"   # V: asleep, a rise this big above the lowest voltage since sleeping means the car is on
+  # standby_on_usb: "true"        # on USB power, sleep once the motion sensor has felt nothing for standby_after; "false": stay awake (a bench)
+  # standby_after: "600"          # s: car off and still this long, then sleep (the stop record goes out at 180 s)
+  # standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
+  # standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
+  # standby_stay_awake: 30min     # how long a stay-awake request keeps it awake (the integration's, or the native API's "Stay awake for ..." switch)
+
+  # A tracking server such as Traccar (uplink-tracking-server.yaml)
+  tracking_host: traccar.example.com   # required with uplink-tracking-server.yaml: your server (for Traccar, a DNS-only name: UDP doesn't pass Cloudflare's proxy), its port open for UDP
+  # tracking_device_id: ""               # the device's identifier on the server (up to 32 characters); empty: the dongle's own 8-character ID, as Freematics' firmware gave it (the "Device ID" entity); settings-tracking-server.yaml's "Tracking device ID" entity can change it later
+  # tracking_codec: auto           # Teltonika GH3000 (19 bytes a fix; Traccar reads it), codec 8 or 8E for a record that needs it; codec8: always codec 8 (30 bytes a fix), for platforms other than Traccar
+  # tracking_port: "5027"                # the server's Teltonika port (UDP; Traccar's is 5027)
+  # tracking_send_interval: 60s          # batch fixes this long before sending (sooner on a stop or a full batch)
+  # tracking_moving_interval: 10s        # a fix at least this often while moving; 0s: none, only trip starts and stops
+  # tracking_turn_angle: "30"            # degrees: a turn this sharp records a fix early; "0": none
+  # tracking_altitude: "true"            # send altitude: 2 bytes per GH3000 position, about 7% more data while driving (codec 8 always carries it)
+  # tracking_heartbeat_interval: 15min   # one record this often while parked; 0s: none (telelogger: 15 min)
+
+  # Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml)
+  ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
+  # ha_send_interval: 270s            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping); under Home Assistant Link's 5 minutes, after which it closes an idle connection, so each batch goes over the open one
+  # ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
+  # ha_heartbeat_interval: 15min      # one record this often while parked; 0s: none
+  # ha_altitude: "true"               # send altitude (a byte or two per record)
+
+  # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below
+  # sd_log_level: ${logger_level}  # what goes into the log on the card (at most logger_level)
+  # sd_log_max_size: 1MB      # two files at most: 2 MB
+
+  # SD card: the tracking server's records (sd-tracking-server.yaml): to use it, uncomment it under packages: below
+  # tracking_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving
+
+  # SD card: Home Assistant's records (sd-ha-webhook.yaml): to use it, uncomment it under packages: below
+  # ha_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving at a 10 s moving interval
+
+  # The car's own values over OBD-II (obd-read.yaml): to use it, uncomment it under packages: below
+  # obd_read_interval: "300"      # s: a reading this often during a trip (the first comes a minute in)
+  # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
+  # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
+  # answer first, so one request most times), as a scan tool finds it. Or set
+  # it: can_11bit_500k, can_29bit_500k, can_11bit_250k, can_29bit_250k (only
+  # set, never tried: asking at the wrong bit rate puts errors on the bus).
+  # obd_protocol: auto
+
+  # Crash and rollover detection (crash-detection.yaml): to use it, uncomment it under packages: below
+  # crash_delta_v: "8"            # km/h within 150 ms that counts as a crash (8: the car crash recorders' trigger); lower only for a bench test
+  # crash_rollover_angle: "60"    # degrees of tilt from upright that count as a rollover; "0": no rollover detection (and no gyroscope)
+  # crash_startup_delay: 15s      # nothing counts this long after power-up: the dongle being plugged in
+  # crash_test_armed: "false"     # "true": armed outside trips too, for a bench test; never leave it on in a car
+  # End of the settings.
+
+packages:
+  freematics:
+    url: https://github.com/raetha/esphome-freematics
+    ref: dev            # or a test build tag such as 0.1.0-dev.3
+    refresh: 0s         # fetch on every build while things are changing
+    files:
+      - packages/freematics-oneplus-b.yaml
+      # Sleep while parked, waking when the car is turned on or moved: without it
+      # the dongle stays fully awake on the car's battery
+      - packages/standby.yaml
+      # Where it reports: a tracking server and Home Assistant's integration
+      - packages/uplink-tracking-server.yaml
+      - packages/uplink-ha-webhook.yaml
+      # Optional: the tracking server's device ID as an entity on the ESPHome
+      # device, to change from Home Assistant while on Wi-Fi
+      # - packages/settings-tracking-server.yaml
+      # Optional: the SD card, keeping the log (and each server's records) on it
+      # - packages/sd-logs.yaml
+      # - packages/sd-tracking-server.yaml
+      # - packages/sd-ha-webhook.yaml
+      # Optional: send that log to Home Assistant's integration when it asks
+      # (its Upload log switch), over Wi-Fi
+      # - packages/sd-logs-upload.yaml
+      # Optional: the car's own values (fuel, odometer, hybrid or EV battery,
+      # check engine light, fault codes, VIN), read with standard read-only
+      # OBD-II requests during trips, as a scan tool does. The only package that
+      # sends anything to the car: tested on one car so far (docs/vehicle-data.md)
+      # - packages/obd-read.yaml
+      # Optional: crash and rollover detection, reported at once during trips.
+      # Not an emergency call system: it calls no one and can miss a crash or
+      # report one that wasn't (docs/crash-detection.md)
+      # - packages/crash-detection.yaml
+      # Optional: firmware updates through Home Assistant's integration, for a
+      # dongle that rarely sees Device Builder on Wi-Fi; over cellular only if
+      # the integration allows it (about 1.2 MB of data each try). Adds about 12 KB of flash
+      # (docs/configurations.md)
+      # - packages/uplink-ha-firmware.yaml
+
+external_components:
+  - source: github://raetha/esphome-freematics@dev
+    refresh: 0s
+    components: [freematics_link, icm426xx, trip_tracker, crash_detection, modem_supervisor, tracker_uplink, teltonika_uplink, compact_gps_uplink, sd_card, file_queue, file_logger]
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+    # More networks: another - ssid: / password: pair.
+
+# Updates and logs over the air from ESPHome Device Builder, while the device is
+# on Wi-Fi. On LTE the carrier's NAT keeps it unreachable, so neither uses data.
+ota:
+  - platform: esphome
+    id: device_ota                    # standby.yaml holds off sleep during an update
+    encryption:                       # uses the API key below
+
+# For Device Builder's logs, and for Home Assistant if you add the device there
+# (optional: its diagnostics, and with settings-tracking-server.yaml its
+# Tracking device ID, while it's on Wi-Fi). Nothing connects over LTE: the
+# carrier's NAT keeps it unreachable.
+api:
+  encryption:
+    key: !secret freematics_api_key   # 32 random bytes, base64 (Device Builder's new-device wizard makes one)
+  reboot_timeout: 0s                  # never restart for want of a connection
+
+# mDNS left out: Home Assistant's integration needs no discovery, and leaving it
+# out saves about 15 KB of flash and 1.5 KB of RAM. ESPHome Device Builder then
+# can't find the dongle by name on Wi-Fi: updates come from the integration
+# (uplink-ha-firmware.yaml), or from Device Builder with the dongle's address
+# (wifi: use_address:). "disabled: false" turns it back on.
+mdns:
+  disabled: true
