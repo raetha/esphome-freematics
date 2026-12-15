@@ -8,13 +8,11 @@ Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save 
 
 ## 1. A drive in each car on the current `dev`
 
-The Volvo's 12-04 to 12-06 card log covered the rest of this test (cellular, sleep and waking, the Wi-Fi search on arrival, the SD card, the log upload through Home Assistant; the GNSS restart showed on 12-01). Left:
+Everything else in this test has passed (the drives in both cars, last on 12-14; plan.md → Log). Left:
 
-- **The Subaru**, its dongle on the OBD port, the config up to date with the Volvo's (with `obd-read.yaml` if you want its values; the Volvo's passed test 4): a drive with the check engine light and EyeSight watched at the start (the 11-27 light was most likely the car's own EVAP fault, P2404; a scan afterwards settles it). Look for every trip in Traccar with its start and stop where they happened, and the card log (fetched with "Request log upload" if the config has `sd-logs-upload.yaml`, or from the card).
-- **The Volvo**, one drive on the current `dev`: done 12-08 (the drive home on the consolidated packages; plan.md → Log). One drive more after 3b0749d, to see a stop keep the values read on the move.
-- **"Request stay awake (timed)"** in the Volvo's integration, with the dongle asleep at home: at its next wake (open a door, or wait for the 6-hourly heartbeat) the card log should show "Standby: Home Assistant asked it to stay awake", the dongle's "Stay awake for 30min" switch on, and sleep 30 minutes later.
+- **"Request stay awake (timed)"** on the Subaru's device in the integration, with the dongle asleep (the Volvo stays awake while it charges, so it can't show this): at its next wake (open a door, or wait for the 6-hourly heartbeat) the card log should show "Standby: Home Assistant asked it to stay awake", the dongle's "Stay awake for 30min" switch on, and sleep 30 minutes later.
 
-**Send back:** the card's log from each dongle, and anything Traccar or Home Assistant showed that looks wrong.
+**Send back:** the card's log from that dongle.
 
 ## Done
 
