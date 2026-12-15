@@ -133,12 +133,14 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
  public:
 #ifdef USE_FREEMATICS_OBD
   /// The 12 V reading that tells the OBD port's power from USB: below min_v
-  /// the dongle is on USB, with no car to ask. (Whether the car is on isn't
-  /// told by voltage: a plug-in hybrid running reads 12.6 to 13.3 V. Automatic
-  /// reads happen during trips; a button press is the user's call.)
-  void set_obd_voltage(sensor::Sensor *s, float min_v) {
+  /// the dongle is on USB, with no car to ask. At or above on_v the car's 12 V
+  /// system is charging, so the car is on: it's asked only once the reading has
+  /// reached on_v since obd_allow_again() last ran (between trips), so a car
+  /// moved while off (towed) is never asked.
+  void set_obd_voltage(sensor::Sensor *s, float min_v, float on_v) {
     this->obd_voltage_ = s;
     this->obd_min_voltage_ = min_v;
+    this->obd_on_voltage_ = on_v;
   }
   void set_fuel_level_sensor(sensor::Sensor *s) { this->fuel_level_ = s; }
   void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
@@ -161,8 +163,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// obd_allow_again() or the next restart).
   void obd_read(bool pending = true);
   /// Lets the car be asked again after an error answer or a timeout stopped
-  /// all requests; obd-read.yaml calls it while the car is parked, so one
-  /// error stops requests for the rest of that trip only.
+  /// all requests, and forgets that the car was seen on; obd-read.yaml calls
+  /// it while the car is parked, so both last one trip.
   void obd_allow_again();
 
   /// What the last check (obd_check) found.
@@ -329,6 +331,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *pending_fault_codes_{nullptr};
 #endif
   float obd_min_voltage_{9.0f};
+  float obd_on_voltage_{13.2f};
   uint32_t obd_next_at_{0};  // loop time the next request may go out
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
   uint8_t obd_list_{0};             // which supported-PID list is being read
@@ -344,7 +347,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_probing_{false};         // the 0100 in flight is the probe
   uint8_t obd_tries_{0};            // formats tried this pass without an answer
   bool obd_usb_logged_{false};
-  bool obd_checking_{false};  // the pass under way is a check
+  bool obd_seen_on_{false};     // the 12 V has reached obd_on_voltage_ since the last obd_allow_again()
+  bool obd_off_logged_{false};  // "not seen on" logged since then
+  bool obd_checking_{false};    // the pass under way is a check
   ObdCheck obd_check_{0, false, NAN, NAN};
 #endif
 };

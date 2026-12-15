@@ -36,6 +36,7 @@ CONF_ON_FIX = "on_fix"
 CONF_OBD = "obd"
 CONF_VOLTAGE = "voltage"
 CONF_MIN_VOLTAGE = "min_voltage"
+CONF_ON_VOLTAGE = "on_voltage"
 CONF_OBD_PROTOCOL = "obd_protocol"
 
 # ELM327 protocol numbers (ATSP<n>) for the OBD-II CAN buses (ISO 15765-4); 0:
@@ -93,6 +94,9 @@ CONFIG_SCHEMA = (
                     cv.Required(CONF_VOLTAGE): cv.use_id(sensor.Sensor),
                     # Below: powered over USB, no car to ask
                     cv.Optional(CONF_MIN_VOLTAGE, default=9.0): cv.float_,
+                    # At or above: the car is on (its 12 V system charging);
+                    # a trip that never reaches it (a tow) isn't asked
+                    cv.Optional(CONF_ON_VOLTAGE, default=13.2): cv.float_,
                 }
             ),
         }
@@ -155,7 +159,9 @@ async def to_code(config):
     if obd := config.get(CONF_OBD):
         cg.add_define("USE_FREEMATICS_OBD")
         voltage = await cg.get_variable(obd[CONF_VOLTAGE])
-        cg.add(var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE]))
+        cg.add(
+            var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE], obd[CONF_ON_VOLTAGE])
+        )
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
 

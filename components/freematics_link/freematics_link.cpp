@@ -190,6 +190,12 @@ void FreematicsLink::learn_offset_(float reference, bool from_car) {
 void FreematicsLink::setup() {
   // In every log, the card's included, so it's clear which code a log came from.
   ESP_LOGI(TAG, "Firmware from raetha/esphome-freematics %s", this->source_);
+#ifdef USE_FREEMATICS_OBD
+  this->obd_voltage_->add_on_state_callback([this](float volts) {
+    if (volts >= this->obd_on_voltage_)
+      this->obd_seen_on_ = true;
+  });
+#endif
 #ifdef USE_TEXT_SENSOR
   if (this->device_id_sensor_ != nullptr)
     this->device_id_sensor_->publish_state(this->device_id());
@@ -604,6 +610,15 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
     this->obd_usb_logged_ = true;
     return false;
   }
+  if (!this->obd_seen_on_) {
+    // Moving with the car off (towed, or pushed): its modules may be asleep
+    if (!this->obd_off_logged_) {
+      ESP_LOGI(TAG, "OBD: not asking: the 12 V hasn't reached %.1f V this trip, so the car isn't on (towed?)",
+               this->obd_on_voltage_);
+    }
+    this->obd_off_logged_ = true;
+    return false;
+  }
   if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&
       this->state_ != State::GNSS_RESTARTING) {
     if (!quiet)
@@ -636,6 +651,8 @@ void FreematicsLink::compare_voltage_(float car) {
 }
 
 void FreematicsLink::obd_allow_again() {
+  this->obd_seen_on_ = false;
+  this->obd_off_logged_ = false;
   if (!this->obd_stopped_)
     return;
   this->obd_stopped_ = false;

@@ -9,8 +9,9 @@
 #   starts, then every obd_read_interval, and not once the trip has stood
 #   still a minute (a car just switched off may still answer, with zeros:
 #   the stop keeps the values read on the move). Never parked, off or before
-#   sleeping, so no request wakes a sleeping car. (Voltage can't tell: a
-#   plug-in hybrid that's on read 12.6 to 13.3 V on the dongle.)
+#   sleeping, so no request wakes a sleeping car; and only once the 12 V has
+#   reached standby_voltage (13.2 V: the car's 12 V system charging) during the
+#   trip, so a car towed or pushed while off is never asked.
 # - While a trip stands still (a minute below moving speed, or a minute with
 #   no movement felt), a check once a minute: vehicle speed, and the fuel
 #   level (or a hybrid's or EV's battery for a car without one), two requests
@@ -60,6 +61,7 @@ freematics_link:
   obd:
     voltage: battery_voltage
     min_voltage: ${usb_voltage}
+    on_voltage: ${ standby_voltage | default(13.2) }
 
 # The values go to the servers with each trip's stop (trip_tracker's vehicle:
 # the Home Assistant integration's sensors, Traccar's attributes), not as
