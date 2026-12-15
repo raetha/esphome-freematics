@@ -69,9 +69,9 @@ substitutions:
 
   # Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml)
   ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
-  # ha_send_interval: 270s            # batch records this long before sending (at once on a trip start, stop or heartbeat, and before sleeping); under Home Assistant Link's 5 minutes, after which it closes an idle connection, so each batch goes over the open one
+  # ha_send_interval: 270s            # batch records this long before sending (at once on a stop, a heartbeat, and before sleeping); under Home Assistant Link's 5 minutes, after which it closes an idle connection, so each batch goes over the open one
   # ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
-  # ha_heartbeat_interval: 15min      # one record this often while parked; 0s: none
+  # ha_heartbeat_interval: 0s         # one record this often while parked and awake; 0s: none (standby.yaml's heartbeat wakes still report). Without standby.yaml, set one (15min), or the integration hears nothing while the car is parked
   # ha_altitude: "true"               # send altitude (a byte or two per record)
 
   # SD card: log (sd-logs.yaml): to use it, uncomment it under packages: below

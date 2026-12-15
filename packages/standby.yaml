@@ -192,6 +192,10 @@ esphome:
     - priority: -200
       then:
         - lambda: |-
+            // After a stop it sleeps within standby_after, then reports at the next heartbeat wake: an uplink
+            // with next_report_on_stop says so with the stop instead of a report of its own before sleeping
+            if (${standby_heartbeat} > 0)
+              id(trips).set_report_after_stop(${standby_after} + static_cast<uint32_t>(${standby_heartbeat}) * 3600 + 60);
             static const char *const REASONS[] = {"", "the car is on", "the car moved", "heartbeat"};
             if (id(wake_reason) != 0) {
               ESP_LOGI("standby", "Woke: %.2f V, %s", id(wake_voltage), REASONS[id(wake_reason)]);

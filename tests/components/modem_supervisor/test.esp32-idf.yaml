@@ -40,6 +40,11 @@ modem_supervisor:
   settings_delay: 8s
   count_traffic: true
 
+sensor:
+  - platform: modem_supervisor
+    data_used:
+      name: Cellular data
+
 interval:
   - interval: 60s
     then:

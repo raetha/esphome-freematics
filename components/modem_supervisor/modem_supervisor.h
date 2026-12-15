@@ -8,6 +8,9 @@
 #include "esphome/components/modem/modem_component.h"
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
+#ifdef USE_SENSOR
+#include "esphome/components/sensor/sensor.h"
+#endif
 
 #include "supervisor.h"
 #include "traffic.h"
@@ -18,6 +21,9 @@ namespace esphome::modem_supervisor {
 /// it when it answers but never connects, leaves a SIM's first registration
 /// alone, and sends the module the settings it needs at every start.
 class ModemSupervisor final : public Component {
+#ifdef USE_SENSOR
+  SUB_SENSOR(data_used)
+#endif
  public:
   void set_modem(modem::ModemComponent *modem) { this->modem_ = modem; }
   void set_config(const modemsup::Config &config) { this->logic_ = modemsup::Supervisor(config); }
@@ -49,6 +55,8 @@ class ModemSupervisor final : public Component {
     uint32_t not_before;
   };
   static constexpr size_t QUEUE = 16;
+  static constexpr uint32_t CARRIED_SAVE_ID = 0;
+  static constexpr uint32_t DATA_SENSOR_ID = 1;
 
   void on_state_(modem::ModemState state);
   void restart_(const char *why);

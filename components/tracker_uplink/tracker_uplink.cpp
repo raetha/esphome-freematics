@@ -7,6 +7,9 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esphome/components/network/util.h"
+#ifdef USE_WIFI
+#include "esphome/components/wifi/wifi_component.h"
+#endif
 
 namespace esphome::tracker_uplink {
 
@@ -63,6 +66,12 @@ void TrackerUplink::dump_config() {
     ESP_LOGCONFIG(TAG, "  Parked: no heartbeats");
   } else {
     ESP_LOGCONFIG(TAG, "  Parked: a heartbeat every %" PRIu32 " s", c.heartbeat_s);
+  }
+  if (this->next_report_on_stop_) {
+    ESP_LOGCONFIG(TAG, "  Sleeping after a stop: the stop says when the next report comes, with no report of its own");
+  }
+  if (this->report_on_wifi_) {
+    ESP_LOGCONFIG(TAG, "  Reports each time Wi-Fi connects");
   }
   this->transport_->dump_config();
 #ifdef USE_FILE_QUEUE
@@ -158,22 +167,38 @@ void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip
   // A stop is dated when the car stopped, or just after a record sent since
   Record r = this->base_record_(why == Decision::STOP ? this->sampler_.stop_time() : fix.time, why);
   this->set_location_(r, fix);
-  this->enqueue_(r);
   // The stop's fix is dated when the car stopped; the fix that decided it is now
   uint32_t decided = this->parent_->last_fix().time;
-  if (why == Decision::STOP && this->sampler_.confirm_stop(decided)) {
+  bool parked = why == Decision::STOP && this->sampler_.confirm_stop(decided);
+  // The device sleeps after a stop, so the stop can say when it reports next, in the batch's newest record
+  uint32_t promise_s = why == Decision::STOP && this->next_report_on_stop_ ? this->parent_->report_after_stop_s() : 0;
+  uint16_t promise_min = static_cast<uint16_t>(std::min<uint32_t>((promise_s + 59) / 60, 65535));
+  if (promise_s != 0 && !parked)
+    r.next_report_min = promise_min;
+  this->enqueue_(r);
+  if (parked) {
     // Parked now, where it stopped: confirms the stop to a server that waits
     // for a later parked position, before the car can drive off again
-    Record parked = this->base_record_(decided, Decision::HEARTBEAT);
-    this->set_location_(parked, fix);
-    this->enqueue_(parked);
+    Record p = this->base_record_(decided, Decision::HEARTBEAT);
+    this->set_location_(p, fix);
+    if (promise_s != 0)
+      p.next_report_min = promise_min;
+    this->enqueue_(p);
   }
+  if (promise_s != 0)
+    this->promise_.promise(parked ? decided : r.time, promise_min);
   // The parking spot and heartbeats go out at once.
   if (why == Decision::STOP || why == Decision::HEARTBEAT)
     this->flush_requested_ = true;
 }
 
 void TrackerUplink::on_trip_note(uint32_t time, const trip_tracker::Note &note) {
+  // Going to sleep soon after a stop that already said when the next report comes: nothing new to say
+  if (note.impact_dg == 0 && note.crash_kmh == 0 && !note.rollover &&
+      this->promise_.covers(time, note.next_report_min)) {
+    ESP_LOGD(TAG, "No report before sleeping to %s: the stop said when the next one comes", this->transport_->server());
+    return;
+  }
   bool moving = this->parent_->is_moving();
   // On a trip it's a fix (the trip goes on); parked, a heartbeat.
   Record r = this->base_record_(time, moving ? Decision::RECORD : Decision::HEARTBEAT);
@@ -192,6 +217,7 @@ void TrackerUplink::on_trip_note(uint32_t time, const trip_tracker::Note &note) 
 }
 
 void TrackerUplink::enqueue_(const Record &record) {
+  this->promise_.clear();  // anything queued after a stop's promise says more than it did
   switch (this->backlog_.add(record, this->in_flight_)) {
     case ::trackcodec::Added::OK:
       break;
@@ -216,8 +242,40 @@ void TrackerUplink::send_() {
     this->in_flight_ = n;
 }
 
+void TrackerUplink::report_on_wifi_join_(uint32_t now) {
+#ifdef USE_WIFI
+  // Wi-Fi coming and going at the edge of its range reports once in a while, not at each connection
+  static constexpr uint32_t WIFI_REPORT_GAP_MS = 10 * 60 * 1000;
+  if (wifi::global_wifi_component == nullptr || !wifi::global_wifi_component->is_connected()) {
+    this->wifi_reported_ = false;
+    return;
+  }
+  if (this->wifi_reported_)
+    return;
+  if (this->last_wifi_report_ != 0 && now - this->last_wifi_report_ < WIFI_REPORT_GAP_MS) {
+    this->wifi_reported_ = true;
+    return;
+  }
+  uint32_t unix;
+  if (!this->parent_->now(&unix))
+    return;  // once the clock is set
+  Record r = this->base_record_(unix, Decision::HEARTBEAT);
+  uint32_t fix_ms = this->parent_->last_fix_ms();
+  if (fix_ms != 0 && now - fix_ms < 10000)
+    this->set_location_(r, this->parent_->last_fix());
+  this->enqueue_(r);
+  this->sampler_.recorded(unix);
+  this->flush_requested_ = true;
+  this->wifi_reported_ = true;
+  this->last_wifi_report_ = now | 1;
+  ESP_LOGD(TAG, "On Wi-Fi: reporting to %s", this->transport_->server());
+#endif
+}
+
 void TrackerUplink::loop() {
   uint32_t now = now_ms();
+  if (this->report_on_wifi_)
+    this->report_on_wifi_join_(now);
 
   // Heartbeats while parked without a fix (the sampler ignores this while fixes flow).
   if (now - this->last_tick_ >= 1000) {

@@ -252,6 +252,9 @@ size_t CompactGpsTransport::send(const RecordQueue &records, size_t max) {
   if (!this->identity_sent_)
     enc.set_image(this->image_);
 #endif
+#ifdef USE_MODEM_TRAFFIC
+  enc.set_cellular_data(modemsup::cellular_data_total());
+#endif
   enc.set_fault_codes(this->fault_codes_);
   enc.set_pending_codes(this->pending_codes_);
   size_t count = 0;

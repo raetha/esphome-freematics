@@ -190,5 +190,8 @@ class TrafficCounter {
 
 /// The counter on the cellular link, where the firmware counts it (modem_supervisor with count_traffic)
 TrafficCounter *cellular_traffic();
+/// Cellular bytes, out and in together, since the device was powered on or flashed (kept through deep sleep and
+/// restarts): what the carrier bills, as far as the device can see it.
+uint32_t cellular_data_total();
 
 }  // namespace modemsup

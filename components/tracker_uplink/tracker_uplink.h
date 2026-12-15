@@ -46,6 +46,12 @@ class TrackerUplink final : public Component,
   void set_transport(Transport *t) { this->transport_ = t; }
   void set_sample_config(const ::trackcodec::SampleConfig &config) { this->sampler_.set_config(config); }
   void set_altitude(bool on) { this->altitude_ = on; }
+  /// A trip's stop says when the next report comes when the device sleeps after it, and the report before sleeping
+  /// isn't sent when it would say no more (trip_tracker's report_after_stop_s()).
+  void set_next_report_on_stop(bool on) { this->next_report_on_stop_ = on; }
+  /// Report once each time Wi-Fi connects (a wake or an arrival at home), so the server's answer can ask for what
+  /// needs the device awake on Wi-Fi (an update, a log upload) without a cellular report.
+  void set_report_on_wifi(bool on) { this->report_on_wifi_ = on; }
   void set_send_interval(uint32_t ms) { this->send_interval_ = ms; }
   void set_max_queue(uint16_t n) { this->max_queue_ = n; }
   void set_batch_max(uint8_t n) { this->batch_max_ = n; }
@@ -60,7 +66,11 @@ class TrackerUplink final : public Component,
                    const trip_tracker::TripStart *start) override;
   void on_trip_note(uint32_t time, const trip_tracker::Note &note) override;
   size_t queued() const override { return this->backlog_.size(); }
-  bool delivered_any() const override { return this->records_sent_ > 0; }
+  /// Delivered a record, or makes none while parked (no heartbeats) and has none waiting.
+  bool delivered_any() const override {
+    return this->records_sent_ > 0 ||
+           (this->sampler_.config().heartbeat_s == 0 && this->backlog_.empty() && this->in_flight_ == 0);
+  }
   /// Send what's queued at the next chance instead of waiting for send_interval.
   void flush() override { this->flush_requested_ = true; }
 
@@ -90,6 +100,7 @@ class TrackerUplink final : public Component,
   void set_location_(Record &r, const trip_tracker::Fix &fix) const;
   void set_extras_(Record &r) const;
   void send_();
+  void report_on_wifi_join_(uint32_t now);
 
   Transport *transport_{nullptr};
   Trigger<> keep_awake_trigger_;
@@ -103,6 +114,11 @@ class TrackerUplink final : public Component,
   }
   uint8_t batch_max_{40};
   bool altitude_{true};
+  bool next_report_on_stop_{false};
+  bool report_on_wifi_{false};
+  bool wifi_reported_{false};     // this Wi-Fi connection has had its report
+  uint32_t last_wifi_report_{0};  // loop time; 0: none yet
+  ::trackcodec::ReportPromise promise_;
   Store *store_{nullptr};
   ::trackcodec::Backlog<Store> backlog_;
 

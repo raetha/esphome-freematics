@@ -40,6 +40,15 @@ sensor:
       - or:
           - throttle: 15min
           - delta: 4
+  # The cellular data counted on the dongle since its power-on: Home
+  # Assistant's statistics, or a Utility Meter helper, give it per day or month
+  - platform: modem_supervisor
+    data_used:
+      name: Cellular data
+      filters:
+        - or:
+            - throttle: 15min
+            - delta: 10
   - platform: copy
     source_id: dongle_temperature
     name: Temperature

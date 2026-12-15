@@ -10,6 +10,7 @@
 #include "esphome/core/log.h"
 
 #ifdef USE_MODEM_TRAFFIC
+#include <esp_attr.h>
 #include <esp_netif.h>
 #include <esp_netif_net_stack.h>
 #include <lwip/netif.h>
@@ -58,6 +59,27 @@ static void hook_ppp() {
   ppp_netif = netif;
 }
 
+// The total since power-on, kept in RTC memory through deep sleep and restarts: what earlier boots counted. A
+// power-on leaves it random, which the check catches.
+struct CarriedTotal {
+  uint32_t magic;
+  uint32_t bytes;
+  uint32_t check;
+};
+static constexpr uint32_t CARRIED_MAGIC = 0x43454C4C;  // "CELL"
+RTC_NOINIT_ATTR static CarriedTotal carried;           // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+static uint32_t carried_at_boot = 0;                   // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+static uint32_t live_bytes() {
+  modemsup::TrafficTotals t = traffic_counter.totals();
+  return t.bytes_out + t.bytes_in;
+}
+
+static void save_carried() {
+  uint32_t total = carried_at_boot + live_bytes();
+  carried = CarriedTotal{CARRIED_MAGIC, total, total ^ ~CARRIED_MAGIC};
+}
+
 static const char *kb(uint32_t bytes, char *buf, size_t size) {
   snprintf(buf, size, "%" PRIu32 ".%" PRIu32 " KB", bytes / 1000, (bytes % 1000) / 100);
   return buf;
@@ -69,6 +91,22 @@ static const char *kb(uint32_t bytes, char *buf, size_t size) {
 static constexpr uint32_t COMMAND_GAP_MS = 1000;
 
 void ModemSupervisor::setup() {
+#ifdef USE_MODEM_TRAFFIC
+  if (esp_reset_reason() != ESP_RST_POWERON && carried.magic == CARRIED_MAGIC &&
+      carried.check == (carried.bytes ^ ~CARRIED_MAGIC))
+    carried_at_boot = carried.bytes;
+  save_carried();
+  // Kept current in RTC memory: a crash or a watchdog reset skips on_shutdown()
+  this->set_interval(CARRIED_SAVE_ID, 10000, []() { save_carried(); });
+#ifdef USE_SENSOR
+  if (this->data_used_sensor_ != nullptr) {
+    this->data_used_sensor_->publish_state(static_cast<float>(modemsup::cellular_data_total()) / 1000.0f);
+    this->set_interval(DATA_SENSOR_ID, 60000, [this]() {
+      this->data_used_sensor_->publish_state(static_cast<float>(modemsup::cellular_data_total()) / 1000.0f);
+    });
+  }
+#endif
+#endif
   this->new_sim_pref_ = global_preferences->make_preference<bool>(fnv1_hash("modem_supervisor_new_sim"));
   // Never connected since this firmware arrived counts as a new SIM too.
   bool new_sim = true;
@@ -106,11 +144,12 @@ void ModemSupervisor::dump_config() {
 #ifdef USE_MODEM_TRAFFIC
   modemsup::TrafficTotals t = traffic_counter.totals();
   char out[16], in[16];
+  char total[16];
   ESP_LOGCONFIG(TAG,
                 "  Cellular since boot: %s out, %s in, %" PRIu32 " TCP connections, %" PRIu32
-                " segments sent again, %" PRIu32 " received twice",
+                " segments sent again, %" PRIu32 " received twice; %s since power-on",
                 kb(t.bytes_out, out, sizeof(out)), kb(t.bytes_in, in, sizeof(in)), t.connects, t.resent,
-                t.received_twice);
+                t.received_twice, kb(modemsup::cellular_data_total(), total, sizeof(total)));
 #endif
 }
 
@@ -249,13 +288,19 @@ void ModemSupervisor::close_session_(uint32_t now, const char *why) {
            kb(d.udp_in, udp_in, sizeof(udp_in)));
 }
 
-void ModemSupervisor::on_shutdown() { this->close_session_(millis(), "ended by sleep or restart"); }
+void ModemSupervisor::on_shutdown() {
+  this->close_session_(millis(), "ended by sleep or restart");
+  save_carried();
+}
 #endif
 
 }  // namespace esphome::modem_supervisor
 
 #ifdef USE_MODEM_TRAFFIC
 modemsup::TrafficCounter *modemsup::cellular_traffic() { return &esphome::modem_supervisor::traffic_counter; }
+uint32_t modemsup::cellular_data_total() {
+  return esphome::modem_supervisor::carried_at_boot + esphome::modem_supervisor::live_bytes();
+}
 #endif
 
 #ifdef USE_MODEM_TRAFFIC

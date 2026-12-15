@@ -1223,6 +1223,26 @@ def test_compact_carries_the_mac_with_the_identity(cli):
     assert second.mac is None
 
 
+def test_compact_carries_the_cellular_data_once_a_batch(cli):
+    """The cellular data total rides on the batch's first record: 5 bytes."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    lines = (
+        "cellular 4000000123\n"
+        f"compact 1024 7 {t} 2\n"
+        f"3 {t} 0 0 0 0 0 0 0 12600\n"
+        f"3 {t + 60} 0 0 0 0 0 0 0 12600\n"
+        f"compact 1024 8 {t} 1\n"
+        f"3 {t + 120} 0 0 0 0 0 0 0 12600\n"
+    )
+    out = cli(lines)
+    _, (first, second) = decode_compact(bytes.fromhex(out[1]))
+    assert first.cellular_bytes == 4_000_000_123 and second.cellular_bytes is None
+    _, (third,) = decode_compact(bytes.fromhex(out[3]))
+    assert third.cellular_bytes is None
+
+
 def test_compact_cuts_long_identity_text(cli):
     from compact import decode as decode_compact
 
@@ -1375,3 +1395,25 @@ def test_trip_totals_carry_on_after_a_restart(cli):
     distance, top = totals(cli, lines)
     assert 1110 <= distance <= 1112
     assert top == 70
+
+
+STOP = 1_800_000_000
+# standby_after, a 6-hour heartbeat wake, a minute's margin
+PROMISE_MIN = (600 + 6 * 3600 + 60 + 59) // 60
+
+
+@pytest.mark.parametrize(
+    ("sleep_after_s", "promised", "expected"),
+    [
+        (300, True, "covered"),  # sleeps as the stop said: no report of its own
+        (600, True, "covered"),
+        (900, True, "covered"),  # a little later (a log upload): still within it
+        (1200, True, "sent"),  # later still (kept awake): it says so
+        (300, False, "sent"),  # no promise (not asked for, or something queued since)
+    ],
+)
+def test_a_stop_says_when_the_next_report_comes(cli, sleep_after_s, promised, expected):
+    sleep = STOP + sleep_after_s
+    note_min = (6 * 3600 + 60 + 59) // 60
+    minutes = PROMISE_MIN if promised else 0
+    assert cli(f"promise {STOP} {minutes} {sleep} {note_min}") == [expected]

@@ -102,6 +102,7 @@ static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;   // text (id 17); empty: n
 static constexpr uint8_t EXTRA_IMAGE = 0xD2;           // text (id 18): the running image's ID
 static constexpr uint8_t EXTRA_CRASH_SPEED = 0x13;     // 1 byte (id 19)
 static constexpr uint8_t EXTRA_ROLLOVER = 0x14;        // 1 byte (id 20)
+static constexpr uint8_t EXTRA_CELLULAR_DATA = 0x95;   // 4 bytes (id 21): cellular bytes since power-on, once a batch
 static constexpr size_t EXTRA_TEXT_MAX = 32;           // longer text is cut
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
@@ -200,12 +201,17 @@ class CompactEncoder {
   /// The running firmware image's ID (hex, the start of its ELF SHA-256), sent
   /// with the identity: Home Assistant matches it to an image it offers.
   void set_image(const char *image) { this->image_ = image; }
+  /// The device's cellular data so far (bytes since power-on), on the batch's first record.
+  void set_cellular_data(uint32_t bytes) {
+    this->cellular_data_ = bytes;
+    this->has_cellular_data_ = true;
+  }
   /// Whether a record added so far carried them.
   bool identity_added() const { return this->identity_added_; }
 
   /// Add a record of the given kind. Returns false, writing nothing, when it doesn't fit.
   bool add(const Record &r, CompactKind kind) {
-    uint8_t tmp[80 + 4 * (2 + EXTRA_TEXT_MAX)];
+    uint8_t tmp[96 + 4 * (2 + EXTRA_TEXT_MAX)];
     size_t n = 1;
     uint8_t flags = kind & 0x03;
     // Records are in time order; a clock that stepped back counts as no time.
@@ -312,6 +318,12 @@ class CompactEncoder {
                              std::pair{EXTRA_VIN, this->vin_}, std::pair{EXTRA_IMAGE, this->image_}}) {
       identity |= add_text(tag, text);
     }
+    if (this->has_cellular_data_) {
+      tmp[n++] = EXTRA_CELLULAR_DATA;
+      for (int i = 0; i < 4; i++)
+        tmp[n++] = static_cast<uint8_t>(this->cellular_data_ >> (8 * i));
+      extras++;
+    }
     if (this->mac_ != nullptr) {
       tmp[n++] = EXTRA_MAC;
       tmp[n++] = 6;
@@ -331,6 +343,7 @@ class CompactEncoder {
       return false;
     std::memcpy(this->p_, tmp, n);
     this->p_ += n;
+    this->has_cellular_data_ = false;
     if (identity) {
       this->model_ = this->firmware_ = this->vin_ = this->image_ = nullptr;
       this->mac_ = nullptr;
@@ -365,6 +378,8 @@ class CompactEncoder {
   const char *fault_codes_{nullptr};
   const char *pending_codes_{nullptr};
   bool identity_added_{false};
+  bool has_cellular_data_{false};
+  uint32_t cellular_data_{0};
 };
 
 /// Requests in Home Assistant's answer to a batch (bits).

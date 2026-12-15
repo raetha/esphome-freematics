@@ -194,6 +194,10 @@ class TripTracker : public Component {
   /// each uplink records that (Home Assistant shows the dongle as reporting
   /// until then) and sends it.
   void going_to_sleep(uint32_t next_report_s);
+  /// The longest a stop can wait for the next report when the device sleeps after it (packages/standby.yaml: the
+  /// time to sleep, then the heartbeat wake); 0: no such promise (no sleep, or no heartbeat wakes).
+  void set_report_after_stop(uint32_t s) { this->report_after_stop_s_ = s; }
+  uint32_t report_after_stop_s() const { return this->report_after_stop_s_; }
 
   Trigger<> *get_trip_start_trigger() { return &this->trip_start_trigger_; }
   Trigger<> *get_trip_stop_trigger() { return &this->trip_stop_trigger_; }
@@ -291,6 +295,7 @@ class TripTracker : public Component {
   // and when the motion sensor's run under way at that fix began (0: none).
   Fix run_first_{};
   uint32_t run_motion_start_{0};
+  uint32_t report_after_stop_s_{0};
   uint8_t clock_syncs_needed_{1};  // until 0, the clock isn't trusted
   Trigger<> trip_start_trigger_;
   Trigger<> trip_stop_trigger_;

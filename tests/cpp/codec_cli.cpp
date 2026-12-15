@@ -22,6 +22,7 @@
 //   requests <answer>  -> the request bits in Home Assistant's answer ("-": empty; "|" stands for a line break)
 //   offer <answer>  -> the firmware offer on its second line: "<md5>|<size>|<url>", or "none" ("|": a line break)
 //   image <id>  -> nothing; the next compact batch carries the image ID with the identity
+//   cellular <bytes>  -> nothing; the next compact batch carries the cellular data total
 //   logheader <file> <offset> <size>  -> a log chunk's header, as hex
 //   logfresh  -> the file byte of a fresh chunk of file 1, as hex
 //   logplace <answer>  -> where a 409's answer says to go on ("none")
@@ -60,6 +61,7 @@ static const char *identity_model = "";
 static const char *identity_firmware = "";
 static uint8_t identity_mac[6];
 static bool has_identity_mac = false;
+static long long g_cellular = -1;  // the next compact batch's cellular data; -1: none
 static Record g_extras{};
 static char g_vin[32] = "";
 static const char *g_image = nullptr;  // the next compact batch's image ID
@@ -94,6 +96,17 @@ int main() {
       unsigned c;
       std::scanf("%u", &c);
       g_codec = static_cast<Codec>(c);
+      continue;
+    }
+    if (!std::strcmp(cmd, "promise")) {
+      // promise <from> <minutes> <time> <next_report_min>: covered or not
+      unsigned from, minutes, time, next;
+      std::scanf("%u %u %u %u", &from, &minutes, &time, &next);
+      trackcodec::ReportPromise p;
+      if (minutes != 0)
+        p.promise(from, static_cast<uint16_t>(minutes));
+      std::printf("%s\n", p.covers(time, static_cast<uint16_t>(next)) ? "covered" : "sent");
+      std::fflush(stdout);
       continue;
     }
     if (!std::strcmp(cmd, "tripsum")) {
@@ -287,6 +300,8 @@ int main() {
         std::printf("%.*s", static_cast<int>(base64_encode(raw, n, text)), text);
       }
       std::printf("\n");
+    } else if (!std::strcmp(cmd, "cellular")) {
+      std::scanf("%lld", &g_cellular);
     } else if (!std::strcmp(cmd, "identity")) {
       static char model[64], firmware[64];
       std::scanf("%63s %63s", model, firmware);
@@ -313,6 +328,9 @@ int main() {
       enc.set_identity(identity_model, identity_firmware, has_identity_mac ? identity_mac : nullptr, g_vin);
       enc.set_image(g_image);
       g_image = nullptr;
+      if (g_cellular >= 0)
+        enc.set_cellular_data(static_cast<uint32_t>(g_cellular));
+      g_cellular = -1;
       enc.set_fault_codes(g_codes);
       enc.set_pending_codes(g_pending_read ? g_pending : nullptr);
       identity_model = identity_firmware = "";

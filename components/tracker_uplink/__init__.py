@@ -31,6 +31,8 @@ CONF_TURN_ANGLE = "turn_angle"
 CONF_MIN_TURN_INTERVAL = "min_turn_interval"
 CONF_HEARTBEAT_INTERVAL = "heartbeat_interval"
 CONF_ALTITUDE = "altitude"
+CONF_NEXT_REPORT_ON_STOP = "next_report_on_stop"
+CONF_REPORT_ON_WIFI = "report_on_wifi"
 CONF_FILE_QUEUE_ID = "file_queue_id"
 CONF_TRIP_TRACKER_ID = "trip_tracker_id"
 CONF_ON_KEEP_AWAKE_REQUEST = "on_keep_awake_request"
@@ -72,6 +74,11 @@ UPLINK_SCHEMA = cv.Schema(
         cv.Optional(CONF_HEARTBEAT_INTERVAL, default="15min"): _seconds,
         # Altitude: a byte or two per located record
         cv.Optional(CONF_ALTITUDE, default=True): cv.boolean,
+        # The stop says when the next report comes (the device sleeps after
+        # it), instead of a report of its own before sleeping
+        cv.Optional(CONF_NEXT_REPORT_ON_STOP, default=False): cv.boolean,
+        # A report each time Wi-Fi connects (a wake or an arrival at home)
+        cv.Optional(CONF_REPORT_ON_WIFI, default=False): cv.boolean,
         # The server's answer to a batch asked the device to stay awake (Home
         # Assistant's integration can: the device can't be reached otherwise)
         cv.Optional(CONF_ON_KEEP_AWAKE_REQUEST): automation.validate_automation({}),
@@ -91,6 +98,10 @@ async def new_uplink(config, transport) -> cg.MockObj:
     cg.add(parent.add_listener(var))
     cg.add(var.set_transport(transport))
     cg.add(var.set_altitude(config[CONF_ALTITUDE]))
+    if config[CONF_NEXT_REPORT_ON_STOP]:
+        cg.add(var.set_next_report_on_stop(True))
+    if config[CONF_REPORT_ON_WIFI]:
+        cg.add(var.set_report_on_wifi(True))
     cg.add(var.set_send_interval(config[CONF_SEND_INTERVAL]))
     cg.add(var.set_max_queue(config[CONF_MAX_QUEUE]))
     cg.add(var.set_batch_max(config[CONF_BATCH_MAX]))

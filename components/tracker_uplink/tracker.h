@@ -120,6 +120,22 @@ class Sampler {
   float last_course_{0};
 };
 
+/// A stop that said when the next report comes (the device sleeps after it): whether the report before sleeping
+/// would say no more. Anything queued after the stop clears it.
+class ReportPromise {
+ public:
+  // Sleep a little later than the stop allowed for (a log upload, an update) is still within it
+  static constexpr uint32_t SLACK_S = 300;
+  void promise(uint32_t from, uint16_t minutes) { this->until_ = from + minutes * 60u; }
+  void clear() { this->until_ = 0; }
+  bool covers(uint32_t time, uint16_t next_report_min) const {
+    return this->until_ != 0 && next_report_min != 0 && time + next_report_min * 60u <= this->until_ + SLACK_S;
+  }
+
+ protected:
+  uint32_t until_{0};
+};
+
 /// One car's trips and one uplink's sampling together, as the host tests and
 /// the data simulation use them.
 struct TrackerConfig : TripConfig, SampleConfig {};
