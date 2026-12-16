@@ -334,6 +334,28 @@ inline void uds_finish(const IsoTpBuffer &b, UdsCodes *out) {
 }
 }  // namespace obd_detail
 
+/// The UDS addresses of the modules that answered a request with headers on:
+/// the last byte of each 29-bit answer ID 18DAF1xx, each once, in the order
+/// they answered. Returns how many (at most max).
+inline uint8_t uds_module_addresses(const char *reply, uint8_t *out, uint8_t max) {
+  uint8_t count = 0;
+  for (const char *p = reply; *p != '\0' && count < max; p++) {
+    if (std::strncmp(p, "18DAF1", 6) != 0 || (p != reply && p[-1] != ' ' && p[-1] != '\r' && p[-1] != '\n'))
+      continue;
+    int hi = obd_detail::hex_digit(p[6]);
+    int lo = obd_detail::hex_digit(p[7]);
+    if (hi < 0 || lo < 0 || (p[8] != ' ' && p[8] != '\0' && p[8] != '\r' && p[8] != '\n'))
+      continue;
+    uint8_t address = static_cast<uint8_t>(hi << 4 | lo);
+    bool seen = false;
+    for (uint8_t i = 0; i < count; i++)
+      seen = seen || out[i] == address;
+    if (!seen)
+      out[count++] = address;
+  }
+  return count;
+}
+
 inline void parse_uds_codes(const char *reply, UdsCodes *out) {
   using obd_detail::IsoTpBuffer;
   *out = UdsCodes{};

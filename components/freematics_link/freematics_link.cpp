@@ -55,6 +55,10 @@ static const char *command_text(Command cmd) {
       return "ATH0\r";
     case Command::OBD_HEADERS_ON:
       return "ATH1\r";
+    case Command::OBD_HEADER_ALL:
+      return "ATSHDB33F1\r";
+    case Command::OBD_HEADER_MODULE:
+      return "ATSHDA00F1\r";  // the length; send_() writes the module's address
     case Command::OBD_STATUS_MODULES:
       return "0101\r";
     case Command::OBD_CODES_MODULES:
@@ -281,6 +285,17 @@ void FreematicsLink::send_(Command cmd) {
     static constexpr char HEX[] = "0123456789ABCDEF";
     uint8_t base = static_cast<uint8_t>(this->obd_list_ * 0x20);
     char text[] = {'0', '1', HEX[base >> 4], HEX[base & 0xF], '\r', '\0'};
+    this->write_str(text);
+    this->pending_ = cmd;
+    this->sent_at_ = now_ms();
+    return;
+  }
+#endif
+#ifdef USE_FREEMATICS_OBD
+  if (cmd == Command::OBD_HEADER_MODULE) {
+    static constexpr char HEX[] = "0123456789ABCDEF";
+    uint8_t module = this->obd_make_modules_[this->obd_make_index_];
+    char text[] = {'A', 'T', 'S', 'H', 'D', 'A', HEX[module >> 4], HEX[module & 0xF], 'F', '1', '\r', '\0'};
     this->write_str(text);
     this->pending_ = cmd;
     this->sent_at_ = now_ms();

@@ -237,3 +237,12 @@ def test_uds_fault_codes_by_module(cli):
     )
     assert cli(f"uds {reply}") == ["2 1 11|18DAF111 U0100-00 2F|18DAF111 P0123-45 88"]
     assert cli("uds NO DATA") == ["0 0 00"]
+
+
+def test_uds_module_addresses(cli):
+    # The Volvo's 0101 answer with headers on: each module once, in answer order
+    reply = "18DAF111 06 41 01 00 04 00 00 18DAF110 06 41 01 00 07 E5 00 18DAF111 06 41 01 00 04 00 00"
+    assert cli(f"modules {reply}") == ["11 10"]
+    # 11-bit answers and look-alikes are not UDS module addresses
+    assert cli("modules 7E8 06 41 01 00 04 00 00 X18DAF1105") == [""]
+    assert cli("modules NO DATA") == [""]

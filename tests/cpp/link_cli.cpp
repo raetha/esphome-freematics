@@ -62,6 +62,12 @@ int main() {
       std::printf("%d\n", parse_version(arg.c_str()));
     } else if (cmd == "make") {
       std::printf("%s\n", obd_make(arg.c_str()) == ObdMake::OBD_MAKE_VOLVO ? "volvo" : "other");
+    } else if (cmd == "modules") {
+      uint8_t out[3];
+      uint8_t n = uds_module_addresses(arg.c_str(), out, 3);
+      for (uint8_t k = 0; k < n; k++)
+        std::printf("%s%02X", k == 0 ? "" : " ", out[k]);
+      std::printf("\n");
     } else if (cmd == "uds") {
       UdsCodes u;
       parse_uds_codes(arg.c_str(), &u);
