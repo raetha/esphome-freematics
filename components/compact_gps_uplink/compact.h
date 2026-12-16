@@ -100,6 +100,7 @@ static constexpr uint8_t EXTRA_VIN = 0xCF;              // text (id 15)
 static constexpr uint8_t EXTRA_FAULT_CODES = 0xD0;      // text (id 16)
 static constexpr uint8_t EXTRA_PENDING_CODES = 0xD1;    // text (id 17); empty: none pending
 static constexpr uint8_t EXTRA_PERMANENT_CODES = 0xD6;  // text (id 22); empty: none permanent
+static constexpr uint8_t EXTRA_MAKE_CODES = 0xD7;       // text (id 23): the make's own fault codes; empty: none
 static constexpr uint8_t EXTRA_IMAGE = 0xD2;            // text (id 18): the running image's ID
 static constexpr uint8_t EXTRA_CRASH_SPEED = 0x13;      // 1 byte (id 19)
 static constexpr uint8_t EXTRA_ROLLOVER = 0x14;         // 1 byte (id 20)
@@ -201,6 +202,8 @@ class CompactEncoder {
   void set_pending_codes(const char *codes) { this->pending_codes_ = codes; }
   /// The vehicle's permanent fault codes (service 0A; as the pending ones), for the trip stops added.
   void set_permanent_codes(const char *codes) { this->permanent_codes_ = codes; }
+  /// The make's own fault codes (a manufacturer request; as the pending ones), for the trip stops added.
+  void set_make_codes(const char *codes) { this->make_codes_ = codes; }
   /// The running firmware image's ID (hex, the start of its ELF SHA-256), sent
   /// with the identity: Home Assistant matches it to an image it offers.
   void set_image(const char *image) { this->image_ = image; }
@@ -214,7 +217,7 @@ class CompactEncoder {
 
   /// Add a record of the given kind. Returns false, writing nothing, when it doesn't fit.
   bool add(const Record &r, CompactKind kind) {
-    uint8_t tmp[96 + 7 * (2 + EXTRA_TEXT_MAX)];  // every text extra at its longest
+    uint8_t tmp[96 + 8 * (2 + EXTRA_TEXT_MAX)];  // every text extra at its longest
     size_t n = 1;
     uint8_t flags = kind & 0x03;
     // Records are in time order; a clock that stepped back counts as no time.
@@ -316,8 +319,10 @@ class CompactEncoder {
       add_text(EXTRA_FAULT_CODES, this->fault_codes_);
     if (kind == COMPACT_STOP)
       add_text(EXTRA_PENDING_CODES, this->pending_codes_, true);  // empty says none are pending any more
-    if (kind == COMPACT_STOP)
+    if (kind == COMPACT_STOP) {
       add_text(EXTRA_PERMANENT_CODES, this->permanent_codes_, true);
+      add_text(EXTRA_MAKE_CODES, this->make_codes_, true);
+    }
     bool identity = false;
     for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_},
                              std::pair{EXTRA_VIN, this->vin_}, std::pair{EXTRA_IMAGE, this->image_}}) {
@@ -383,6 +388,7 @@ class CompactEncoder {
   const char *fault_codes_{nullptr};
   const char *pending_codes_{nullptr};
   const char *permanent_codes_{nullptr};
+  const char *make_codes_{nullptr};
   bool identity_added_{false};
   bool has_cellular_data_{false};
   uint32_t cellular_data_{0};

@@ -73,15 +73,19 @@ def run(tmp_path_factory):
         check=True,
     )
 
-    def run(*lines: str) -> dict[str, int]:
+    def run(*lines: str) -> dict:
         out = subprocess.run(
             [str(exe)],
             input="\n".join(lines) + "\n",
             capture_output=True,
             text=True,
             check=True,
-        ).stdout
-        return {k: int(v) for k, v in (item.split("=") for item in out.split())}
+        ).stdout.splitlines()
+        totals: dict = {
+            k: int(v) for k, v in (item.split("=") for item in out[0].split())
+        }
+        totals["flows"] = [line.split()[1:] for line in out[1:]]
+        return totals
 
     return run
 
@@ -145,3 +149,32 @@ def test_more_connections_than_it_follows(run):
     lines.append(tcp(True, 1000, SYN, port=40001))  # its flow was dropped: taken as new
     t = run(*lines)
     assert t["connects"] == 12 and t["resent"] == 0
+
+
+def test_a_repeat_cut_differently_counts_its_overlap(run):
+    t = run(
+        tcp(True, 1000, SYN),
+        tcp(False, 5000, SYN | ACK),
+        tcp(False, 5001, PSH | ACK, 1000),
+        tcp(False, 5001, PSH | ACK, 1400),  # the server sends it again, with 400 more
+        tcp(True, 1001, ACK),
+    )
+    assert t["received_twice"] == 1 and t["received_twice_bytes"] == 1000
+    # port, then in: packets, IP bytes, data, data again, span; out: the same
+    assert t["flows"] == [
+        [
+            "443",
+            "in",
+            "3",
+            str(40 + 1040 + 1440),
+            "2400",
+            "1000",
+            "1401",
+            "out",
+            "2",
+            "80",
+            "0",
+            "0",
+            "1",
+        ]
+    ]

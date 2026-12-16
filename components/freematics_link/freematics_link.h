@@ -61,6 +61,8 @@ enum class Command : uint8_t {
   OBD_MODULE_VOLTAGE,  // 0142: the control module's voltage, the car's own battery reading
   OBD_STATUS_MODULES,  // 0101 with headers on: which modules answer, logged
   OBD_CODES_MODULES,   // 03 with headers on: which modules keep stored codes, logged
+  // Manufacturer requests, read-only, only for a make the VIN identifies (obd_parse.h's obd_make)
+  OBD_MAKE_CODES_MODULES,  // UDS 19 02 FF with headers on (Volvo): every code each module keeps
 #endif
 };
 
@@ -155,6 +157,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void set_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
   void set_pending_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
   void set_permanent_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->permanent_fault_codes_ = s; }
+  void set_make_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->make_fault_codes_ = s; }
 #endif
   /// One pass of standard OBD-II requests, one at a time, a second apart: the
   /// VIN after a power-on, the supported-PID lists for a new car, then the
@@ -201,6 +204,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void obd_send_next_();
   void obd_check_done_();
   void compare_voltage_(float car);
+  void obd_make_codes_(const char *reply);
   void obd_answer_(Command cmd, const char *reply);
   void obd_stop_(const char *why, const char *reply);
   bool obd_wants_status_() const;
@@ -298,6 +302,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_MODULE_VOLTAGE,
     OBD_STEP_MODULES_STATUS,
     OBD_STEP_MODULES_CODES,
+    OBD_STEP_MODULES_MAKE,
     OBD_STEP_MODULES_OFF,
     OBD_STEP_STATUS,
     OBD_STEP_CODES,
@@ -336,6 +341,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *fault_codes_{nullptr};
   text_sensor::TextSensor *pending_fault_codes_{nullptr};
   text_sensor::TextSensor *permanent_fault_codes_{nullptr};
+  text_sensor::TextSensor *make_fault_codes_{nullptr};
 #endif
   float obd_min_voltage_{9.0f};
   float obd_on_voltage_{13.2f};

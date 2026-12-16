@@ -267,6 +267,7 @@ void ModemSupervisor::open_session_(uint32_t now) {
   if (this->session_open_)
     return;
   this->session_start_ = traffic_counter.totals();
+  this->session_tick_ = traffic_counter.tick();
   this->session_began_ = now;
   this->session_open_ = true;
 }
@@ -286,6 +287,17 @@ void ModemSupervisor::close_session_(uint32_t now, const char *why) {
            d.connects, d.resent, kb(d.resent_bytes, resent, sizeof(resent)), d.received_twice,
            kb(d.received_twice_bytes, twice, sizeof(twice)), kb(d.udp_out, udp_out, sizeof(udp_out)),
            kb(d.udp_in, udp_in, sizeof(udp_in)));
+  // Each connection of the session: what came in against what was new, to see where a connection's bytes go
+  uint32_t since = this->session_tick_;
+  traffic_counter.each_flow([since](const modemsup::TrafficCounter::Flow &f) {
+    if (static_cast<int32_t>(f.first_used - since) <= 0)
+      return;
+    ESP_LOGI(TAG,
+             "  TCP with port %u: in %u packets, %" PRIu32 " B (data %" PRIu32 " B, %" PRIu32 " B of it again, %" PRIu32
+             " B new); out %u packets, %" PRIu32 " B (data %" PRIu32 " B, %" PRIu32 " B again)",
+             f.remote_port, f.in.packets, f.in.ip_bytes, f.in.payload, f.in.again,
+             f.in.valid ? f.in.end - f.in.first : 0, f.out.packets, f.out.ip_bytes, f.out.payload, f.out.again);
+  });
 }
 
 void ModemSupervisor::on_shutdown() {

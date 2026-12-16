@@ -39,6 +39,7 @@ CONF_VIN = "vin"
 CONF_FAULT_CODES = "fault_codes"
 CONF_PENDING_FAULT_CODES = "pending_fault_codes"
 CONF_PERMANENT_FAULT_CODES = "permanent_fault_codes"
+CONF_MAKE_FAULT_CODES = "manufacturer_fault_codes"
 
 # The vehicle's values (OBD or any other source), sent with each trip's stop:
 # the latest of each, as the uplinks' protocols carry them.
@@ -54,6 +55,7 @@ VEHICLE_SCHEMA = cv.Schema(
         cv.Optional(CONF_FAULT_CODES): cv.use_id(text_sensor.TextSensor),
         cv.Optional(CONF_PENDING_FAULT_CODES): cv.use_id(text_sensor.TextSensor),
         cv.Optional(CONF_PERMANENT_FAULT_CODES): cv.use_id(text_sensor.TextSensor),
+        cv.Optional(CONF_MAKE_FAULT_CODES): cv.use_id(text_sensor.TextSensor),
     }
 )
 
@@ -154,6 +156,7 @@ async def to_code(config):
         CONF_FAULT_CODES,
         CONF_PENDING_FAULT_CODES,
         CONF_PERMANENT_FAULT_CODES,
+        CONF_MAKE_FAULT_CODES,
     ):
         if key in vehicle:
             setter = getattr(var, f"set_{key}")

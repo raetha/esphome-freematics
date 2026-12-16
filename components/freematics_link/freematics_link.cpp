@@ -59,6 +59,8 @@ static const char *command_text(Command cmd) {
       return "0101\r";
     case Command::OBD_CODES_MODULES:
       return "03\r";
+    case Command::OBD_MAKE_CODES_MODULES:
+      return "1902FF\r";
     case Command::OBD_STATUS:
       return "0101\r";
     case Command::OBD_FUEL:

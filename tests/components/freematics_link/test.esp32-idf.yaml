@@ -85,6 +85,10 @@ text_sensor:
       name: Fault codes
     pending_fault_codes:
       name: Pending fault codes
+    permanent_fault_codes:
+      name: Permanent fault codes
+    manufacturer_fault_codes:
+      name: Manufacturer fault codes
 
 time:
   - platform: freematics_link

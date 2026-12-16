@@ -177,7 +177,7 @@ class CompactGpsTransport final : public Transport {
     this->mac_ = mac;
   }
   void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes,
-                        const char *permanent_codes) override;
+                        const char *permanent_codes, const char *make_codes) override;
 #ifdef USE_COMPACT_GPS_FIRMWARE
   UpdateWanted update_wanted() const { return this->update_wanted_; }
   bool firmware_wanted() const { return this->update_wanted_ != UpdateWanted::NONE; }
@@ -214,6 +214,7 @@ class CompactGpsTransport final : public Transport {
   const char *fault_codes_{""};
   const char *pending_codes_{nullptr};
   const char *permanent_codes_{nullptr};
+  const char *make_codes_{nullptr};
   bool identity_in_flight_{false};
 #ifdef USE_FILE_LOGGER
   // Home Assistant's local address, asked for once a start, when a log upload

@@ -216,3 +216,24 @@ def test_device_id(cli):
     assert cli(
         "devid 7c:9e:bd:fa:85:0c", "devid 00:00:00:00:00:00", "devid ff:ff:ff:ff:ff:ff"
     ) == ["UCFLV2Y1", "00000000", "VVVVVVVV"]
+
+
+def test_obd_make_from_vin(cli):
+    assert cli("make YV4H60DW9P0000000", "make JF2SKAJC0LH000000", "make YV") == [
+        "volvo",
+        "other",
+        "other",
+    ]
+
+
+def test_uds_fault_codes_by_module(cli):
+    # A single frame from one module, a first and consecutive frame from another,
+    # and a refusal from a third
+    reply = (
+        "18DAF110 03 59 02 FF\\r"
+        "18DAF111 10 0B 59 02 FF C1 00 00\\r"
+        "18DAF111 21 2F 01 23 45 88 00 00\\r"
+        "18DAF112 03 7F 19 11"
+    )
+    assert cli(f"uds {reply}") == ["2 1 11|18DAF111 U0100-00 2F|18DAF111 P0123-45 88"]
+    assert cli("uds NO DATA") == ["0 0 00"]

@@ -100,6 +100,43 @@ void FreematicsLink::obd_allow_again() {
   ESP_LOGI(TAG, "OBD: requests allowed again (an error answer stopped them during the last trip)");
 }
 
+// UDS ReadDTCInformation (19 02 FF) answers, by module: every code each keeps, emissions or not, with its status
+// byte. Published: the codes confirmed, pending or lighting a warning (status bits 3, 2, 7); the log has them all.
+void FreematicsLink::obd_make_codes_(const char *reply) {
+  ESP_LOGI(TAG, "OBD: Volvo fault codes by module (CAN ID, then the answer): %s", reply);
+#ifdef USE_TEXT_SENSOR
+  static constexpr uint8_t SHOWN = 0x80 | 0x08 | 0x04;
+  ::freematics::UdsCodes u;  // once a start: on the stack, not held
+  ::freematics::parse_uds_codes(reply, &u);
+  if (u.modules == 0) {
+    if (u.negative != 0) {
+      ESP_LOGI(TAG, "OBD: Volvo fault codes: refused by %u module(s) (reason %02X)", u.negative, u.last_refusal);
+    } else {
+      ESP_LOGI(TAG, "OBD: Volvo fault codes: no module answered");
+    }
+    return;  // nothing known: the sensor keeps its value
+  }
+  char text[64] = "";
+  size_t pos = 0;
+  for (uint8_t i = 0; i < u.count; i++) {
+    const ::freematics::UdsCode &c = u.codes[i];
+    char code[6];
+    ::freematics::obd_code_text(c.code, code);
+    ESP_LOGI(TAG, "OBD: Volvo fault code %s-%02X from %08" PRIX32 ", status %02X", code, c.failure_type, c.can_id,
+             c.status);
+    if ((c.status & SHOWN) == 0 || std::strstr(text, code) != nullptr)
+      continue;
+    if (pos != 0 && pos + 1 < sizeof(text))
+      text[pos++] = ' ';
+    for (const char *s = code; *s != '\0' && pos + 1 < sizeof(text); s++)
+      text[pos++] = *s;
+    text[pos] = '\0';
+  }
+  ESP_LOGI(TAG, "OBD: Volvo fault codes: %s (%u module(s))", pos == 0 ? LOG_STR_LITERAL("none") : text, u.modules);
+  this->make_fault_codes_->publish_state(text);
+#endif
+}
+
 void FreematicsLink::obd_release_bus() {
   if (!this->obd_ready_ || this->reset_pin_ == nullptr || this->state_ != State::RUNNING ||
       this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->pending_ != Command::NONE)
@@ -164,7 +201,7 @@ void FreematicsLink::obd_send_next_() {
     // Headers left on by a pass cut short: off first, or answers don't parse
     if (this->obd_headers_on_ && this->obd_pass_ != ObdStep::OBD_STEP_IDLE &&
         this->obd_pass_ != ObdStep::OBD_STEP_MODULES_STATUS && this->obd_pass_ != ObdStep::OBD_STEP_MODULES_CODES &&
-        this->obd_pass_ != ObdStep::OBD_STEP_MODULES_OFF) {
+        this->obd_pass_ != ObdStep::OBD_STEP_MODULES_MAKE && this->obd_pass_ != ObdStep::OBD_STEP_MODULES_OFF) {
       this->send_(Command::OBD_HEADERS_OFF);
       return;
     }
@@ -221,9 +258,20 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::OBD_STATUS_MODULES);
         return;
       case ObdStep::OBD_STEP_MODULES_CODES:
-        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_OFF;
+        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_MAKE;
         this->send_(Command::OBD_CODES_MODULES);
         return;
+      case ObdStep::OBD_STEP_MODULES_MAKE:
+        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_OFF;
+#ifdef USE_TEXT_SENSOR
+        // The make's own fault codes, once a start like the logs by module: only for a make the VIN identifies
+        if (this->make_fault_codes_ != nullptr &&
+            ::freematics::obd_make(this->obd_car_.vin) == ::freematics::ObdMake::OBD_MAKE_VOLVO) {
+          this->send_(Command::OBD_MAKE_CODES_MODULES);
+          return;
+        }
+#endif
+        continue;
       case ObdStep::OBD_STEP_MODULES_OFF:
         this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
         this->send_(Command::OBD_HEADERS_OFF);
@@ -369,6 +417,10 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     if (cmd == Command::OBD_PROTOCOL)
       this->obd_ready_ = true;
     this->obd_next_at_ = now_ms();
+    return;
+  }
+  if (cmd == Command::OBD_MAKE_CODES_MODULES) {
+    this->obd_make_codes_(reply);
     return;
   }
   if (cmd == Command::OBD_STATUS_MODULES || cmd == Command::OBD_CODES_MODULES) {

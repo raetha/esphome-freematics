@@ -86,6 +86,7 @@ class ModemSupervisor final : public Component {
 #ifdef USE_MODEM_TRAFFIC
   modemsup::TrafficTotals session_start_{};
   uint32_t session_began_{0};
+  uint32_t session_tick_{0};  // the counter's tick() when the session began: its connections are newer
   bool session_open_{false};
 #endif
 };

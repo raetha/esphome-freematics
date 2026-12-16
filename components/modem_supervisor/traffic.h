@@ -51,12 +51,43 @@ struct TrafficTotals {
 
 class TrafficCounter {
  public:
+  /// One direction of a TCP connection, for the log: what it carried and how much of it came twice.
+  struct FlowSide {
+    uint32_t first;     // the first sequence number seen
+    uint32_t end;       // the end of the highest sequence seen
+    uint32_t ip_bytes;  // every packet, acknowledgements included, headers included
+    uint32_t payload;   // data bytes in segments, repeats included
+    uint32_t again;     // data bytes that had come before (whole or partly repeated segments)
+    uint16_t packets;
+    bool valid;
+  };
+  /// A TCP connection, seen from here.
+  struct Flow {
+    uint32_t remote_ip;
+    uint32_t last_used;
+    uint32_t first_used;  // tick() when it was first seen
+    uint16_t remote_port;
+    uint16_t local_port;
+    FlowSide out;
+    FlowSide in;
+  };
+
   // The headers a packet needs to be classified: IPv4 with options, then TCP's first 20 bytes
   static constexpr size_t HEADER_BYTES = 80;
 
   // ip: the packet's first bytes, avail of them (up to HEADER_BYTES); total: its whole length
   void outbound(const uint8_t *ip, size_t avail, uint32_t total) { this->count_(ip, avail, total, true); }
   void inbound(const uint8_t *ip, size_t avail, uint32_t total) { this->count_(ip, avail, total, false); }
+
+  /// A count of TCP packets seen so far: a connection first seen at or after a value taken earlier is newer.
+  uint32_t tick() const { return this->tick_; }
+  /// Each TCP connection followed (the last few), to log. Read only while nothing is sent (the link down).
+  template<typename F> void each_flow(F f) const {
+    for (const Flow &fl : this->flows_) {
+      if (fl.last_used != 0)
+        f(fl);
+    }
+  }
 
   TrafficTotals totals() const {
     TrafficTotals t;
@@ -83,18 +114,6 @@ class TrafficCounter {
   static constexpr uint8_t TCP_SYN = 0x02;
   static constexpr uint8_t TCP_ACK = 0x10;
   static constexpr size_t FLOWS = 8;
-
-  // A TCP connection, seen from here: the end of the highest sequence each side has sent
-  struct Flow {
-    uint32_t remote_ip;
-    uint32_t sent_end;
-    uint32_t received_end;
-    uint32_t last_used;
-    uint16_t remote_port;
-    uint16_t local_port;
-    bool sent_valid;
-    bool received_valid;
-  };
 
   static void add(std::atomic<uint32_t> &total, uint32_t n) { total.fetch_add(n, std::memory_order_relaxed); }
   static uint32_t be32(const uint8_t *p) {
@@ -126,32 +145,54 @@ class TrafficCounter {
     const uint8_t flags = tcp[13];
     const uint32_t seg_len =
         ip_len - static_cast<uint32_t>(ihl + doff) + ((flags & TCP_SYN) ? 1 : 0) + ((flags & TCP_FIN) ? 1 : 0);
-    if (seg_len == 0)
-      return;  // a bare acknowledgement: nothing to send again
+    const uint32_t payload = ip_len - static_cast<uint32_t>(ihl + doff);
     const uint32_t remote_ip = be32(out ? ip + 16 : ip + 12);
     const uint16_t remote_port = be16(out ? tcp + 2 : tcp);
     const uint16_t local_port = be16(out ? tcp : tcp + 2);
-    const uint32_t end = be32(tcp + 4) + seg_len;
+    const uint32_t seq = be32(tcp + 4);
+    const uint32_t end = seq + seg_len;
 
     const bool opening = (flags & TCP_SYN) != 0 && (flags & TCP_ACK) == 0;
     Flow *flow = this->find_(remote_ip, remote_port, local_port);
-    if (flow == nullptr || (out && opening && flow->sent_valid && end != flow->sent_end)) {
+    if (flow == nullptr && seg_len == 0)
+      return;  // an acknowledgement on a connection not followed
+    this->tick_++;
+    if (flow == nullptr || (out && opening && flow->out.valid && end != flow->out.end)) {
       // A new connection, or one reusing the ports of an old one
       flow = flow != nullptr ? flow : this->oldest_();
-      *flow = Flow{remote_ip, 0, 0, 0, remote_port, local_port, false, false};
+      *flow = Flow{};
+      flow->remote_ip = remote_ip;
+      flow->remote_port = remote_port;
+      flow->local_port = local_port;
+      flow->first_used = this->tick_;
     }
-    flow->last_used = ++this->tick_;
-    uint32_t &seen = out ? flow->sent_end : flow->received_end;
-    bool &valid = out ? flow->sent_valid : flow->received_valid;
-    if (valid && static_cast<int32_t>(end - seen) <= 0) {
+    flow->last_used = this->tick_;
+    FlowSide &side = out ? flow->out : flow->in;
+    side.ip_bytes += total;
+    side.packets++;
+    if (seg_len == 0)
+      return;  // a bare acknowledgement: nothing to send again
+    side.payload += payload;
+    if (side.valid && static_cast<int32_t>(end - side.end) <= 0) {
+      // All of it came before
+      side.again += payload;
       add(out ? this->resent_ : this->received_twice_, 1);
       add(out ? this->resent_bytes_ : this->received_twice_bytes_, total);
       return;
     }
+    if (side.valid && static_cast<int32_t>(side.end - seq) > 0) {
+      // Part of it came before: a repeat cut differently
+      uint32_t overlap = side.end - seq;
+      side.again += overlap < payload ? overlap : payload;
+      add(out ? this->resent_ : this->received_twice_, 1);
+      add(out ? this->resent_bytes_ : this->received_twice_bytes_, overlap < payload ? overlap : payload);
+    }
     if (out && opening)
       add(this->connects_, 1);
-    seen = end;
-    valid = true;
+    if (!side.valid)
+      side.first = seq;
+    side.end = end;
+    side.valid = true;
   }
 
   Flow *find_(uint32_t remote_ip, uint16_t remote_port, uint16_t local_port) {

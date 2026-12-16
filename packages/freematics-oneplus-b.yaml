@@ -91,6 +91,17 @@ esp32:
       # cellular connection that comes up (or half comes up) replaces Wi-Fi's
       # for good, and names stop resolving over Wi-Fi.
       CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF: y
+      # Memory (2026-12-15): TLS takes its 16 KB receive and 4 KB send buffers
+      # only while it has data to move, not for the whole life of a kept
+      # connection, and drops its set-up data once connected; Wi-Fi keeps 6
+      # receive buffers instead of 10 (about 6 KB) and holds at most 16 send
+      # buffers instead of 32, so a stalled link (weak Wi-Fi during a log
+      # upload) can tie up about 25 KB, not 50. Throughput is ample for this.
+      CONFIG_MBEDTLS_DYNAMIC_BUFFER: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT: y
+      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: "6"
+      CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM: "16"
 
 logger:
   level: ${logger_level}
