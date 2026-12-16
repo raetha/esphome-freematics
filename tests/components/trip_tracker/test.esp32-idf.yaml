@@ -20,8 +20,9 @@ i2c:
   sda: GPIO21
   scl: GPIO22
 
-icm426xx:
-  id: imu
+motion:
+  - platform: icm426xx
+    id: imu
 
 crash_detection:
   id: crash

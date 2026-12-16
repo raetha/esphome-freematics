@@ -16,7 +16,7 @@ from esphome.types import ConfigType
 
 DOMAIN = "crash_detection"
 CODEOWNERS = ["@raetha"]
-DEPENDENCIES = ["icm426xx"]
+DEPENDENCIES = ["motion"]
 
 CONF_CRASH_DETECTION_ID = "crash_detection_id"
 CONF_IMU_ID = "imu_id"

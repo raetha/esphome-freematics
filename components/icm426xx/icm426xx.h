@@ -5,29 +5,26 @@
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 #include "esphome/components/i2c/i2c.h"
+#include "esphome/components/motion/motion_component.h"
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
-#ifdef USE_SENSOR
-#include "esphome/components/sensor/sensor.h"
-#endif
 
-#include "motion.h"
+#include "movement.h"
 
 namespace esphome::icm426xx {
 
 /// TDK's ICM-426xx motion sensors (the ICM-42627 so far: others are refused by
-/// their WHO_AM_I until someone tests them). Awake, the accelerometer, and the
-/// gyroscope while something wants it, stream 100 samples a second through the
-/// chip's FIFO: a motion binary sensor is on while the device is being moved,
-/// sensors report acceleration, rotation and the chip's temperature, and
-/// listeners get every sample. Before deep sleep, arm_wake() leaves it in
-/// low-power wake-on-motion, which woke_by_motion() reads after the next start.
-class ICM426xx : public PollingComponent, public i2c::I2CDevice {
+/// their WHO_AM_I until someone tests them), as a `motion` platform. Awake, the
+/// accelerometer, and the gyroscope while something wants it, stream 100 samples
+/// a second through the chip's FIFO: `motion` takes the latest at each update, a
+/// movement binary sensor is on while the device is being moved, and listeners
+/// get every sample, in `motion`'s axes. Before deep sleep, arm_wake() leaves it
+/// in low-power wake-on-motion, which woke_by_motion() reads after the next start.
+class ICM426xx final : public motion::MotionComponent, public i2c::I2CDevice {
  public:
   void setup() override;
   void loop() override;
-  void update() override;
   void dump_config() override;
 
   void set_motion_threshold(float g) { this->motion_g_ = g; }
@@ -35,25 +32,11 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
 #ifdef USE_BINARY_SENSOR
   void set_motion_binary_sensor(binary_sensor::BinarySensor *s) { this->motion_sensor_ = s; }
 #endif
-#ifdef USE_SENSOR
-  void set_temperature_sensor(sensor::Sensor *s) { this->temperature_sensor_ = s; }
-  void set_accel_sensors(sensor::Sensor *x, sensor::Sensor *y, sensor::Sensor *z) {
-    this->accel_sensors_[0] = x;
-    this->accel_sensors_[1] = y;
-    this->accel_sensors_[2] = z;
-  }
-  /// Gyroscope sensors keep the gyroscope on whenever the sensor streams.
-  void set_gyro_sensors(sensor::Sensor *x, sensor::Sensor *y, sensor::Sensor *z) {
-    this->gyro_sensors_[0] = x;
-    this->gyro_sensors_[1] = y;
-    this->gyro_sensors_[2] = z;
-    this->gyro_always_ = x != nullptr || y != nullptr || z != nullptr;
-  }
-#endif
 
-  /// Every sample, 100 a second: acceleration (g) and, while the gyroscope is
-  /// on, rotation (degrees a second; nullptr while it's off). clipped: an
-  /// acceleration axis reached the end of the range (+-16 g).
+  /// Every sample, 100 a second, in `motion`'s axes (its axis map and
+  /// calibration): acceleration (g) and, while the gyroscope is on, rotation
+  /// (degrees a second; nullptr while it's off). clipped: an acceleration axis
+  /// reached the end of the range (+-16 g).
   template<typename F> void add_on_sample_callback(F &&callback) {
     this->sample_callbacks_.add(std::forward<F>(callback));
   }
@@ -75,6 +58,9 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
   bool wake_armed() const { return this->wake_state_ == WakeState::WAKE_STATE_ARMED; }
 
  protected:
+  bool update_data(motion::MotionData &data) override;
+  void map_sample_(movement::Sample &out, const movement::Sample &in) const;
+  bool gyro_wanted_() const;
   bool detect_();
   bool start_();
   bool stream_();
@@ -85,19 +71,14 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
 
   enum class WakeState : uint8_t { WAKE_STATE_NONE, WAKE_STATE_ARMING, WAKE_STATE_ARMED, WAKE_STATE_FAILED };
 
-  CallbackManager<void(const motion::Sample &, const motion::Sample *, bool)> sample_callbacks_;
+  CallbackManager<void(const movement::Sample &, const movement::Sample *, bool)> sample_callbacks_;
   std::unique_ptr<uint8_t[]> fifo_;  // NOLINT(cppcoreguidelines-avoid-c-arrays)
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *motion_sensor_{nullptr};
 #endif
-#ifdef USE_SENSOR
-  sensor::Sensor *temperature_sensor_{nullptr};
-  sensor::Sensor *accel_sensors_[3]{};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  sensor::Sensor *gyro_sensors_[3]{};   // NOLINT(cppcoreguidelines-avoid-c-arrays)
-#endif
-  motion::Sample last_accel_{NAN, NAN, NAN};
-  motion::Sample last_gyro_{NAN, NAN, NAN};
-  motion::Analyzer analyzer_;
+  movement::Sample last_accel_{NAN, NAN, NAN};
+  movement::Sample last_gyro_{NAN, NAN, NAN};
+  movement::Analyzer analyzer_;
   float motion_g_{0.1f};
   uint32_t motion_hold_ms_{10000};
   uint32_t last_motion_ms_{0};
@@ -110,12 +91,11 @@ class ICM426xx : public PollingComponent, public i2c::I2CDevice {
   bool started_{false};  // the first loop() has started streaming
   bool streaming_{false};
   bool woke_moving_{false};
-  bool gyro_always_{false};     // gyroscope sensors are configured
   bool gyro_requested_{false};  // a listener wants the gyroscope
   bool gyro_on_{false};         // the gyroscope streams now
 };
 
-template<typename... Ts> class ArmWakeAction : public Action<Ts...>, public Parented<ICM426xx> {
+template<typename... Ts> class ArmWakeAction final : public Action<Ts...>, public Parented<ICM426xx> {
  public:
   TEMPLATABLE_VALUE(float, threshold)
   void play(const Ts &...x) override { this->parent_->arm_wake(this->threshold_.value(x...)); }

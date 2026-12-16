@@ -14,7 +14,7 @@
 | `components/compact_gps_uplink/` | An uplink to Home Assistant's Compact GPS Tracker integration: compact batches to its webhook (ESP-IDF's HTTP client in a task of its own), and its requests (log upload and clear, restart, firmware updates); `compact.h` is the format |
 
 `record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
-| `components/icm426xx/` | The motion sensor: movement, acceleration, rotation and temperature, every sample to listeners, and wake-on-motion before deep sleep; `motion.h` is plain C++, tested on the host |
+| `components/icm426xx/` | The motion sensor, a platform of ESPHome's `motion` (`motion: - platform: icm426xx`: acceleration and rotation through `motion`'s sensors, axis map and calibration), with the chip's temperature, a movement binary sensor, every sample to listeners in `motion`'s axes, and wake-on-motion before deep sleep; `movement.h` is plain C++, tested on the host |
 | `components/crash_detection/` | Crashes (8 km/h within 150 ms) and rollovers from the motion sensor's samples, armed during trips; `crash.h` is plain C++, tested on the host |
 | `components/sd_card/`, `components/file_queue/`, `components/file_logger/` | Generic: the microSD card, a fixed-record file queue that survives resets, the log written to a file (read by an uploader) |
 | `examples/` | A complete device config per configuration, pasteable on its own: packages and components come from GitHub (`url:`, `github://`), never `!include`. CI builds each from the checkout instead (`scripts/localize.py`) with `examples/secrets.example.yaml` |
