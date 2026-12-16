@@ -88,7 +88,7 @@ sensor:
       internal: ${ api_entities_internal | default(true) }
     fault_count:
       id: obd_fault_count
-      name: Fault codes stored
+      name: OBD fault codes stored
       internal: ${ api_entities_internal | default(true) }
 
 binary_sensor:
@@ -106,15 +106,15 @@ text_sensor:
       internal: ${ api_entities_internal | default(true) }
     fault_codes:
       id: obd_fault_codes
-      name: Fault codes
+      name: OBD fault codes
       internal: ${ api_entities_internal | default(true) }
     pending_fault_codes:
       id: obd_pending_codes
-      name: Pending fault codes
+      name: OBD pending fault codes
       internal: ${ api_entities_internal | default(true) }
     permanent_fault_codes:
       id: obd_permanent_codes
-      name: Permanent fault codes
+      name: OBD permanent fault codes
       internal: ${ api_entities_internal | default(true) }
     manufacturer_fault_codes:
       id: obd_make_codes
