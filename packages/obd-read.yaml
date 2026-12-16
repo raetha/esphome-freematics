@@ -49,7 +49,7 @@
 # Home Assistant integration (trip_tracker's vehicle: below).
 
 substitutions:
-  obd_read_interval: "300"      # s: a reading this often during a trip (the first comes a minute in)
+  obd_read_interval: "60"       # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last minute of driving
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
   # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
   # answer first, so one request most times), as a scan tool finds it. Or set
@@ -168,12 +168,18 @@ interval:
           // check's "stopped" or "off" isn't taken (a glitch while driving)
           uint32_t fix_ms = id(trips).last_fix_ms();
           bool gps_driving = fix_ms != 0 && now - fix_ms < 10 * 1000u && id(trips).last_fix().speed_kmh >= 20;
+          if (gps_driving && id(obd_car_off)) {
+            // Switched off at a stop, then on again without the trip ending (a short stop): ask it again
+            id(obd_car_off) = false;
+            id(trips).set_vehicle_still(false);
+            ESP_LOGI("obd", "OBD: driving again after the car was switched off: reading it again");
+          }
           // A check's answer: what the car says about standing still
           const auto &check = id(coproc_link).obd_check_result();
           if (check.count != id(obd_checks_seen)) {
             id(obd_checks_seen) = check.count;
             if (gps_driving) {
-              ESP_LOGI("obd", "OBD check ignored: GPS says the car is driving");
+              ESP_LOGD("obd", "OBD check ignored: GPS says the car is driving");
             } else if (check.off()) {
               id(obd_car_off) = true;  // not asked again this trip
               id(trips).set_vehicle_still(true);

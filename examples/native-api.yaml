@@ -62,7 +62,7 @@ substitutions:
   # sd_log_max_size: 1MB      # two files at most: 2 MB
 
   # The car's own values over OBD-II (obd-read.yaml): to use it, uncomment it under packages: below
-  # obd_read_interval: "300"      # s: a reading this often during a trip (the first comes a minute in)
+  # obd_read_interval: "60"       # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last minute of driving
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
   # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
   # answer first, so one request most times), as a scan tool finds it. Or set

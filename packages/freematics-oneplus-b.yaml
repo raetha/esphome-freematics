@@ -95,6 +95,13 @@ esp32:
 logger:
   level: ${logger_level}
   baud_rate: 115200
+  # Away from home every search for a known Wi-Fi network fails, at about ten
+  # lines a search (a day's drives logged some 2,500): ESPHome's Wi-Fi logs only
+  # errors. Wi-Fi coming up and going down is logged by the Wi-Fi first
+  # package (wifi_first) instead.
+  logs:
+    wifi: ERROR
+    wifi_esp32: ERROR
 
 # Both set the same system clock. GPS time is free and checked every minute once
 # there's a fix; SNTP covers the time before the first fix, at boot and then

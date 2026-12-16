@@ -259,9 +259,14 @@ void TrackerUplink::report_on_wifi_join_(uint32_t now) {
   uint32_t unix;
   if (!this->parent_->now(&unix))
     return;  // once the clock is set
-  Record r = this->base_record_(unix, Decision::HEARTBEAT);
+  // During a trip (arriving home), a position on the way: a heartbeat says parked, which would end the trip
+  bool moving = this->parent_->is_moving();
   uint32_t fix_ms = this->parent_->last_fix_ms();
-  if (fix_ms != 0 && now - fix_ms < 10000)
+  bool fresh = fix_ms != 0 && now - fix_ms < 10000;
+  if (moving && !fresh)
+    return;  // once there's a fix to send
+  Record r = this->base_record_(unix, moving ? Decision::RECORD : Decision::HEARTBEAT);
+  if (fresh)
     this->set_location_(r, this->parent_->last_fix());
   this->enqueue_(r);
   this->sampler_.recorded(unix);

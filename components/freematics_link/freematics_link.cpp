@@ -321,7 +321,7 @@ void FreematicsLink::loop() {
 #endif
 #ifdef USE_FREEMATICS_OBD
       } else if (cmd >= Command::OBD_ECHO_OFF) {
-        ESP_LOGI(TAG, "OBD: reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
+        ESP_LOGD(TAG, "OBD: reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);
 #endif
       } else {
         ESP_LOGD(TAG, "Reply to %.*s: %s", command_len(cmd), command_text(cmd), this->rx_);

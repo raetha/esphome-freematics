@@ -22,6 +22,9 @@ static const char *const TAG = "freematics_link";
 // Timing uses the loop's start time, as ESPHome asks of components.
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
+// Below this, the car's own module voltage (0142) says it is switched off
+static constexpr float OBD_CAR_OFF_VOLTS = 6.0f;
+
 // Whether the car may be asked now (quiet: say why not only at debug level).
 bool FreematicsLink::obd_can_ask_(bool quiet) {
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
@@ -103,6 +106,9 @@ void FreematicsLink::obd_release_bus() {
     return;  // nothing set up, or busy: tried again at the next call
   ESP_LOGI(TAG, "OBD: trip over; resetting the co-processor so it leaves the car's bus");
   this->reset_skipped_ = false;
+  // Asked who it is again before the GNSS is switched on: a second after a reset it isn't always ready
+  this->identified_ = false;
+  this->identify_tries_ = 0;
   this->reset_pin_->digital_write(false);
   this->state_ = State::RESETTING;
   this->state_since_ = now_ms();
@@ -126,12 +132,17 @@ void FreematicsLink::obd_check_done_() {
   this->obd_checking_ = false;
   this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
   this->obd_check_.count++;
-  ESP_LOGI(TAG, "OBD check: speed %.0f km/h, %s %.0f %%: %s", this->obd_check_.speed_kmh,
-           ::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x2F)
-               ? LOG_STR_LITERAL("fuel level")
-               : LOG_STR_LITERAL("hybrid/EV battery"),
-           this->obd_check_.energy_percent,
-           this->obd_check_.off() ? LOG_STR_LITERAL("switched off") : LOG_STR_LITERAL("on"));
+  const LogString *what = ::freematics::obd_pid_supported(this->obd_car_.lists, this->obd_car_.list_count, 0x2F)
+                              ? LOG_STR("fuel level")
+                              : LOG_STR("hybrid/EV battery");
+  // Every minute while a trip stands still: only the answer that ends it is worth an info line
+  if (this->obd_check_.off()) {
+    ESP_LOGI(TAG, "OBD check: speed %.0f km/h, %s %.0f %%: switched off", this->obd_check_.speed_kmh, LOG_STR_ARG(what),
+             this->obd_check_.energy_percent);
+  } else {
+    ESP_LOGD(TAG, "OBD check: speed %.0f km/h, %s %.0f %%: on", this->obd_check_.speed_kmh, LOG_STR_ARG(what),
+             this->obd_check_.energy_percent);
+  }
 }
 
 bool FreematicsLink::obd_wants_status_() const {
@@ -537,16 +548,18 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       const uint8_t *d = none ? nullptr : ::freematics::obd_pid_data(msgs, 0x42, &len);
       if (d == nullptr || len < 2)
         break;
-      if (d[0] == 0 && d[1] == 0) {
-        // Switched off (the Subaru answers so after the engine stops): its
-        // other values would be 0 too. Nothing published, and the trip tracker
-        // hears it as a check finding the car off.
-        ESP_LOGI(TAG, "OBD: the car reads 0 V: it's switched off; nothing more read");
+      float car_volts = encode_uint16(d[0], d[1]) / 1000.0f;
+      if (car_volts < OBD_CAR_OFF_VOLTS) {
+        // Switched off (the Subaru answers 0 V after the engine stops, the
+        // Volvo 0.19 V while it charges): its other values would be 0 too.
+        // Nothing published, and the trip tracker hears it as a check finding
+        // the car off.
+        ESP_LOGI(TAG, "OBD: the car reads %.2f V: it's switched off; nothing more read", car_volts);
         this->obd_pass_ = ObdStep::OBD_STEP_IDLE;
         this->obd_check_ = {static_cast<uint16_t>(this->obd_check_.count + 1), false, NAN, NAN};
         return;
       }
-      this->compare_voltage_(encode_uint16(d[0], d[1]) / 1000.0f);
+      this->compare_voltage_(car_volts);
       break;
     }
     case Command::OBD_ODOMETER: {
