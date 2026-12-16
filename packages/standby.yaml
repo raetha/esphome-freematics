@@ -142,7 +142,10 @@ esphome:
             // The lowest and highest voltage the checks have read since then
             static RTC_DATA_ATTR float low = NAN;
             static RTC_DATA_ATTR float high = NAN;
-            bool timer_wake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+            // A check wake: the timer, not the motion sensor's pin as well
+            uint32_t causes = esp_sleep_get_wakeup_causes();
+            bool timer_wake = (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) != 0 &&
+                              (causes & (BIT(ESP_SLEEP_WAKEUP_EXT0) | BIT(ESP_SLEEP_WAKEUP_EXT1))) == 0;
             if (timer_wake) {
               id(battery_voltage).update();
               float v = id(battery_voltage).state;

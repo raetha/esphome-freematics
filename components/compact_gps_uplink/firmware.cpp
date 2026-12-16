@@ -128,11 +128,6 @@ bool CompactGpsTransport::install_firmware() {
     ota_inflate_init(download.get(), download->window, WINDOW);
     download->source_read_cb = read_more;
     do {
-#if ESPHOME_VERSION_CODE < VERSION_CODE(2026, 12, 0)
-      // Before 2026.12 the caller hands the inflater its output each time
-      download->dest = download->window;
-      download->dest_limit = download->window + WINDOW;
-#endif
       res = ota_inflate(download.get());
       // After a failed read the decoder may still emit a block's zeros: eof
       if (res < 0 || download->eof)

@@ -15,7 +15,7 @@ ESPHome's `modem` component connects and reconnects; `components/modem_superviso
 | `first_answer_commands` | `AT+IPR=115200` | Sent at the module's first answer: its serial speed fixed, so bytes it hears while starting can never set a wrong one. |
 | `settings` | `modem_cnmp`, `modem_cmnb`, `modem_catm_bands` | Sent at every start, at the module's first answer (8 s after it's restarted, when it is), whatever it was sent before: it keeps them, but a bench config or a replaced module may have changed them, and a few local commands cost nothing: LTE-M only on every LTE-M band by default. With every mode (2G, LTE-M, NB-IoT) a never-registered roaming SIM found no cell in whole drives; with LTE-M alone it registered in about a minute. |
 
-ESPHome's modem component (2026.11.2 or later, the board package's `min_version`) handles the SIM itself: when the SIM7070 leaves it off at `AT+CFUN=4` (after the APN is written with the SIM powered down) it powers it up with `AT+CFUN=1`, and a module whose SIM stays unready for 60 s is restarted with `AT+CFUN=1,1`, the wait doubling up to 32 minutes (esphome/esphome#23163 and #23166, this project's).
+ESPHome's modem component (since 2026.11.2) handles the SIM itself: when the SIM7070 leaves it off at `AT+CFUN=4` (after the APN is written with the SIM powered down) it powers it up with `AT+CFUN=1`, and a module whose SIM stays unready for 60 s is restarted with `AT+CFUN=1,1`, the wait doubling up to 32 minutes (esphome/esphome#23163 and #23166, this project's).
 
 None of it costs cellular data: AT commands stay between the ESP32 and the module. The logic (`supervisor.h`) is plain C++, tested on the host (`tests/test_modem_supervisor.py`); its log lines come from `modem_supervisor`.
 

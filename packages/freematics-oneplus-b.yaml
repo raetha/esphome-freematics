@@ -1,4 +1,4 @@
-# Freematics ONE+ Model B board package for ESPHome 2026.11.2+
+# Freematics ONE+ Model B board package for ESPHome 2026.12.0+
 #
 # What every dongle has, whatever it reports to: pins (every pin the packages
 # use is here), the cellular modem and its power key, Wi-Fi first (below), the
@@ -50,7 +50,7 @@ substitutions:
 
 esphome:
   name: ${name}
-  min_version: 2026.11.2              # the modem component brings the SIM up and restarts a module whose SIM stays unready
+  min_version: 2026.12.0              # ESP-IDF 6.1 and the OTA inflater the firmware download uses
   friendly_name: ${friendly_name}
   project:
     name: raetha.esphome-freematics
@@ -307,7 +307,7 @@ modem:
 # - After a power-on, until the first connection, 20 minutes with no
 #   restarts: a SIM's first registration can take far longer than later ones.
 #   Wi-Fi first (below) and packages/standby.yaml hold off meanwhile too.
-# - A SIM the module didn't read is ESPHome's job (2026.11.2): its modem
+# - A SIM the module didn't read is ESPHome's job (since 2026.11.2): its modem
 #   component powers the SIM up when AT+CFUN=4 leaves it off, and restarts a
 #   module whose SIM stays unready for a minute, then less often.
 # - Settings: the serial speed fixed at the first answer (the module stores

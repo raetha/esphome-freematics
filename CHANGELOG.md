@@ -8,6 +8,8 @@ First release of ESPHome for Freematics: open firmware for the [Freematics ONE+ 
 
 By default the dongle only draws power from the OBD port and sends nothing to the car. Reading the car's own values is an option you turn on; it then sends only standard, read-only OBD-II requests, as a scan tool does, and only during trips. It's in daily use in two cars, a 2023 Volvo XC60 and a Subaru Forester. To start, pick the example configuration for how you want to report, paste it into ESPHome Device Builder and follow the [README](https://github.com/raetha/esphome-freematics/blob/main/README.md).
 
+It needs ESPHome 2026.12.0 or later.
+
 ### Added
 
 - **Trip tracking:** trips are told from GPS and the dongle's motion sensor, and dated when the car really started and stopped. Stop-and-go traffic stays one trip, a trip survives the dongle restarting, and each stop carries the trip's distance and top speed.

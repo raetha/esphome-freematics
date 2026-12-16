@@ -140,7 +140,7 @@ The owner sets these (sessions can't read most of them):
 
 ## Dependencies
 
-Dependabot proposes updates weekly into `dev` (`.github/dependabot.yml`): GitHub Actions (pinned to full commit SHAs, version in a comment) and the pins in `requirements-dev.txt`, including the ESPHome version CI builds with. Nothing here ships: device configs build with whatever ESPHome the owner runs, 2026.11.2 or later (the board package's `min_version`; raise it, the README and this pin together).
+Dependabot proposes updates weekly into `dev` (`.github/dependabot.yml`): GitHub Actions (pinned to full commit SHAs, version in a comment) and the pins in `requirements-dev.txt`, including the ESPHome version CI builds with. Nothing here ships: device configs build with whatever ESPHome the owner runs, 2026.12.0 or later (the board package's `min_version`; raise it, the README and this pin together).
 
 ## Audits
 
