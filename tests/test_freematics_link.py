@@ -239,6 +239,14 @@ def test_uds_fault_codes_by_module(cli):
     assert cli("uds NO DATA") == ["0 0 00"]
 
 
+def test_fuel_smoothing(cli):
+    # The Volvo's readings while driving, 2026-12-16 (raw bytes): a swing
+    # of a few points either way no longer reaches the sensor
+    raw = "119 114 109 107 112 114 94 112 119 102 104 104 119"
+    assert cli(f"fuel {raw}") == ["119 114 114 109 112 112 109 112 112 112 104 104 104"]
+    assert cli("fuel 0") == ["0"]
+
+
 def test_uds_module_addresses(cli):
     # The Volvo's 0101 answer with headers on: each module once, in answer order
     reply = (

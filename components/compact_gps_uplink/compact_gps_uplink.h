@@ -25,6 +25,9 @@
 
 namespace esphome::compact_gps_uplink {
 
+/// Whether a TLS session is kept in RTC memory for the next connection (tls_session.cpp).
+bool tls_session_kept();
+
 using tracker_uplink::SendResult;
 using tracker_uplink::Transport;
 using namespace tracker_uplink;  // the request bits

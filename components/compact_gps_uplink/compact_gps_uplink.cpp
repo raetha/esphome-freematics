@@ -216,8 +216,10 @@ void CompactGpsTransport::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "  Protocol: compact batches to a Home Assistant webhook over HTTPS\n"
                 "  Batches since boot: %" PRIu32 " over the kept connection, %" PRIu32 " over a new one, %" PRIu32
-                " sent twice (the kept connection had closed)",
-                this->batches_kept_, this->batches_new_, this->batches_resent_);
+                " sent twice (the kept connection had closed)\n"
+                "  TLS session kept through sleep: %s",
+                this->batches_kept_, this->batches_new_, this->batches_resent_,
+                tls_session_kept() ? LOG_STR_LITERAL("yes") : LOG_STR_LITERAL("no"));
 }
 
 static ::trackcodec::CompactKind compact_kind(uint8_t decision) {

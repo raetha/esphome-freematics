@@ -365,14 +365,15 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint8_t obd_make_count_{0};
   uint8_t obd_make_index_{0};
   uint8_t obd_make_answered_{0};  // modules that answered, this start
-  bool obd_header_one_{false};    // requests go to one module (ATSH): back to all before anything else
-  char obd_make_text_[64]{};      // NOLINT(cppcoreguidelines-avoid-c-arrays): the codes gathered from each module
-  bool obd_headers_on_{false};    // ATH1 is in force: replies carry CAN IDs
-  bool obd_vin_check_{false};     // read the VIN on this boot's first pass (a power-on: maybe another car)
-  bool obd_stopped_{false};       // an error answer: no more requests until a restart
-  bool obd_found_{false};         // the car answered 0100 on obd_protocol_ since boot (or it was set)
-  bool obd_probing_{false};       // the 0100 in flight is the probe
-  uint8_t obd_tries_{0};          // formats tried this pass without an answer
+  ::freematics::FuelSmoother fuel_smoother_;
+  bool obd_header_one_{false};  // requests go to one module (ATSH): back to all before anything else
+  char obd_make_text_[64]{};    // NOLINT(cppcoreguidelines-avoid-c-arrays): the codes gathered from each module
+  bool obd_headers_on_{false};  // ATH1 is in force: replies carry CAN IDs
+  bool obd_vin_check_{false};   // read the VIN on this boot's first pass (a power-on: maybe another car)
+  bool obd_stopped_{false};     // an error answer: no more requests until a restart
+  bool obd_found_{false};       // the car answered 0100 on obd_protocol_ since boot (or it was set)
+  bool obd_probing_{false};     // the 0100 in flight is the probe
+  uint8_t obd_tries_{0};        // formats tried this pass without an answer
   bool obd_usb_logged_{false};
   bool obd_seen_on_{false};     // the 12 V has reached obd_on_voltage_ since the last obd_allow_again()
   bool obd_off_logged_{false};  // "not seen on" logged since then

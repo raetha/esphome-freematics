@@ -81,6 +81,12 @@ async def to_code(config: ConfigType) -> None:
     # when the server has closed the connection in between.
     esp32.require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CLIENT_SSL_SESSION_TICKETS"])
     esp32.add_idf_sdkconfig_option("CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS", True)
+    # ...and kept in RTC memory through deep sleep (tls_session.cpp), so the
+    # first connection after a wake resumes it too
+    cg.add_build_flag("-Wl,--wrap=esp_tls_conn_new_sync")
+    cg.add_build_flag("-Wl,--wrap=esp_tls_get_client_session")
+    # Only ESP-IDF's libraries call the wraps: -u makes the linker take them in
+    cg.add_build_flag("-Wl,-u,__wrap_esp_tls_conn_new_sync")
     transport = cg.new_Pvariable(config[CONF_TRANSPORT_ID])
     cg.add(transport.set_url(config[CONF_URL]))
     if CONF_LOG in config:

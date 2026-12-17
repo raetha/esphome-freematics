@@ -334,6 +334,37 @@ inline void uds_finish(const IsoTpBuffer &b, UdsCodes *out) {
 }
 }  // namespace obd_detail
 
+/// The fuel level steadied: the median of the last few readings (one a minute
+/// while driving), as the tank's sender swings several points as fuel moves.
+/// The first reading of a trip, taken standing, goes out as it is.
+class FuelSmoother {
+ public:
+  static constexpr uint8_t SIZE = 5;
+  uint8_t add(uint8_t raw) {
+    this->values_[this->next_] = raw;
+    this->next_ = static_cast<uint8_t>((this->next_ + 1) % SIZE);
+    if (this->count_ < SIZE)
+      this->count_++;
+    uint8_t sorted[SIZE];
+    for (uint8_t i = 0; i < this->count_; i++) {
+      uint8_t v = this->values_[i];
+      uint8_t j = i;
+      for (; j > 0 && sorted[j - 1] > v; j--)
+        sorted[j] = sorted[j - 1];
+      sorted[j] = v;
+    }
+    // With an even count, the lower middle: between two, the reading at rest
+    // isn't always the lower, but a level that rises while driving is rarer
+    return sorted[(this->count_ - 1) / 2];
+  }
+  void clear() { this->count_ = this->next_ = 0; }
+
+ protected:
+  uint8_t values_[SIZE]{};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
+  uint8_t count_{0};
+  uint8_t next_{0};
+};
+
 /// The UDS addresses of the modules that answered a request with headers on:
 /// the last byte of each 29-bit answer ID 18DAF1xx, each once, in the order
 /// they answered. Returns how many (at most max).

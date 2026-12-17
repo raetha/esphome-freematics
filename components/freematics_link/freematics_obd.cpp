@@ -90,6 +90,7 @@ void FreematicsLink::compare_voltage_(float car) {
 }
 
 void FreematicsLink::obd_allow_again() {
+  this->fuel_smoother_.clear();  // the next trip starts from its first reading
   this->obd_seen_on_ = false;
   this->obd_off_logged_ = false;
   if (!this->obd_stopped_)
@@ -657,9 +658,13 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
         break;
       }
       float percent = d[0] * 100.0f / 255.0f;
-      ESP_LOGI(TAG, "OBD: %s %.0f %%",
-               cmd == Command::OBD_FUEL ? LOG_STR_LITERAL("fuel level") : LOG_STR_LITERAL("hybrid/EV battery"),
-               percent);
+      if (cmd == Command::OBD_FUEL) {
+        float raw = percent;
+        percent = this->fuel_smoother_.add(d[0]) * 100.0f / 255.0f;
+        ESP_LOGI(TAG, "OBD: fuel level %.0f %% (this reading %.0f %%)", percent, raw);
+      } else {
+        ESP_LOGI(TAG, "OBD: hybrid/EV battery %.0f %%", percent);
+      }
       (cmd == Command::OBD_FUEL ? this->fuel_level_ : this->hybrid_ev_battery_)->publish_state(percent);
       break;
     }

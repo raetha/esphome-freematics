@@ -62,6 +62,20 @@ int main() {
       std::printf("%d\n", parse_version(arg.c_str()));
     } else if (cmd == "make") {
       std::printf("%s\n", obd_make(arg.c_str()) == ObdMake::OBD_MAKE_VOLVO ? "volvo" : "other");
+    } else if (cmd == "fuel") {
+      FuelSmoother f;
+      std::string rest = arg;
+      std::string out;
+      size_t pos = 0;
+      while (pos < rest.size()) {
+        size_t end = rest.find(' ', pos);
+        if (end == std::string::npos)
+          end = rest.size();
+        out += (out.empty() ? "" : " ") +
+               std::to_string(f.add(static_cast<uint8_t>(std::stoi(rest.substr(pos, end - pos)))));
+        pos = end + 1;
+      }
+      std::printf("%s\n", out.c_str());
     } else if (cmd == "modules") {
       uint8_t out[3];
       uint8_t n = uds_module_addresses(arg.c_str(), out, 3);

@@ -35,6 +35,7 @@ substitutions:
   # modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
   # modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
   # modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
+  # modem_baud_rate: "921600"     # ESP32 to module (AT+IPR): 115200 took 0.4 s to pass a 4.7 KB TLS handshake; the module falls back if this fails
   # logger_level: INFO            # the device's log: INFO (what happened: trips, sends, networks, sleep), DEBUG (to troubleshoot), VERBOSE, WARN
   # motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
   # usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
