@@ -22,8 +22,9 @@ i2c:
   scl: GPIO22
   frequency: 400kHz
 
-icm426xx:
-  id: imu
+motion:
+  - platform: icm426xx
+    id: imu
 
 crash_detection:
   id: crash

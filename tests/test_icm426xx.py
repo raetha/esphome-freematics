@@ -1,6 +1,6 @@
-"""components/icm426xx: what the accelerometer's samples mean (motion.h).
+"""components/icm426xx: what the accelerometer's samples mean (movement.h).
 
-Builds tests/cpp/motion_cli.cpp with the host's C++ compiler.
+Builds tests/cpp/movement_cli.cpp with the host's C++ compiler.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(CXX is None, reason="no C++ compiler")
 
 @pytest.fixture(scope="module")
 def analyze(tmp_path_factory):
-    exe = tmp_path_factory.mktemp("motion") / "motion_cli"
+    exe = tmp_path_factory.mktemp("motion") / "movement_cli"
     subprocess.run(
         [
             CXX,
@@ -29,7 +29,7 @@ def analyze(tmp_path_factory):
             "-Werror",
             "-I",
             str(ROOT / "components" / "icm426xx"),
-            str(ROOT / "tests" / "cpp" / "motion_cli.cpp"),
+            str(ROOT / "tests" / "cpp" / "movement_cli.cpp"),
             "-o",
             str(exe),
         ],

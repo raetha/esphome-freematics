@@ -9,7 +9,7 @@ static const char *const TAG = "crash_detection";
 
 void CrashDetection::setup() {
   this->detector_.configure(this->delta_v_kmh_, this->rollover_deg_);
-  this->imu_->add_on_sample_callback([this](const motion::Sample &accel, const motion::Sample *gyro, bool clipped) {
+  this->imu_->add_on_sample_callback([this](const movement::Sample &accel, const movement::Sample *gyro, bool clipped) {
     this->on_sample_(accel, gyro, clipped);
   });
 #ifdef USE_BINARY_SENSOR
@@ -35,7 +35,7 @@ void CrashDetection::loop() {
 #endif
 }
 
-void CrashDetection::on_sample_(const motion::Sample &accel, const motion::Sample *gyro, bool clipped) {
+void CrashDetection::on_sample_(const movement::Sample &accel, const movement::Sample *gyro, bool clipped) {
   if (!this->armed_)
     return;
   crash_logic::Vec g{};

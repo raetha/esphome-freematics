@@ -22,34 +22,35 @@ i2c:
   scl: GPIO22
   frequency: 400kHz
 
-icm426xx:
-  id: imu
-  address: 0x68
-  motion_threshold: 80mg
-  motion_hold: 15s
-  update_interval: 60s
+motion:
+  - platform: icm426xx
+    id: imu
+    address: 0x68
+    motion_threshold: 80mg
+    motion_hold: 15s
+    update_interval: 1s
+    axis_map:
+      x: -y
+      y: x
+      z: z
 
 binary_sensor:
   - platform: icm426xx
     motion:
       name: Motion
+  - platform: motion
+    type: moving
+    name: Moving
 
 sensor:
   - platform: icm426xx
-    temperature:
-      name: Temperature
-    acceleration_x:
-      name: Acceleration X
-    acceleration_y:
-      name: Acceleration Y
-    acceleration_z:
-      name: Acceleration Z
-    gyroscope_x:
-      name: Gyroscope X
-    gyroscope_y:
-      name: Gyroscope Y
-    gyroscope_z:
-      name: Gyroscope Z
+    name: Temperature
+  - platform: motion
+    type: acceleration_x
+    name: Acceleration X
+  - platform: motion
+    type: gyroscope_z
+    name: Gyroscope Z
 
 interval:
   - interval: 60s

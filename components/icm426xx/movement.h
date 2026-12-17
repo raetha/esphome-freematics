@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace motion {
+namespace movement {
 
 struct Sample {
   float x, y, z;  // g (the gyroscope's: degrees a second)
@@ -38,4 +38,4 @@ class Analyzer {
   bool has_last_{false};
 };
 
-}  // namespace motion
+}  // namespace movement

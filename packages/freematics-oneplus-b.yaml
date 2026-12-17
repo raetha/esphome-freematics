@@ -351,10 +351,12 @@ i2c:
   scan: false
   frequency: 400kHz                  # 100 accelerometer samples a second come over it
 
-icm426xx:
-  id: motion_sensor
-  i2c_id: imu_bus
-  motion_threshold: ${motion_threshold}
+motion:
+  - platform: icm426xx
+    id: motion_sensor
+    i2c_id: imu_bus
+    update_interval: 30s             # the chip's temperature; movement comes from every sample
+    motion_threshold: ${motion_threshold}
 
 binary_sensor:
   - platform: icm426xx
@@ -485,9 +487,8 @@ sensor:
       - lambda: |-
           return x < ${usb_voltage} ? x : x + id(coproc_link).battery_offset();
   - platform: icm426xx
-    temperature:
-      id: dongle_temperature           # the motion sensor's chip, inside the dongle
-      internal: true
+    id: dongle_temperature             # the motion sensor's chip, inside the dongle
+    internal: true
   - platform: modem
     rssi:
       id: cell_signal                  # dBm while cellular is on (AT+CSQ: answered by the module, no data)

@@ -52,7 +52,7 @@ class CrashDetection final : public Component {
   }
 
  protected:
-  void on_sample_(const motion::Sample &accel, const motion::Sample *gyro, bool clipped);
+  void on_sample_(const movement::Sample &accel, const movement::Sample *gyro, bool clipped);
 
   icm426xx::ICM426xx *imu_;
   CallbackManager<void(float, float)> crash_callbacks_;

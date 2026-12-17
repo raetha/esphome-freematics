@@ -7,7 +7,7 @@ from esphome.const import DEVICE_CLASS_MOVING
 
 from . import CONF_ICM426XX_ID, ICM426xx
 
-DEPENDENCIES = ["icm426xx"]
+AUTO_LOAD = ["icm426xx"]
 
 CONF_MOTION = "motion"
 
