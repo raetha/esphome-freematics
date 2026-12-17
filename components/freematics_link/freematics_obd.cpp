@@ -239,6 +239,7 @@ void FreematicsLink::obd_send_next_() {
   while (true) {
     // A pass cut short while asking one module: every module again first
     if (this->obd_header_one_ && this->obd_pass_ != ObdStep::OBD_STEP_IDLE &&
+        this->obd_pass_ != ObdStep::OBD_STEP_PROBE_HEADER && this->obd_pass_ != ObdStep::OBD_STEP_PROBE_ASK &&
         this->obd_pass_ != ObdStep::OBD_STEP_MAKE_HEADER && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ASK &&
         this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ALL) {
       this->send_(Command::OBD_HEADER_ALL);
@@ -328,10 +329,29 @@ void FreematicsLink::obd_send_next_() {
           this->obd_make_answered_ = 0;
           this->obd_make_text_[0] = '\0';
           this->obd_pass_ = ObdStep::OBD_STEP_MAKE_HEADER;
+          if (this->obd_header_bytes_ == 0 && this->obd_make_count_ != 0) {
+            // First, once a boot: does a standard request to one module that
+            // answers OBD-II reach only that module, in the short form or the long?
+            this->obd_probe_module_ = this->obd_make_modules_[0];
+            this->obd_probe_bytes_ = 3;
+            this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
+          }
         }
 #endif
         continue;
+      case ObdStep::OBD_STEP_PROBE_HEADER:
+        this->obd_pass_ = ObdStep::OBD_STEP_PROBE_ASK;
+        this->send_(Command::OBD_HEADER_MODULE);
+        return;
+      case ObdStep::OBD_STEP_PROBE_ASK:
+        this->send_(Command::OBD_PROBE_STATUS);  // its answer picks the next step
+        return;
       case ObdStep::OBD_STEP_MAKE_HEADER:
+        if (this->obd_header_bytes_ == 0xFF) {
+          // Neither form reaches one module: asking each would only repeat the functional request
+          this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
+          continue;
+        }
         if (this->obd_make_index_ >= this->obd_make_list_count_) {
           this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
           continue;
@@ -470,15 +490,51 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   this->obd_next_at_ = now_ms() + 1000;
+  if (cmd == Command::OBD_PROBE_STATUS) {
+    // Which modules answered a request meant for one (headers are on: each answer starts with its CAN ID)
+    char own[9];
+    std::snprintf(own, sizeof(own), "18DAF1%02X", this->obd_probe_module_);
+    uint8_t found[3];
+    uint8_t ids = ::freematics::uds_module_addresses(reply, found, 3);
+    bool mine = std::strstr(reply, own) != nullptr;
+    const char *meaning = ids == 0 ? LOG_STR_LITERAL("no module answered")
+                          : (mine && ids == 1)
+                              ? LOG_STR_LITERAL("only that module answered: this form reaches one module")
+                              : LOG_STR_LITERAL("other modules answered too: this form doesn't reach one module");
+    ESP_LOGI(TAG, "OBD: 0101 to module %02X with the %u-byte address: %s (%s)", this->obd_probe_module_,
+             this->obd_probe_bytes_, meaning, reply);
+    if (mine && ids == 1) {
+      this->obd_header_bytes_ = this->obd_probe_bytes_;
+      this->obd_pass_ = ObdStep::OBD_STEP_MAKE_HEADER;
+    } else if (this->obd_probe_bytes_ == 3) {
+      this->obd_probe_bytes_ = 4;
+      this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
+    } else {
+      this->obd_header_bytes_ = 0xFF;
+      ESP_LOGI(TAG, "OBD: the co-processor reaches no single module with either form; no Volvo fault codes by "
+                    "module");
+      this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
+    }
+    this->obd_next_at_ = now_ms();
+    return;
+  }
   if (cmd == Command::OBD_HEADER_MODULE || cmd == Command::OBD_HEADER_ALL) {
     bool ok = std::strstr(reply, "OK") != nullptr;
     if (ok) {
       this->obd_header_one_ = cmd == Command::OBD_HEADER_MODULE;
+      if (cmd == Command::OBD_HEADER_MODULE)
+        this->obd_header_long_ =
+            (this->obd_pass_ == ObdStep::OBD_STEP_PROBE_ASK ? this->obd_probe_bytes_ : this->obd_header_bytes_) == 4;
     } else if (cmd == Command::OBD_HEADER_ALL) {
       this->obd_stop_("the co-processor refused to address every module again", reply);
       return;
+    } else if (this->obd_pass_ == ObdStep::OBD_STEP_PROBE_ASK && this->obd_probe_bytes_ == 3) {
+      ESP_LOGI(TAG, "OBD: the co-processor refused the 3-byte address (%s); trying 4 bytes", reply);
+      this->obd_probe_bytes_ = 4;
+      this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
     } else {
       ESP_LOGI(TAG, "OBD: the co-processor doesn't address one module (%s); no Volvo fault codes", reply);
+      this->obd_header_bytes_ = 0xFF;
       this->obd_make_index_ = this->obd_make_list_count_;  // no more modules
       this->obd_pass_ = this->obd_header_one_ ? ObdStep::OBD_STEP_MAKE_ALL : ObdStep::OBD_STEP_MODULES_OFF;
     }

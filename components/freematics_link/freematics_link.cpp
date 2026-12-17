@@ -58,7 +58,9 @@ static const char *command_text(Command cmd) {
     case Command::OBD_HEADER_ALL:
       return "ATSHDB33F1\r";
     case Command::OBD_HEADER_MODULE:
-      return "ATSHDA00F1\r";  // the length; send_() writes the module's address
+      return "ATSHDA00F1\r";  // the length of the short form; send_() writes the module's address
+    case Command::OBD_PROBE_STATUS:
+      return "0101\r";
     case Command::OBD_STATUS_MODULES:
       return "0101\r";
     case Command::OBD_CODES_MODULES:
@@ -294,9 +296,28 @@ void FreematicsLink::send_(Command cmd) {
 #ifdef USE_FREEMATICS_OBD
   if (cmd == Command::OBD_HEADER_MODULE) {
     static constexpr char HEX[] = "0123456789ABCDEF";
-    uint8_t module = this->obd_make_list_[this->obd_make_index_];
-    char text[] = {'A', 'T', 'S', 'H', 'D', 'A', HEX[module >> 4], HEX[module & 0xF], 'F', '1', '\r', '\0'};
+    bool probing = this->obd_pass_ == ObdStep::OBD_STEP_PROBE_ASK;
+    uint8_t module = probing ? this->obd_probe_module_ : this->obd_make_list_[this->obd_make_index_];
+    uint8_t bytes = probing ? this->obd_probe_bytes_ : this->obd_header_bytes_;
+    char text[16];
+    size_t n = 0;
+    for (char c : {'A', 'T', 'S', 'H'})
+      text[n++] = c;
+    if (bytes == 4) {
+      text[n++] = '1';
+      text[n++] = '8';
+    }
+    for (char c : {'D', 'A', HEX[module >> 4], HEX[module & 0xF], 'F', '1', '\r'})
+      text[n++] = c;
+    text[n] = '\0';
+    ESP_LOGD(TAG, "OBD: addressing module %02X: %.*s", module, static_cast<int>(n - 1), text);
     this->write_str(text);
+    this->pending_ = cmd;
+    this->sent_at_ = now_ms();
+    return;
+  }
+  if (cmd == Command::OBD_HEADER_ALL && this->obd_header_long_) {
+    this->write_str("ATSH18DB33F1\r");
     this->pending_ = cmd;
     this->sent_at_ = now_ms();
     return;

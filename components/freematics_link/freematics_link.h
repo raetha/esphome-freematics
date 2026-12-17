@@ -50,6 +50,7 @@ enum class Command : uint8_t {
   OBD_HEADERS_ON,      // ATH1: answers with each module's CAN ID (once a start, for the log)
   OBD_HEADER_MODULE,   // ATSHDAxxF1: requests to one module (obd_make_modules_[obd_make_index_])
   OBD_HEADER_ALL,      // ATSHDB33F1: requests to every module again, as OBD-II asks
+  OBD_PROBE_STATUS,    // 0101 to one module: whether the co-processor addresses one module at all
   OBD_SUPPORTED,       // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
   OBD_STATUS,          // 0101: check engine light, stored fault count
   OBD_FUEL,            // 012F: fuel level
@@ -311,6 +312,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_MODULES_STATUS,
     OBD_STEP_MODULES_CODES,
     OBD_STEP_MODULES_MAKE,
+    OBD_STEP_PROBE_HEADER,
+    OBD_STEP_PROBE_ASK,
     OBD_STEP_MAKE_HEADER,
     OBD_STEP_MAKE_ASK,
     OBD_STEP_MAKE_ALL,
@@ -374,14 +377,21 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint8_t obd_make_index_{0};
   uint8_t obd_make_answered_{0};  // modules that answered, this start
   ::freematics::FuelSmoother fuel_smoother_;
-  bool obd_header_one_{false};  // requests go to one module (ATSH): back to all before anything else
-  char obd_make_text_[64]{};    // NOLINT(cppcoreguidelines-avoid-c-arrays): the codes gathered from each module
-  bool obd_headers_on_{false};  // ATH1 is in force: replies carry CAN IDs
-  bool obd_vin_check_{false};   // read the VIN on this boot's first pass (a power-on: maybe another car)
-  bool obd_stopped_{false};     // an error answer: no more requests until a restart
-  bool obd_found_{false};       // the car answered 0100 on obd_protocol_ since boot (or it was set)
-  bool obd_probing_{false};     // the 0100 in flight is the probe
-  uint8_t obd_tries_{0};        // formats tried this pass without an answer
+  // How the co-processor takes one module's address: 0 not tried yet, 3 (ATSHDAxxF1) or 4 bytes
+  // (ATSH18DAxxF1), 0xFF neither reaches one module; obd_probe_bytes_ is the form being tried
+  uint8_t obd_header_bytes_{0};
+  uint8_t obd_probe_bytes_{0};
+  uint8_t obd_probe_module_{0};
+  bool obd_header_one_{false};
+  bool obd_header_long_{false};  // the last address set was the 4-byte form: every module again in it too  // requests
+                                 // go to one module (ATSH): back to all before anything else
+  char obd_make_text_[64]{};     // NOLINT(cppcoreguidelines-avoid-c-arrays): the codes gathered from each module
+  bool obd_headers_on_{false};   // ATH1 is in force: replies carry CAN IDs
+  bool obd_vin_check_{false};    // read the VIN on this boot's first pass (a power-on: maybe another car)
+  bool obd_stopped_{false};      // an error answer: no more requests until a restart
+  bool obd_found_{false};        // the car answered 0100 on obd_protocol_ since boot (or it was set)
+  bool obd_probing_{false};      // the 0100 in flight is the probe
+  uint8_t obd_tries_{0};         // formats tried this pass without an answer
   bool obd_usb_logged_{false};
   bool obd_seen_on_{false};     // the 12 V has reached obd_on_voltage_ since the last obd_allow_again()
   bool obd_off_logged_{false};  // "not seen on" logged since then
