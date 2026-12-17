@@ -46,21 +46,22 @@ enum class Command : uint8_t {
 #endif
 #ifdef USE_FREEMATICS_OBD
   // Standard OBD-II requests, read-only (services 01, 03, 07, 09): these do reach the car
-  OBD_HEADERS_OFF,     // ATH0: answers without CAN IDs, long answers as numbered lines
-  OBD_HEADERS_ON,      // ATH1: answers with each module's CAN ID (once a start, for the log)
-  OBD_HEADER_MODULE,   // ATSHDAxxF1: requests to one module (obd_make_modules_[obd_make_index_])
-  OBD_HEADER_ALL,      // ATSHDB33F1: requests to every module again, as OBD-II asks
-  OBD_PROBE_STATUS,    // 0101 to one module: whether the co-processor addresses one module at all
-  OBD_SUPPORTED,       // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
-  OBD_STATUS,          // 0101: check engine light, stored fault count
-  OBD_FUEL,            // 012F: fuel level
-  OBD_HYBRID,          // 015B: hybrid/EV battery remaining
-  OBD_ODOMETER,        // 01A6: odometer
-  OBD_CODES,           // 03: stored fault codes
-  OBD_PENDING,         // 07: pending fault codes
-  OBD_PERMANENT,       // 0A: permanent fault codes (cleared only by the car, once it has seen the fault gone)
-  OBD_VIN,             // 0902: VIN
-  OBD_SPEED,           // 010D: vehicle speed (the check during a trip that stands still)
+  OBD_HEADERS_OFF,    // ATH0: answers without CAN IDs, long answers as numbered lines
+  OBD_HEADERS_ON,     // ATH1: answers with each module's CAN ID (once a start, for the log)
+  OBD_HEADER_MODULE,  // ATSHDAxxF1: requests to one module (obd_make_modules_[obd_make_index_])
+  OBD_HEADER_ALL,     // ATSHDB33F1: requests to every module again, as OBD-II asks
+  OBD_PROBE_STATUS,   // 0101 to one module: whether the co-processor addresses one module at all
+  OBD_PRIORITY,   // ATCP18: the 29-bit ID's top byte (Freematics' library sets it with ATSH; an ELM327 defaults to it)
+  OBD_SUPPORTED,  // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
+  OBD_STATUS,     // 0101: check engine light, stored fault count
+  OBD_FUEL,       // 012F: fuel level
+  OBD_HYBRID,     // 015B: hybrid/EV battery remaining
+  OBD_ODOMETER,   // 01A6: odometer
+  OBD_CODES,      // 03: stored fault codes
+  OBD_PENDING,    // 07: pending fault codes
+  OBD_PERMANENT,  // 0A: permanent fault codes (cleared only by the car, once it has seen the fault gone)
+  OBD_VIN,        // 0902: VIN
+  OBD_SPEED,      // 010D: vehicle speed (the check during a trip that stands still)
   OBD_MODULE_VOLTAGE,  // 0142: the control module's voltage, the car's own battery reading
   OBD_STATUS_MODULES,  // 0101 with headers on: which modules answer, logged
   OBD_CODES_MODULES,   // 03 with headers on: which modules keep stored codes, logged
@@ -312,6 +313,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_MODULES_STATUS,
     OBD_STEP_MODULES_CODES,
     OBD_STEP_MODULES_MAKE,
+    OBD_STEP_PROBE_PRIORITY,
     OBD_STEP_PROBE_HEADER,
     OBD_STEP_PROBE_ASK,
     OBD_STEP_MAKE_HEADER,

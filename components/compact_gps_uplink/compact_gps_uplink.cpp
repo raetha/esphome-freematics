@@ -24,10 +24,23 @@ static const char *const TAG = "compact_gps_uplink";
 
 bool WebhookPoster::start(const std::string &url) {
   this->url_ = url.c_str();
+  if (!this->make_client_(this->url_, 20000))
+    return false;
+  return xTaskCreate(WebhookPoster::task_, "webhook", 10240, this, 1, &this->task_handle_) == pdPASS;
+}
+
+// A client for one address. ESP-IDF's client keeps the transport (TCP or TLS)
+// it picked for its first connection, so a change between http:// and https://
+// takes a new client, or TLS is spoken to a plain HTTP port (-0x7200).
+bool WebhookPoster::make_client_(const char *url, int timeout_ms) {
+  if (this->client_ != nullptr) {
+    esp_http_client_cleanup(this->client_);
+    this->client_ = nullptr;
+  }
   esp_http_client_config_t config{};
-  config.url = url.c_str();  // copied by esp_http_client_init
+  config.url = url;  // copied by esp_http_client_init
   config.method = HTTP_METHOD_POST;
-  config.timeout_ms = 20000;
+  config.timeout_ms = timeout_ms;
   config.crt_bundle_attach = esp_crt_bundle_attach;
   config.user_agent = "freematics";  // short: it's sent with every request
   config.buffer_size = 512;
@@ -44,7 +57,7 @@ bool WebhookPoster::start(const std::string &url) {
   if (this->client_ == nullptr)
     return false;
   esp_http_client_set_header(this->client_, "Content-Type", "text/plain");
-  return xTaskCreate(WebhookPoster::task_, "webhook", 10240, this, 1, &this->task_handle_) == pdPASS;
+  return true;
 }
 
 bool WebhookPoster::post(const uint8_t *body, size_t len) { return this->post_filled(body, len, 0, nullptr, nullptr); }
@@ -97,12 +110,13 @@ esp_err_t WebhookPoster::on_event_(esp_http_client_event_t *event) {
 
 int WebhookPoster::perform_() {
   bool local = this->want_local_.load();
-  if (local != this->at_local_) {
+  if (local != this->at_local_ || this->client_ == nullptr) {
     // Another host: the kept connection goes. Locally, an address that
     // doesn't answer soon won't (another network than Home Assistant's).
-    esp_http_client_close(this->client_);
-    esp_http_client_set_url(this->client_, local ? this->local_url_ : this->url_);
-    esp_http_client_set_timeout_ms(this->client_, local ? 5000 : 20000);
+    if (!this->make_client_(local ? this->local_url_ : this->url_, local ? 5000 : 20000)) {
+      this->error_.store(ESP_ERR_NO_MEM);
+      return -1;
+    }
     this->at_local_ = local;
   }
   this->connects_ = 0;

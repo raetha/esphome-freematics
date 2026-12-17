@@ -61,6 +61,8 @@ static const char *command_text(Command cmd) {
       return "ATSHDA00F1\r";  // the length of the short form; send_() writes the module's address
     case Command::OBD_PROBE_STATUS:
       return "0101\r";
+    case Command::OBD_PRIORITY:
+      return "ATCP18\r";
     case Command::OBD_STATUS_MODULES:
       return "0101\r";
     case Command::OBD_CODES_MODULES:

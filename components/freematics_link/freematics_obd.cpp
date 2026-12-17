@@ -114,8 +114,13 @@ void FreematicsLink::compare_voltage_(float car) {
 
 void FreematicsLink::obd_allow_again() {
   this->fuel_smoother_.clear();  // the next trip starts from its first reading
-  this->obd_survey_ = false;     // a survey cut short isn't taken up by the next trip
-  this->obd_seen_on_ = false;
+  // A survey cut short isn't taken up by the next trip; one under way (the button, parked) goes on
+  if (this->obd_pass_ == ObdStep::OBD_STEP_IDLE)
+    this->obd_survey_ = false;
+  // The next trip starts from what the 12 V reads now: this runs every 10 s
+  // while parked, and the voltage is read every 30 s, so a plain reset kept
+  // the button and a car switched on in the drive from asking for a minute
+  this->obd_seen_on_ = this->obd_voltage_->has_state() && this->obd_voltage_->state >= this->obd_on_voltage_;
   this->obd_off_logged_ = false;
   if (!this->obd_stopped_)
     return;
@@ -239,9 +244,9 @@ void FreematicsLink::obd_send_next_() {
   while (true) {
     // A pass cut short while asking one module: every module again first
     if (this->obd_header_one_ && this->obd_pass_ != ObdStep::OBD_STEP_IDLE &&
-        this->obd_pass_ != ObdStep::OBD_STEP_PROBE_HEADER && this->obd_pass_ != ObdStep::OBD_STEP_PROBE_ASK &&
-        this->obd_pass_ != ObdStep::OBD_STEP_MAKE_HEADER && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ASK &&
-        this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ALL) {
+        this->obd_pass_ != ObdStep::OBD_STEP_PROBE_PRIORITY && this->obd_pass_ != ObdStep::OBD_STEP_PROBE_HEADER &&
+        this->obd_pass_ != ObdStep::OBD_STEP_PROBE_ASK && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_HEADER &&
+        this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ASK && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ALL) {
       this->send_(Command::OBD_HEADER_ALL);
       return;
     }
@@ -334,11 +339,15 @@ void FreematicsLink::obd_send_next_() {
             // answers OBD-II reach only that module, in the short form or the long?
             this->obd_probe_module_ = this->obd_make_modules_[0];
             this->obd_probe_bytes_ = 3;
-            this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
+            this->obd_pass_ = ObdStep::OBD_STEP_PROBE_PRIORITY;
           }
         }
 #endif
         continue;
+      case ObdStep::OBD_STEP_PROBE_PRIORITY:
+        this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
+        this->send_(Command::OBD_PRIORITY);
+        return;
       case ObdStep::OBD_STEP_PROBE_HEADER:
         this->obd_pass_ = ObdStep::OBD_STEP_PROBE_ASK;
         this->send_(Command::OBD_HEADER_MODULE);
@@ -490,6 +499,12 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   this->obd_next_at_ = now_ms() + 1000;
+  if (cmd == Command::OBD_PRIORITY) {
+    // Only for the log: either way the probe goes on
+    ESP_LOGI(TAG, "OBD: ATCP18 answered: %s", reply);
+    this->obd_next_at_ = now_ms();
+    return;
+  }
   if (cmd == Command::OBD_PROBE_STATUS) {
     // Which modules answered a request meant for one (headers are on: each answer starts with its CAN ID)
     char own[9];

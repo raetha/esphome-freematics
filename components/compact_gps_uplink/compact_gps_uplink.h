@@ -107,6 +107,7 @@ class WebhookPoster {
   enum State : uint8_t { IDLE, QUEUED, DONE };
   static void task_(void *arg);
   static esp_err_t on_event_(esp_http_client_event_t *event);
+  bool make_client_(const char *url, int timeout_ms);
   int perform_();
   int perform_once_();
   esp_err_t stream_();

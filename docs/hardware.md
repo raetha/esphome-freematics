@@ -17,7 +17,7 @@ Pins and interfaces as ESPHome uses them. Sources: the [ONE+ r14 schematic](http
 | IMU (I2C) | SDA GPIO21, SCL GPIO22 | ICM-42627 at 0x68 on the owner's Model B (WHO_AM_I register 0x75 reads 0x20, as Freematics' `ICM_42627` driver expects; 2026-11-20). MPU9250 on the r14 schematic, ICM-20948 on the product page: earlier revisions. No interrupt line is known to reach the ESP32; `packages/standby.yaml` reads the latched wake-on-motion flag instead. Awake, the `icm426xx` component streams the accelerometer at 100 Hz, ±16 g, through the chip's FIFO (packets of header, X/Y/Z and temperature, 8 bytes each) over a 400 kHz bus: movement and the chip's temperature come from it. The gyroscope (±2000 degrees a second, 100 Hz; about 0.6 mA, 45 ms to start) streams beside it while something asks (crash detection during trips, or gyroscope sensors), in 16-byte packets (header, accelerometer, gyroscope, temperature, time stamp) |
 | Buzzer, LED | GPIO25, GPIO4 | The stock firmware drives the buzzer at 2 kHz (LEDC) and beeps 50 ms when it reaches its server over Wi-Fi or once cellular is in service (`telelogger.ino`); the board package does the same, plus 200 ms at start-up |
 | USB serial | CP2102 on UART0 | Flashing and logs |
-| Flash | 16 MB | PSRAM: unconfirmed |
+| Flash | 16 MB | PSRAM: 8 MB on the Model B, with an external 32 kHz RTC crystal (Freematics' product page, 2026-12-17); neither on the Model A |
 
 ## The microSD card: speed and wear
 
