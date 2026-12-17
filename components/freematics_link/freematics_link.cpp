@@ -294,7 +294,7 @@ void FreematicsLink::send_(Command cmd) {
 #ifdef USE_FREEMATICS_OBD
   if (cmd == Command::OBD_HEADER_MODULE) {
     static constexpr char HEX[] = "0123456789ABCDEF";
-    uint8_t module = this->obd_make_modules_[this->obd_make_index_];
+    uint8_t module = this->obd_make_list_[this->obd_make_index_];
     char text[] = {'A', 'T', 'S', 'H', 'D', 'A', HEX[module >> 4], HEX[module & 0xF], 'F', '1', '\r', '\0'};
     this->write_str(text);
     this->pending_ = cmd;

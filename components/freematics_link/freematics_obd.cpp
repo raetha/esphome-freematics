@@ -25,6 +25,29 @@ static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 // Below this, the car's own module voltage (0142) says it is switched off
 static constexpr float OBD_CAR_OFF_VOLTS = 6.0f;
 
+// The module addresses Volvo's diagnostic tool (VIDA) lists, the last byte of
+// each module's 29-bit ID (18DAxxF1): the engine module, 11, answers OBD-II
+// on the owner's XC60 at that address. From an older Volvo's table, so a SPA
+// car may use others; read-only requests, for the survey button only.
+static constexpr uint8_t VOLVO_MODULES[] = {0x01, 0x0B, 0x10, 0x11, 0x18, 0x23, 0x29, 0x2D, 0x2E, 0x30,
+                                            0x40, 0x43, 0x45, 0x49, 0x50, 0x51, 0x52, 0x54, 0x58, 0x63,
+                                            0x64, 0x66, 0x68, 0x6D, 0x70, 0x71, 0x75, 0x7B, 0x7C};
+
+void FreematicsLink::obd_ask_modules() {
+  if (::freematics::obd_make(this->obd_car_.vin) != ::freematics::ObdMake::OBD_MAKE_VOLVO) {
+    ESP_LOGI(TAG, "OBD: asking every module: only for a car whose VIN says Volvo (the VIN read so far: %s)",
+             this->obd_car_.vin[0] != '\0' ? this->obd_car_.vin : LOG_STR_LITERAL("none"));
+    return;
+  }
+  if (!this->obd_can_ask_(false))
+    return;
+  ESP_LOGI(TAG, "OBD: asking %u Volvo module addresses for their fault codes, one at a time",
+           static_cast<unsigned>(sizeof(VOLVO_MODULES)));
+  this->obd_survey_ = true;
+  this->obd_modules_logged_ = false;  // the pass takes the module steps again
+  this->obd_read(false);
+}
+
 // Whether the car may be asked now (quiet: say why not only at debug level).
 bool FreematicsLink::obd_can_ask_(bool quiet) {
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
@@ -91,6 +114,7 @@ void FreematicsLink::compare_voltage_(float car) {
 
 void FreematicsLink::obd_allow_again() {
   this->fuel_smoother_.clear();  // the next trip starts from its first reading
+  this->obd_survey_ = false;     // a survey cut short isn't taken up by the next trip
   this->obd_seen_on_ = false;
   this->obd_off_logged_ = false;
   if (!this->obd_stopped_)
@@ -105,7 +129,7 @@ void FreematicsLink::obd_allow_again() {
 // byte. Published: the codes confirmed, pending or lighting a warning (status bits 3, 2, 7); the log has them all.
 void FreematicsLink::obd_make_codes_(const char *reply) {
   ESP_LOGI(TAG, "OBD: Volvo fault codes from module %02X (CAN ID, then the answer): %s",
-           this->obd_make_modules_[this->obd_make_index_ - 1], reply);
+           this->obd_make_list_[this->obd_make_index_ - 1], reply);
 #ifdef USE_TEXT_SENSOR
   static constexpr uint8_t SHOWN = 0x80 | 0x08 | 0x04;
   ::freematics::UdsCodes u;  // once a start: on the stack, not held
@@ -290,7 +314,15 @@ void FreematicsLink::obd_send_next_() {
 #ifdef USE_TEXT_SENSOR
         // The make's own fault codes, once a start like the logs by module: only
         // for a make the VIN identifies, and only of modules that answered 0101
-        if (this->make_fault_codes_ != nullptr && this->obd_make_count_ != 0 &&
+        if (this->obd_survey_) {
+          this->obd_make_list_ = VOLVO_MODULES;
+          this->obd_make_list_count_ = sizeof(VOLVO_MODULES);
+        } else {
+          this->obd_make_list_ = this->obd_make_modules_;
+          this->obd_make_list_count_ = this->obd_make_count_;
+        }
+        this->obd_survey_ = false;
+        if (this->make_fault_codes_ != nullptr && this->obd_make_list_count_ != 0 &&
             ::freematics::obd_make(this->obd_car_.vin) == ::freematics::ObdMake::OBD_MAKE_VOLVO) {
           this->obd_make_index_ = 0;
           this->obd_make_answered_ = 0;
@@ -300,7 +332,7 @@ void FreematicsLink::obd_send_next_() {
 #endif
         continue;
       case ObdStep::OBD_STEP_MAKE_HEADER:
-        if (this->obd_make_index_ >= this->obd_make_count_) {
+        if (this->obd_make_index_ >= this->obd_make_list_count_) {
           this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
           continue;
         }
@@ -447,7 +479,7 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       return;
     } else {
       ESP_LOGI(TAG, "OBD: the co-processor doesn't address one module (%s); no Volvo fault codes", reply);
-      this->obd_make_index_ = this->obd_make_count_;  // no more modules
+      this->obd_make_index_ = this->obd_make_list_count_;  // no more modules
       this->obd_pass_ = this->obd_header_one_ ? ObdStep::OBD_STEP_MAKE_ALL : ObdStep::OBD_STEP_MODULES_OFF;
     }
     this->obd_next_at_ = now_ms();

@@ -176,6 +176,11 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// Between trips: resets the co-processor if this trip set up its OBD side, so it isn't a working node on the
   /// car's bus while the car is parked (it sends nothing, but acknowledges what it hears). The GNSS restarts with it.
   void obd_release_bus();
+  /// A one-off survey for a Volvo (a button, pressed with the car on): the
+  /// make's fault code request to each module address Volvo's own tool lists,
+  /// one at a time, every answer logged with its address. Read-only, like the
+  /// once-a-start request to the modules that answer OBD-II.
+  void obd_ask_modules();
 
   /// What the last check (obd_check) found.
   struct ObdCheck {
@@ -361,8 +366,11 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint8_t obd_codes_read_{0};       // stored codes the last 03 answer held
   bool obd_modules_logged_{false};  // this start's answers with module addresses are logged
   // The make's own codes, asked of each module that answered 0101 (its UDS address)
-  uint8_t obd_make_modules_[3]{};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
+  uint8_t obd_make_modules_[3]{};                    // NOLINT(cppcoreguidelines-avoid-c-arrays)
+  const uint8_t *obd_make_list_{obd_make_modules_};  // the addresses this pass asks: those, or the survey's
   uint8_t obd_make_count_{0};
+  uint8_t obd_make_list_count_{0};
+  bool obd_survey_{false};  // obd_ask_modules() asked: this pass asks every address in the survey's list
   uint8_t obd_make_index_{0};
   uint8_t obd_make_answered_{0};  // modules that answered, this start
   ::freematics::FuelSmoother fuel_smoother_;

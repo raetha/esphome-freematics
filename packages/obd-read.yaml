@@ -98,6 +98,17 @@ binary_sensor:
       name: Check engine light
       internal: ${ api_entities_internal | default(true) }
 
+button:
+  # A one-off survey, with the car on (over the native API, at home): a
+  # Volvo's own fault code request (read-only) to each module address Volvo's
+  # diagnostic tool lists, one at a time, each answer in the log. Does nothing
+  # for another make.
+  - platform: template
+    name: Ask the Volvo's modules for fault codes
+    entity_category: diagnostic
+    on_press:
+      - lambda: id(coproc_link).obd_ask_modules();
+
 text_sensor:
   - platform: freematics_link
     vin:
