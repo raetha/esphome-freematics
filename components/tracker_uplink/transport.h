@@ -74,7 +74,8 @@ class Transport {
   virtual uint8_t take_requests() { return 0; }
   /// Each loop while no batch awaits its answer: work of the transport's own
   /// between batches (an upload). It may start a request only when
-  /// may_start (no batch is due) and must leave ready() true otherwise.
+  /// may_start (no batch is due) and must leave ready() true otherwise, but
+  /// for a moment's check that decides where the batch goes.
   virtual void background(uint32_t now, bool may_start) {}
   /// Whether that work is under way (the device should stay awake for it).
   virtual bool uploading(uint32_t now) const { return false; }

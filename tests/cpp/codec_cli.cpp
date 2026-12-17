@@ -253,6 +253,12 @@ int main() {
         std::printf("%u %" PRIu32 "\n", (unsigned) file, offset);
       else
         std::printf("none\n");
+    } else if (!std::strcmp(cmd, "locallink")) {
+      char local[200] = "";
+      char offered[200] = "";
+      char out[64];
+      std::scanf("%199s %199s", local, offered);
+      std::printf("%s\n", compact_local_link(local, offered, out, sizeof(out)) ? out : "none");
     } else if (!std::strcmp(cmd, "logfresh")) {
       uint8_t out[COMPACT_LOG_HEADER];
       compact_log_header(out, 1, 0, 8, true);

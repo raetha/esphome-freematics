@@ -60,7 +60,9 @@ bool WebhookPoster::make_client_(const char *url, int timeout_ms) {
   return true;
 }
 
-bool WebhookPoster::post(const uint8_t *body, size_t len) { return this->post_filled(body, len, 0, nullptr, nullptr); }
+bool WebhookPoster::post(const uint8_t *body, size_t len, bool local) {
+  return this->post_filled(body, len, 0, nullptr, nullptr, local);
+}
 
 void WebhookPoster::set_local_url(const char *url) {
   std::strncpy(this->local_url_, url, LOCAL_URL_MAX);
@@ -109,10 +111,19 @@ esp_err_t WebhookPoster::on_event_(esp_http_client_event_t *event) {
 }
 
 int WebhookPoster::perform_() {
+  if (this->check_only_.load()) {
+    this->check_only_.store(false);
+    this->last_connects_.store(0);
+    return host_answers(this->local_url_) ? 200 : -1;
+  }
   bool local = this->want_local_.load();
   if (local != this->at_local_ || this->client_ == nullptr) {
     // Another host: the kept connection goes. Locally, an address that
     // doesn't answer soon won't (another network than Home Assistant's).
+    if (local && !host_resolves(this->local_url_)) {
+      this->error_.store(ESP_ERR_HTTP_CONNECT);
+      return -1;
+    }
     if (!this->make_client_(local ? this->local_url_ : this->url_, local ? 5000 : 20000)) {
       this->error_.store(ESP_ERR_NO_MEM);
       return -1;
@@ -174,8 +185,8 @@ int WebhookPoster::perform_once_() {
     this->error_.store(err);
     // A new TLS connection needs tens of KB in one block: with the error, how
     // much there was (memory or the network?).
-    this->heap_free_.store(heap_caps_get_free_size(MALLOC_CAP_8BIT));
-    this->heap_block_.store(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    this->heap_free_.store(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    this->heap_block_.store(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     // A request cut off partway leaves the connection unusable
     esp_http_client_close(this->client_);
     return err == FILL_ERROR ? FILL_FAILED : -1;
@@ -222,6 +233,7 @@ bool CompactGpsTransport::setup(size_t batch_max) {
     ESP_LOGE(TAG, "Could not start the webhook client");
     return false;
   }
+  this->restore_local_();
   return true;
 }
 
@@ -281,9 +293,11 @@ size_t CompactGpsTransport::send(const RecordQueue &records, size_t max) {
   size_t count = 0;
   while (count < records.size() && count < max && enc.add(records.at(count), compact_kind(records.at(count).kind)))
     count++;
-  if (count == 0 || !this->poster_.post(this->buf_, enc.size()))
+  bool local = this->use_local_();
+  if (count == 0 || !this->poster_.post(this->buf_, enc.size(), local))
     return 0;
   this->in_flight_ = count;
+  this->in_flight_local_ = local;
   this->identity_in_flight_ = enc.identity_added();
   const size_t sent = ::trackcodec::base64_size(enc.size());
   this->bytes_sent_ += sent;
@@ -299,6 +313,14 @@ SendResult CompactGpsTransport::poll(uint32_t now) {
   size_t n = this->in_flight_;
   this->in_flight_ = 0;
   this->sequence_++;
+  if (this->in_flight_local_) {
+    this->in_flight_local_ = false;
+    if (status < 0) {
+      // Through Home Assistant Link at once instead
+      this->local_failed_(esp_err_to_name(this->poster_.last_error()));
+      return SendResult::RETRY;
+    }
+  }
   if (status >= 200 && status < 300) {
     if (this->identity_in_flight_) {
       this->identity_sent_ = true;
@@ -365,9 +387,11 @@ bool CompactGpsTransport::fetch_offer() {
   if (this->log_wanted_ || this->upload_.active || this->upload_.in_flight)
     return false;
 #endif
-  if (!this->poster_.post(OFFER_REQUEST, sizeof(OFFER_REQUEST)))
+  bool local = this->use_local_();
+  if (!this->poster_.post(OFFER_REQUEST, sizeof(OFFER_REQUEST), local))
     return false;
   this->offer_in_flight_ = true;
+  this->in_flight_local_ = local;
   return true;
 }
 
@@ -377,6 +401,13 @@ void CompactGpsTransport::poll_offer_() {
   if (status == 0)
     return;
   this->offer_in_flight_ = false;
+  if (this->in_flight_local_) {
+    this->in_flight_local_ = false;
+    if (status < 0) {
+      this->local_failed_(esp_err_to_name(this->poster_.last_error()));
+      return;  // asked again, through Home Assistant Link
+    }
+  }
   if (status == 404) {
     // No image to offer any more (removed, or already installed)
     this->take_update_wanted_(0);
@@ -459,24 +490,6 @@ static const char *failure_words(esp_err_t err) {
   }
 }
 
-// The host a URL names (no path: a webhook's ID is its only key).
-static void url_host(const std::string &url, char *out, size_t size) {
-  size_t start = url.find("://");
-  start = start == std::string::npos ? 0 : start + 3;
-  size_t end = url.find_first_of(":/", start);
-  size_t len = std::min((end == std::string::npos ? url.size() : end) - start, size - 1);
-  std::copy_n(url.data() + start, len, out);
-  out[len] = '\0';
-}
-
-static bool on_wifi() {
-#ifdef USE_WIFI
-  return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
-#else
-  return false;
-#endif
-}
-
 void CompactGpsTransport::start_upload_(uint32_t now, bool fresh) {
   this->log_->sync();
   this->upload_.fresh = fresh;
@@ -544,38 +557,6 @@ void CompactGpsTransport::end_upload_(uint32_t now, const char *why, bool pause)
 }
 #endif  // USE_FILE_LOGGER
 
-#ifdef USE_FILE_LOGGER
-// The request for Home Assistant's local address: "?H", base64-encoded like every body.
-static constexpr uint8_t LOCAL_REQUEST[] = {'?', 'H'};
-
-void CompactGpsTransport::poll_local_(uint32_t now) {
-  char answer[WebhookPoster::ANSWER_MAX + 1];
-  int status = this->poster_.take_result(answer);
-  if (status == 0)
-    return;
-  bool url = status >= 200 && status < 300 &&
-             (std::strncmp(answer, "http://", 7) == 0 || std::strncmp(answer, "https://", 8) == 0) &&
-             std::strlen(answer) <= WebhookPoster::LOCAL_URL_MAX;
-  if (url) {
-    // Never logged, nor its host
-    this->poster_.set_local_url(answer);
-    this->local_ = Local::LOCAL_YES;
-    this->local_stalls_ = 0xFF;
-    ESP_LOGI(TAG, "Log upload: straight to Home Assistant's local address on Wi-Fi, Home Assistant Link if it "
-                  "doesn't answer");
-  } else if (status == 404 || status > 0) {
-    this->local_ = Local::LOCAL_NO;  // none, or an integration that doesn't know the request
-    char host[64];
-    url_host(this->url_, host, sizeof(host));
-    ESP_LOGI(TAG, "Log upload: Home Assistant gave no local address; through %s", host);
-  } else {
-    this->local_ = Local::LOCAL_UNKNOWN;  // no answer: asked again with the next chunk
-    this->upload_.retry_at = now + 10000;
-  }
-}
-#endif
-
-#if defined(USE_FILE_LOGGER) || defined(USE_COMPACT_GPS_FIRMWARE)
 void CompactGpsTransport::background(uint32_t now, bool may_start) {
 #ifdef USE_COMPACT_GPS_FIRMWARE
   if (this->offer_in_flight_) {
@@ -583,15 +564,13 @@ void CompactGpsTransport::background(uint32_t now, bool may_start) {
     return;
   }
 #endif
-#ifdef USE_FILE_LOGGER
-  if (this->local_ == Local::LOCAL_ASKING) {
-    this->poll_local_(now);
+  this->local_background_(now, may_start);
+  if (this->local_step_ != LocalStep::LOCAL_IDLE)
     return;
-  }
+#ifdef USE_FILE_LOGGER
   this->upload_background_(now, may_start);
 #endif
 }
-#endif
 
 #ifdef USE_FILE_LOGGER
 void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
@@ -620,15 +599,11 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     }
     if (up.local && status < 0) {
       // Not Home Assistant's network (or it's down): Home Assistant Link
-      // from here, the same chunk at once, where the upload was; the local
-      // address again next start
-      char host[64];
-      url_host(this->url_, host, sizeof(host));
-      ESP_LOGW(TAG, "Log upload: Home Assistant's local address doesn't answer (%s); through %s until the next start",
-               failure_words(this->poster_.last_error()), host);
-      this->local_ = Local::LOCAL_NO;
+      // from here, the same chunk at once, where the upload was
+      this->local_failed_(failure_words(this->poster_.last_error()));
       return;
     }
+
     if (status == 409) {
       // Not the chunk Home Assistant expects: it says where to go on (an
       // upload begun before this wake), or it lost the place (it restarted).
@@ -725,8 +700,8 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     if ((up.bytes + up.len) / (256 * 1024) != up.bytes / (256 * 1024))
       ESP_LOGI(TAG, "Log upload: %" PRIu32 " KB sent in %" PRIu32 " s (free memory %u, largest block %u)",
                (up.bytes + up.len) / 1024, (now - up.started) / 1000,
-               (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT),
-               (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+               (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     up.bytes += up.len;
     up.offset += up.len;
     if (up.offset >= up.size) {
@@ -769,8 +744,8 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
   }
   if (!may_start || !this->poster_.idle() || static_cast<int32_t>(now - up.retry_at) < 0)
     return;
-  size_t free_now = heap_caps_get_free_size(MALLOC_CAP_8BIT);
-  size_t block_now = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  size_t free_now = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  size_t block_now = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (free_now < LOG_MEMORY_FREE || block_now < LOG_MEMORY_BLOCK) {
     // Records and the rest of the device come first: the log waits
     ESP_LOGI(TAG, "Log upload: waiting for memory (free %u, largest block %u); next try in 30 s", (unsigned) free_now,
@@ -789,17 +764,11 @@ void CompactGpsTransport::upload_background_(uint32_t now, bool may_start) {
     ESP_LOGI(TAG, "The log was cleared or rotated during its upload: beginning again");
     this->start_upload_(now, true);
   }
-  if (this->local_ == Local::LOCAL_UNKNOWN) {
-    // Once a start, before the first chunk: where Home Assistant is locally
-    if (this->poster_.post(LOCAL_REQUEST, sizeof(LOCAL_REQUEST)))
-      this->local_ = Local::LOCAL_ASKING;
-    return;
-  }
   // The poster's task reads the chunk from the card (a few ms to tens of ms),
   // so the main loop doesn't wait for it; an empty file is the header alone.
   size_t header = ::trackcodec::compact_log_header(this->log_head_, up.file, up.offset, up.size, up.fresh);
   size_t len = up.offset < up.size ? std::min<size_t>(this->chunk_max_, up.size - up.offset) : 0;
-  bool local = this->local_ == Local::LOCAL_YES;
+  bool local = this->use_local_();
   if (this->poster_.post_filled(this->log_head_, header, len, &CompactGpsTransport::fill_chunk_, this, local)) {
     up.len = static_cast<uint32_t>(len);
     up.in_flight = true;

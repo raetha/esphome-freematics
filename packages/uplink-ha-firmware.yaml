@@ -72,7 +72,7 @@ interval:
           }
           if (!id(ha_compact).release())
             return;  // a batch is under way: next time
-          size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+          size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
           if (block < 36 * 1024) {
             ESP_LOGW("firmware", "Not enough memory to download the update now (largest block %u bytes)", (unsigned) block);
             id(firmware_tried_ms) = now | 1;

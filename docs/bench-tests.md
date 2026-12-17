@@ -4,7 +4,13 @@ What's left to test on the hardware, in order. Each test has the config change, 
 
 Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save them), or from the SD card for anything away from Wi-Fi (`sd-logs.yaml`; with `sd-logs-upload.yaml`, the integration's "Request log upload" switch fetches it over Wi-Fi). The log is at INFO unless set otherwise: trips, sends, networks and sleep, with warnings. While testing, set `logger_level: DEBUG` in the device config's substitutions: the live log, the card's log and the co-processor's all follow it.
 
-**Before 0.1.0:** nothing left; tell Claude when the release is ready.
+**Before 0.1.0:**
+
+1. **The 2026-12-17 `dev` in both cars** (the Subaru's dongle was still on a 12-16 build). Rebuild both from `dev` and drive as usual, with the integration's latest test build. Send back each dongle's card log. Look for: `Modem synced at baud rate 921600` at the first cellular connection; `TLS session kept through sleep: resumed` after a wake on cellular; the PSRAM's size in its configuration lines (ESPHome's `psram`) and `Sleep clock:` in the co-processor link's (the crystal, or the internal oscillator if it didn't start); free memory; at home, `Home Assistant's local address answers on this Wi-Fi connection` at each connection (and `doesn't answer` on any other network); on the Volvo, the OBD address probe (`ATCP18 answered`, `0101 to module ... with the 3-byte address`).
+
+**After the splitter arrives (not needed for the release):**
+
+2. **Listening beside the BlueDriver** on the Volvo. Install `examples/bench-can-listen.yaml` on one dongle (it runs as `freematics-test`), plug the splitter into the car, that dongle and the BlueDriver into the splitter, switch the car on, and run the BlueDriver's full scan with the manufacturer codes (and anything else it reads, such as a module's live data). Nothing to do on the dongle: it listens from power-up. Unplug it after; send back its card log (`/sdcard/can-listen.log`) and the BlueDriver's report. If the log shows none of the BlueDriver's requests, run it again with `can_format: "6"`.
 
 ## Done
 

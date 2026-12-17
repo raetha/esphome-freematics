@@ -919,6 +919,30 @@ def test_where_an_upload_goes_on(cli, answer, place):
     assert cli(f"logplace {answer}\n") == place.split()
 
 
+@pytest.mark.parametrize(
+    ("local", "offered", "link"),
+    [
+        (
+            "http://192.168.1.5:8123/api/webhook/abc",
+            "https://x.ui.nabu.casa/api/fw/key",
+            "http://192.168.1.5:8123/api/fw/key",
+        ),
+        (
+            "https://ha.lan/api/webhook/abc",
+            "https://x/api/fw/k",
+            "https://ha.lan/api/fw/k",
+        ),
+        ("http://ha:8123", "https://x/api/fw/k", "http://ha:8123/api/fw/k"),
+        ("http:///api/webhook/abc", "https://x/api/fw/k", "none"),
+        ("ha.lan/api", "https://x/api/fw/k", "none"),
+        ("http://ha.lan/a", "https://x", "none"),
+        ("http://ha.lan/a", "https://x/" + "p" * 60, "none"),
+    ],
+)
+def test_the_firmware_link_at_home(cli, local, offered, link):
+    assert cli(f"locallink {local} {offered}\n") == [link]
+
+
 def test_a_fresh_chunk(cli):
     from compact import decode_log_chunk
 

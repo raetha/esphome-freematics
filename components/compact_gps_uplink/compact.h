@@ -474,6 +474,23 @@ inline bool compact_update_offer(const char *answer, char *md5, uint32_t *size, 
   return true;
 }
 
+/// The firmware image's link on Home Assistant's local address: the local
+/// address's scheme and host (and port) with the offered link's path. False
+/// when either can't be read or the result doesn't fit in size.
+inline bool compact_local_link(const char *local, const char *offered, char *out, size_t size) {
+  const char *local_host = std::strstr(local, "://");
+  const char *offered_host = std::strstr(offered, "://");
+  if (local_host == nullptr || offered_host == nullptr)
+    return false;
+  size_t origin = static_cast<size_t>(local_host + 3 - local) + std::strcspn(local_host + 3, "/");
+  const char *path = std::strchr(offered_host + 3, '/');
+  if (path == nullptr || origin == static_cast<size_t>(local_host + 3 - local) || origin + std::strlen(path) + 1 > size)
+    return false;
+  std::memcpy(out, local, origin);
+  std::memcpy(out + origin, path, std::strlen(path) + 1);
+  return true;
+}
+
 /// A log chunk's first byte (a batch's is its version, 1).
 inline constexpr uint8_t COMPACT_LOG_CHUNK = 2;
 /// In a chunk's file byte: an upload that begins again, not one that asks to go on.

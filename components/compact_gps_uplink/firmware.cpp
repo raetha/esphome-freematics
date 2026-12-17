@@ -58,6 +58,26 @@ struct Installed {
   char image[9];
 };
 
+esp_http_client_handle_t open_download(const char *url, int *status) {
+  esp_http_client_config_t config{};
+  config.url = url;
+  config.timeout_ms = TIMEOUT_MS;
+  config.crt_bundle_attach = esp_crt_bundle_attach;
+  config.buffer_size = 1024;
+  config.buffer_size_tx = 512;
+  *status = -1;
+  esp_http_client_handle_t client = esp_http_client_init(&config);
+  if (client == nullptr)
+    return nullptr;
+  esp_err_t err = esp_http_client_open(client, 0);
+  if (err == ESP_OK && esp_http_client_fetch_headers(client) >= 0)
+    *status = esp_http_client_get_status_code(client);
+  if (*status != 200 && err != ESP_OK) {
+    ESP_LOGW(TAG, "Firmware update: no connection (%s)", esp_err_to_name(err));
+  }
+  return client;
+}
+
 ESPPreferenceObject installed_pref() {
   return global_preferences->make_preference<Installed>(fnv1_hash("compact_gps_uplink_installed"));
 }
@@ -92,27 +112,40 @@ bool CompactGpsTransport::install_firmware() {
   // A read may wait out the whole timeout
   watchdog::WatchdogManager watchdog(TIMEOUT_MS + 5000);
   auto download = make_unique<Download>();
-  esp_http_client_config_t config{};
-  config.url = offer->url;
-  config.timeout_ms = TIMEOUT_MS;
-  config.crt_bundle_attach = esp_crt_bundle_attach;
-  config.buffer_size = 1024;
-  config.buffer_size_tx = 512;
-  esp_http_client_handle_t client = esp_http_client_init(&config);
+  uint32_t started = millis();
+  int status = -1;
+  esp_http_client_handle_t client = nullptr;
+  // On the home network from Home Assistant itself (no TLS, no cloud relay),
+  // through Home Assistant Link if it doesn't answer. Neither link is logged.
+  char local[FirmwareOffer::URL_MAX + WebhookPoster::LOCAL_URL_MAX + 1];
+  if (this->use_local_() &&
+      ::trackcodec::compact_local_link(this->poster_.local_url(), offer->url, local, sizeof(local)) &&
+      WebhookPoster::host_resolves(local)) {
+    client = open_download(local, &status);
+    if (status == 200) {
+      ESP_LOGI(TAG, "Firmware update: downloading from Home Assistant's local address");
+    } else {
+      ESP_LOGW(TAG,
+               "Firmware update: Home Assistant's local address didn't answer (HTTP %d); through Home "
+               "Assistant Link",
+               status);
+      if (client != nullptr)
+        esp_http_client_cleanup(client);
+      client = nullptr;
+    }
+  }
+  if (client == nullptr)
+    client = open_download(offer->url, &status);
   if (client == nullptr) {
     ESP_LOGW(TAG, "Firmware update: no memory for the download");
     this->offer_.reset();
     return false;
   }
   download->client = client;
-  uint32_t started = millis();
   const char *failure = nullptr;
   std::unique_ptr<ota::OTABackend> backend;
-  esp_err_t err = esp_http_client_open(client, 0);
-  int status =
-      err == ESP_OK && esp_http_client_fetch_headers(client) >= 0 ? esp_http_client_get_status_code(client) : -1;
   if (status != 200) {
-    ESP_LOGW(TAG, "Firmware update: the download didn't start (%s, HTTP %d)", esp_err_to_name(err), status);
+    ESP_LOGW(TAG, "Firmware update: the download didn't start (HTTP %d)", status);
     failure = "";
   } else {
     backend = ota::make_ota_backend();

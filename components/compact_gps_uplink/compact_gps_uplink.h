@@ -27,6 +27,11 @@ namespace esphome::compact_gps_uplink {
 
 /// Whether a TLS session is kept in RTC memory for the next connection (tls_session.cpp).
 bool tls_session_kept();
+/// Whether the device is on Wi-Fi now.
+bool on_wifi();
+/// Whether a TCP connection to a URL's host and port opens within
+/// WebhookPoster::CHECK_MS (blocking; the host resolved silently first).
+bool host_answers(const char *url);
 
 using tracker_uplink::SendResult;
 using tracker_uplink::Transport;
@@ -59,8 +64,8 @@ class WebhookPoster {
   /// Whether a post can be made now.
   bool idle() const { return this->state_.load() == IDLE; }
   /// Post body[0..len), which must stay unchanged until the result is taken.
-  /// False when a post is under way.
-  bool post(const uint8_t *body, size_t len);
+  /// False when a post is under way. local: to the local address (set_local_url()).
+  bool post(const uint8_t *body, size_t len, bool local = false);
   /// Gives the rest of a body, in the poster's task (a read from a card, kept
   /// off the main loop): exactly len bytes from position pos, or false.
   using Fill = bool (*)(void *ctx, size_t pos, uint8_t *out, size_t len);
@@ -69,11 +74,20 @@ class WebhookPoster {
   /// local: to the local address (set_local_url()) instead of the URL.
   bool post_filled(const uint8_t *head, size_t head_len, size_t fill_len, Fill fill, void *ctx, bool local = false);
   /// Home Assistant's local address for the webhook, for posts marked local
-  /// (log uploads on Wi-Fi). Set while idle. Never logged: a way in that Home
-  /// Assistant Cloud doesn't guard, so ESP-IDF's HTTP and TLS messages, which
-  /// name the host, are silenced from then on.
+  /// (everything on the home network). Set while idle. Never logged: a way in
+  /// that Home Assistant Cloud doesn't guard. ESP-IDF's own errors name a host
+  /// only when it doesn't resolve, so a local post resolves it first itself
+  /// and goes no further when it can't.
   static constexpr size_t LOCAL_URL_MAX = 160;
   void set_local_url(const char *url);
+  const char *local_url() const { return this->local_url_; }
+  /// Whether a URL's host resolves (silently: see set_local_url()).
+  static bool host_resolves(const char *url);
+  /// Try a TCP connection to the local address's host and port, in the
+  /// poster's task: the result (take_result()) is 200 when it connected
+  /// within CHECK_MS, -1 when not. False when a post is under way.
+  static constexpr int CHECK_MS = 2000;
+  bool check_local();
   static constexpr int FILL_FAILED = -2;
   /// Free memory, and its largest block, when the last post failed.
   size_t heap_free() const { return this->heap_free_.load(); }
@@ -138,6 +152,7 @@ class WebhookPoster {
   const char *url_{nullptr};  // the transport's, which outlives the poster's task
   char local_url_[LOCAL_URL_MAX + 1]{};
   std::atomic<bool> want_local_{false};
+  std::atomic<bool> check_only_{false};
   bool at_local_{false};  // where the client points: the poster's task only
 #ifdef USE_MODEM_TRAFFIC
   modemsup::TrafficTotals cellular_{};  // written by the poster's task before the result is published
@@ -162,9 +177,7 @@ class CompactGpsTransport final : public Transport {
     this->requests_ = 0;
     return requests;
   }
-#if defined(USE_FILE_LOGGER) || defined(USE_COMPACT_GPS_FIRMWARE)
   void background(uint32_t now, bool may_start) override;
-#endif
 #ifdef USE_FILE_LOGGER
   /// Upload this log when Home Assistant asks (over Wi-Fi only).
   void set_file_logger(file_logger::FileLogger *log) { this->log_ = log; }
@@ -220,13 +233,24 @@ class CompactGpsTransport final : public Transport {
   const char *permanent_codes_{nullptr};
   const char *make_codes_{nullptr};
   bool identity_in_flight_{false};
+  // Home Assistant's local address, used for everything while the device is
+  // on a Wi-Fi connection where it answers, Home Assistant Link otherwise.
+  // Each Wi-Fi connection is checked once (a TCP connection to its host and
+  // port), and that holds until the next one; the address is asked for once
+  // ("?H") and kept through sleep in RTC memory (local.cpp).
+  bool use_local_() const { return this->local_ok_ && on_wifi(); }
+  void local_background_(uint32_t now, bool may_start);
+  void local_failed_(const char *what);
+  void restore_local_();
+  enum class LocalStep : uint8_t { LOCAL_IDLE, LOCAL_ASKING, LOCAL_CHECKING };
+  LocalStep local_step_{LocalStep::LOCAL_IDLE};
+  bool local_ok_{false};       // the local address answered on this Wi-Fi connection
+  bool local_checked_{false};  // this Wi-Fi connection has been checked
+  bool local_asked_{false};    // the address has been asked for this start
+  bool was_on_wifi_{false};
+  bool in_flight_local_{false};  // the batch or request in flight went to the local address
 #ifdef USE_FILE_LOGGER
-  // Home Assistant's local address, asked for once a start, when a log upload
-  // begins on Wi-Fi; one that doesn't answer is left for the rest of the start.
-  enum class Local : uint8_t { LOCAL_UNKNOWN, LOCAL_ASKING, LOCAL_YES, LOCAL_NO };
-  Local local_{Local::LOCAL_UNKNOWN};
-  uint8_t local_stalls_{0};  // local chunks failed in a row since one got through (0xFF: none has yet)
-  void poll_local_(uint32_t now);
+  uint8_t local_stalls_{0};  // local chunks failed in a row since one got through
 #endif
 #ifdef USE_COMPACT_GPS_FIRMWARE
   // Held only from the link's answer until the try that uses it

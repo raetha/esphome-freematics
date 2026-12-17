@@ -1,0 +1,227 @@
+# Listen to the OBD port while another scan tool (the BlueDriver) talks to the
+# car, through an OBD splitter: both dongles on one port, the scan tool asks,
+# this one logs every CAN frame it hears, the scan tool's requests and the
+# car's answers. Nothing to press on this dongle: it starts listening a few
+# seconds after it powers up and keeps on until it's unplugged. ESPHome's
+# modem isn't used and the GNSS isn't started: only the co-processor runs.
+#
+# Why: to see which CAN IDs and services a scan tool uses to reach each of a
+# car's modules (the Volvo's manufacturer fault codes), so our own read-only
+# requests can follow the same path.
+#
+# What goes to the co-processor (docs/vehicle-data.md): a reset (its reset
+# pin), then ATZ, ATE0, ATS1 and ATH1 (how it prints frames), ATSP<n> (the bus
+# format below, at 500 kbit/s; never searched for), ATCF 0 and ATCM 0 (pass
+# every ID), ATM1 (listen). None of them is a request to the car. This
+# co-processor has no silent mode, so its CAN controller acknowledges the
+# frames it hears, as the scan tool and every module on the bus do: at the
+# right bit rate that's harmless, and both of these cars' OBD buses run at
+# 500 kbit/s.
+#
+# What the log shows ("can" lines): each frame as the co-processor prints it,
+# "<ms since start> <ID> <data bytes>", the first time an ID is heard, and a
+# summary every 30 s of every ID with its frame count. Past lines_per_second in
+# one second the frames are only counted (a car that passes its own traffic to
+# the port would otherwise flood the log). Commands sent show as ">>>", other
+# answers as "<<<".
+#
+# How to run it: install this on a dongle by USB (or over the air on Wi-Fi),
+# plug the splitter into the car, this dongle and the scan tool into the
+# splitter, switch the car on and use the scan tool as usual. The log goes to
+# the SD card (/sdcard/can-listen.log), and to Device Builder if Wi-Fi reaches
+# the car. Unplug it afterwards: it doesn't sleep, so it would drain the
+# car's battery if left in. Then put the normal config back.
+#
+# Two bus formats: the Volvo answers only on 29-bit IDs (the default, "7").
+# If 29-bit shows nothing from the scan tool's requests, run it again with
+# "6" (11-bit IDs): whether the co-processor hears both formats on one
+# setting isn't known.
+# Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
+
+substitutions:
+  name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs; install by USB, or over the air from an entry with this name)
+  can_format: "7"                 # ATSP: 7 29-bit IDs, 6 11-bit IDs (both 500 kbit/s; never another bit rate)
+  lines_per_second: "60"          # frames logged one by one in any second; the rest only counted
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source: github://raetha/esphome-freematics@dev
+    refresh: 0s
+    components: [sd_card, file_logger]
+
+spi:
+  id: sd_bus
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+sd_card:
+  id: sd
+  spi_id: sd_bus
+  cs_pin: GPIO5
+
+file_logger:
+  path: /sdcard/can-listen.log
+  level: DEBUG
+  max_size: 8MB
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+  power_save_mode: none           # keeps the log connection steady
+  reboot_timeout: 0s
+
+api:
+  encryption:
+    key: !secret freematics_api_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+output:
+  - platform: gpio
+    id: coproc_reset              # held low to reset the co-processor
+    pin:
+      number: GPIO15
+      ignore_strapping_warning: true
+
+globals:
+  - id: listening                 # ATM1 sent
+    type: bool
+    initial_value: "false"
+  - id: heard_ids                 # the IDs heard, in order of first hearing
+    type: std::array<uint32_t, 64>
+  - id: heard_counts
+    type: std::array<uint32_t, 64>
+  - id: heard_n
+    type: int
+    initial_value: "0"
+  - id: frames_total
+    type: uint32_t
+    initial_value: "0"
+  - id: frames_unlogged           # counted, not logged (over lines_per_second)
+    type: uint32_t
+    initial_value: "0"
+
+uart:
+  - id: coproc
+    rx_pin: GPIO13
+    tx_pin: GPIO14
+    baud_rate: 115200
+    rx_buffer_size: 4096
+    debug:
+      direction: RX
+      dummy_receiver: true
+      after:
+        delimiter: "\r"
+        timeout: 100ms
+      sequence:
+        - lambda: |-
+            static uint32_t second_start = 0;
+            static uint32_t in_second = 0;
+            std::string s(bytes.begin(), bytes.end());
+            // Drop the prompt and line ends
+            s.erase(std::remove_if(s.begin(), s.end(), [](char c) { return c == '\r' || c == '\n' || c == '>'; }),
+                    s.end());
+            while (!s.empty() && s.front() == ' ')
+              s.erase(0, 1);
+            if (s.empty())
+              return;
+            const uint32_t now = millis();
+            // A frame: hex groups, the first one its ID (3 digits 11-bit, 8 digits 29-bit)
+            size_t first = s.find(' ');
+            std::string id_text = first == std::string::npos ? s : s.substr(0, first);
+            bool frame = id(listening) && (id_text.size() == 3 || id_text.size() == 8) &&
+                         s.find_first_not_of("0123456789ABCDEFabcdef ") == std::string::npos;
+            if (!frame) {
+              ESP_LOGI("can", "<<< %s", s.c_str());
+              return;
+            }
+            uint32_t can_id = strtoul(id_text.c_str(), nullptr, 16);
+            id(frames_total)++;
+            int i = 0;
+            while (i < id(heard_n) && id(heard_ids)[i] != can_id)
+              i++;
+            bool new_id = i == id(heard_n);
+            if (new_id && id(heard_n) < 64) {
+              id(heard_ids)[i] = can_id;
+              id(heard_counts)[i] = 0;
+              id(heard_n)++;
+            }
+            if (i < 64)
+              id(heard_counts)[i]++;
+            if (now - second_start >= 1000) {
+              second_start = now;
+              in_second = 0;
+            }
+            if (new_id || ++in_second <= ${lines_per_second}) {
+              ESP_LOGI("can", "%" PRIu32 " %s%s", now, s.c_str(), new_id ? "  (new ID)" : "");
+            } else {
+              id(frames_unlogged)++;
+            }
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // Steps: reset low, reset high and wait, then one command a second
+          static int step = 0;
+          static uint32_t next = 0;
+          static const char *const COMMANDS[] = {"ATZ\r", "ATE0\r", "ATS1\r", "ATH1\r", "ATSP${can_format}\r",
+                                                 "ATCF 0\r", "ATCM 0\r", "ATM1\r"};
+          const uint32_t now = millis();
+          if ((int32_t) (now - next) < 0 || id(listening))
+            return;
+          if (step == 0) {
+            ESP_LOGI("can", "Resetting the co-processor");
+            id(coproc_reset).turn_off();
+            step = 1;
+            return;
+          }
+          if (step == 1) {
+            id(coproc_reset).turn_on();
+            next = now + 3000;
+            step = 2;
+            return;
+          }
+          const char *cmd = COMMANDS[step - 2];
+          ESP_LOGI("can", ">>> %.*s", (int) strlen(cmd) - 1, cmd);
+          id(coproc).write_str(cmd);
+          step++;
+          if (step - 2 == (int) (sizeof(COMMANDS) / sizeof(COMMANDS[0]))) {
+            id(listening) = true;
+            ESP_LOGI("can", "Listening on %s IDs at 500 kbit/s: nothing is sent to the car",
+                     ${can_format} == 7 ? "29-bit" : "11-bit");
+          } else if (step == 3) {
+            next = now + 2000;  // ATZ resets: give it time
+          }
+  - interval: 30s
+    then:
+      - lambda: |-
+          if (!id(listening))
+            return;
+          ESP_LOGI("can", "Summary: %" PRIu32 " frames, %d IDs, %" PRIu32 " counted but not logged one by one",
+                   id(frames_total), id(heard_n), id(frames_unlogged));
+          char line[200];
+          size_t pos = 0;
+          for (int i = 0; i < id(heard_n); i++) {
+            pos += snprintf(line + pos, sizeof(line) - pos, "%s%" PRIX32 " x%" PRIu32, pos == 0 ? "" : ", ",
+                            id(heard_ids)[i], id(heard_counts)[i]);
+            if (pos > sizeof(line) - 30 || i == id(heard_n) - 1) {
+              ESP_LOGI("can", "  %s", line);
+              pos = 0;
+            }
+          }

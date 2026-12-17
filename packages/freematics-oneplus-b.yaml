@@ -103,6 +103,25 @@ esp32:
       CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT: y
       CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: "6"
       CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM: "16"
+      # The Model B's 8 MB of PSRAM (psram: below): Wi-Fi's and lwIP's buffers
+      # there first, and TLS's through freematics_link's allocator (PSRAM
+      # first, internal memory if it's missing or full), so the internal heap
+      # stays free for the rest
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: y
+      CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC: y
+      # The Model B's 32 kHz crystal keeps the clock through deep sleep (the
+      # internal oscillator drifts several percent); without one, ESP-IDF
+      # falls back to the internal oscillator
+      CONFIG_RTC_CLK_SRC_EXT_CRYS: y
+      # ESP-IDF measures the slow clock at every start, deep-sleep wakes
+      # included: 3000 crystal cycles (its default for the crystal) keep each
+      # standby check awake about 90 ms longer, 1024 about 30 ms
+      CONFIG_RTC_CLK_CAL_CYCLES: "1024"
+
+# The Model B's 8 MB of PSRAM; a board without it still starts (and logs so)
+psram:
+  mode: quad
+  speed: 40MHz
 
 logger:
   level: ${logger_level}

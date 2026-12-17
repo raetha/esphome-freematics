@@ -14,14 +14,18 @@ It needs ESPHome 2026.12.0 or later.
 
 - **Trip tracking:** trips are told from GPS and the dongle's motion sensor, and dated when the car really started and stopped. Stop-and-go traffic stays one trip, a trip survives the dongle restarting, and each stop carries the trip's distance and top speed.
 - **A tracking server:** Teltonika records over UDP, acknowledged so nothing is lost, about 12 KB per hour of driving. Tested with Traccar, trip reports included; a script checks that your server answers the dongle.
-- **Home Assistant:** compact batches to the Compact GPS Tracker integration's webhook, through Home Assistant Link or your own HTTPS address. Home Assistant gets the car's location, trips and sensors, and can ask the dongle to stay awake, upload or clear its log, or restart, even while it sleeps: the request goes with the dongle's next report. Firmware updates through the integration are optional.
+- **Home Assistant:** compact batches to the Compact GPS Tracker integration's webhook, through Home Assistant Link or your own HTTPS address, and at home to Home Assistant's local address (reports, log uploads and firmware downloads alike). Home Assistant gets the car's location, trips and sensors, and can ask the dongle to stay awake, upload or clear its log, or restart, even while it sleeps: the request goes with the dongle's next report. Firmware updates through the integration are optional.
 - **Four example configurations**, each complete on its own: a tracking server, Home Assistant's integration, both together (Home Assistant told only of trip starts and stops), and the native API (untested).
 - **Low cellular data:** Wi-Fi first, with the cellular module off while a known Wi-Fi network is connected; the clock set from GPS; while the car is parked, Home Assistant hears from the dongle over cellular only at its check-in every 6 hours. The dongle counts its own cellular data, in its logs and as a Cellular data sensor.
 - **Sleep while parked:** 10 minutes after the car is switched off and still, the dongle sleeps, waking when the car is started or moved, and every 6 hours to check in.
 - **Optional vehicle data:** fuel level, odometer, a hybrid's or an EV's battery, the check engine light, stored, pending and permanent fault codes, a Volvo's own fault codes from every module (read-only, once a start, for a car whose VIN says it's a Volvo) and the VIN, asked only once the car's 12 V shows its engine running (a towed car is tracked but never asked). When a trip ends, the dongle resets its OBD chip, so it isn't connected to the car's bus while parked. Tested on the Volvo so far.
 - **Optional crash and rollover detection** during trips, reported to both servers. It isn't an emergency call system.
 - **Optional SD card:** every record kept on the card until the server has it, and a log on the card that Home Assistant's integration can ask for over Wi-Fi.
-- **The board:** the SIM7070G cellular module on LTE-M (tested with Hologram SIMs), recovering by itself from a stuck module and waiting out a new SIM's first registration; the internal GPS through the dongle's co-processor; the motion sensor; a corrected battery voltage; beeps as in the stock firmware.
+- **The board:** the SIM7070G cellular module on LTE-M (tested with Hologram SIMs), recovering by itself from a stuck module and waiting out a new SIM's first registration; the internal GPS through the dongle's co-processor; the motion sensor; a corrected battery voltage; beeps as in the stock firmware; the Model B's 8 MB of PSRAM, holding network and TLS buffers so the dongle's own memory stays free, and its 32 kHz crystal for a steadier clock in sleep.
 - **Logs safe to share:** no GPS coordinates, webhook addresses or Wi-Fi network names, and an issue form that says what else to check before posting.
+
+### Internal
+
+- A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
 
 [Unreleased]: https://github.com/raetha/esphome-freematics/commits/dev
