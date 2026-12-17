@@ -101,6 +101,7 @@ class TrackerUplink final : public Component,
   void set_extras_(Record &r) const;
   void send_();
   void report_on_wifi_join_(uint32_t now);
+  bool report_now_(uint32_t now);
 
   Transport *transport_{nullptr};
   Trigger<> keep_awake_trigger_;
@@ -117,6 +118,7 @@ class TrackerUplink final : public Component,
   bool next_report_on_stop_{false};
   bool report_on_wifi_{false};
   bool wifi_reported_{false};     // this Wi-Fi connection has had its report
+  bool wanted_reported_{false};   // the transport's report_wanted() has had its report
   uint32_t last_wifi_report_{0};  // loop time; 0: none yet
   ::trackcodec::ReportPromise promise_;
   Store *store_{nullptr};

@@ -14,6 +14,7 @@
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 #ifdef USE_WIFI
 #include "esphome/components/wifi/wifi_component.h"
 #endif
@@ -221,6 +222,30 @@ void WebhookPoster::task_(void *arg) {
   }
 }
 
+namespace {
+// The image last reported to Home Assistant (its ELF SHA-256's first 8 bytes in hex)
+struct ReportedImage {
+  char id[17];
+};
+ESPPreferenceObject reported_pref() {
+  return global_preferences->make_preference<ReportedImage>(fnv1_hash("compact_gps_uplink_reported"));
+}
+void running_image(ReportedImage *out) {
+  std::memset(out, 0, sizeof(*out));
+  esp_app_get_elf_sha256(out->id, sizeof(out->id));
+}
+}  // namespace
+
+void CompactGpsTransport::set_identity(const char *model, const char *firmware, const uint8_t *mac) {
+  this->model_ = model;
+  this->firmware_ = firmware;
+  this->mac_ = mac;
+  ReportedImage running;
+  ReportedImage reported{};
+  running_image(&running);
+  this->new_image_ = !reported_pref().load(&reported) || std::strcmp(reported.id, running.id) != 0;
+}
+
 bool CompactGpsTransport::setup(size_t batch_max) {
 #ifdef USE_COMPACT_GPS_FIRMWARE
   esp_app_get_elf_sha256(this->image_, sizeof(this->image_));
@@ -325,6 +350,13 @@ SendResult CompactGpsTransport::poll(uint32_t now) {
     if (this->identity_in_flight_) {
       this->identity_sent_ = true;
       std::memcpy(this->vin_sent_, this->vin_, sizeof(this->vin_sent_));
+      if (this->new_image_) {
+        // Written once per image
+        ReportedImage running;
+        running_image(&running);
+        reported_pref().save(&running);
+        this->new_image_ = false;
+      }
     }
     this->note_connection_(now);
     this->take_answer_(answer);

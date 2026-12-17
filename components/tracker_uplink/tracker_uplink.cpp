@@ -257,31 +257,43 @@ void TrackerUplink::report_on_wifi_join_(uint32_t now) {
     this->wifi_reported_ = true;
     return;
   }
-  uint32_t unix;
-  if (!this->parent_->now(&unix))
-    return;  // once the clock is set
-  // During a trip (arriving home), a position on the way: a heartbeat says parked, which would end the trip
-  bool moving = this->parent_->is_moving();
-  uint32_t fix_ms = this->parent_->last_fix_ms();
-  bool fresh = fix_ms != 0 && now - fix_ms < 10000;
-  if (moving && !fresh)
-    return;  // once there's a fix to send
-  Record r = this->base_record_(unix, moving ? Decision::RECORD : Decision::HEARTBEAT);
-  if (fresh)
-    this->set_location_(r, this->parent_->last_fix());
-  this->enqueue_(r);
-  this->sampler_.recorded(unix);
-  this->flush_requested_ = true;
+  if (!this->report_now_(now))
+    return;
   this->wifi_reported_ = true;
   this->last_wifi_report_ = now | 1;
   ESP_LOGD(TAG, "On Wi-Fi: reporting to %s", this->transport_->server());
 #endif
 }
 
+// One record now (a heartbeat, or a position during a trip): false until the
+// clock is set, or during a trip until there's a fresh fix.
+bool TrackerUplink::report_now_(uint32_t now) {
+  uint32_t unix;
+  if (!this->parent_->now(&unix))
+    return false;
+  // During a trip (arriving home), a position on the way: a heartbeat says parked, which would end the trip
+  bool moving = this->parent_->is_moving();
+  uint32_t fix_ms = this->parent_->last_fix_ms();
+  bool fresh = fix_ms != 0 && now - fix_ms < 10000;
+  if (moving && !fresh)
+    return false;
+  Record r = this->base_record_(unix, moving ? Decision::RECORD : Decision::HEARTBEAT);
+  if (fresh)
+    this->set_location_(r, this->parent_->last_fix());
+  this->enqueue_(r);
+  this->sampler_.recorded(unix);
+  this->flush_requested_ = true;
+  return true;
+}
+
 void TrackerUplink::loop() {
   uint32_t now = now_ms();
   if (this->report_on_wifi_)
     this->report_on_wifi_join_(now);
+  if (!this->wanted_reported_ && this->transport_->report_wanted() && this->report_now_(now)) {
+    this->wanted_reported_ = true;
+    ESP_LOGD(TAG, "A new firmware image: reporting to %s", this->transport_->server());
+  }
 
   // Heartbeats while parked without a fix (the sampler ignores this while fixes flow).
   if (now - this->last_tick_ >= 1000) {

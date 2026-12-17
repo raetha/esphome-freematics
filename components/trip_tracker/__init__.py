@@ -10,6 +10,7 @@ from esphome import automation
 from esphome.components import binary_sensor, sensor, text_sensor, time
 from esphome.const import CONF_ID, CONF_MODEL, CONF_TEMPERATURE, CONF_TIME_ID
 from esphome.core import CORE
+from esphome.helpers import cpp_string_escape
 
 DOMAIN = "trip_tracker"
 CODEOWNERS = ["@raetha"]
@@ -29,6 +30,8 @@ CONF_ON_TRIP_START = "on_trip_start"
 CONF_ON_TRIP_STOP = "on_trip_stop"
 CONF_ON_FIX = "on_fix"
 CONF_FIRMWARE_VERSION = "firmware_version"
+# Before the version in the image: "firmware-version:0.1.0+ff6a429"
+FIRMWARE_MARKER = "firmware-version:"
 CONF_VEHICLE = "vehicle"
 CONF_FUEL_LEVEL = "fuel_level"
 CONF_EV_BATTERY = "ev_battery"
@@ -165,7 +168,17 @@ async def to_code(config):
         cg.add(var.set_model(config[CONF_MODEL]))
     firmware = config.get(CONF_FIRMWARE_VERSION, _firmware_version())
     if firmware:
-        cg.add(var.set_firmware(firmware))
+        # Stored after a marker, so a server holding the image file can read
+        # the version from it (the Compact GPS Tracker integration does)
+        text = cpp_string_escape(FIRMWARE_MARKER + firmware)
+        cg.add_global(
+            cg.RawStatement(f"static const char TRIP_TRACKER_FIRMWARE[] = {text};")
+        )
+        cg.add(
+            var.set_firmware(
+                cg.RawExpression(f"TRIP_TRACKER_FIRMWARE + {len(FIRMWARE_MARKER)}")
+            )
+        )
     for conf in config.get(CONF_ON_TRIP_START, []):
         await automation.build_automation(var.get_trip_start_trigger(), [], conf)
     for conf in config.get(CONF_ON_TRIP_STOP, []):

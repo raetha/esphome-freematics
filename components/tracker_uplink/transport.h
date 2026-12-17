@@ -77,6 +77,10 @@ class Transport {
   /// may_start (no batch is due) and must leave ready() true otherwise, but
   /// for a moment's check that decides where the batch goes.
   virtual void background(uint32_t now, bool may_start) {}
+  /// Whether the server should hear from the device now, on any network,
+  /// rather than at the next record (the first start of a new firmware
+  /// image, so the server shows it soon). Asked until it's reported.
+  virtual bool report_wanted() const { return false; }
   /// Whether that work is under way (the device should stay awake for it).
   virtual bool uploading(uint32_t now) const { return false; }
   /// Said after "took N records" in the log: how the last acknowledged batch went ("": nothing to add).

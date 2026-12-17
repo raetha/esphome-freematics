@@ -17,8 +17,10 @@
 # and switches to it. The dongle stays awake for the download (it blocks
 # everything else) and restarts into the new image. One that doesn't start
 # properly rolls back. A failed download is tried again 30 minutes later, or
-# at the next wake. The new image's ID in the next batch tells Home Assistant
-# it's installed.
+# at the next wake. The new image reports at once after its first start, on
+# any network (Home Assistant shows its version within a minute or so).
+# The version is also stored in the image after "firmware-version:", where
+# the integration reads it from an upload.
 #
 # Needs uplink-ha-webhook.yaml, ESPHome's native OTA (ota: - platform:
 # esphome, as the board package has), and Home Assistant reachable from the

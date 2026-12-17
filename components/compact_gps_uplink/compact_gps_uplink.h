@@ -188,11 +188,8 @@ class CompactGpsTransport final : public Transport {
            (this->upload_.paused && !this->upload_.resting && now - this->upload_.paused_at < LOG_PAUSE_AWAKE);
   }
 #endif
-  void set_identity(const char *model, const char *firmware, const uint8_t *mac) override {
-    this->model_ = model;
-    this->firmware_ = firmware;
-    this->mac_ = mac;
-  }
+  void set_identity(const char *model, const char *firmware, const uint8_t *mac) override;
+  bool report_wanted() const override { return this->new_image_ && !this->identity_sent_; }
   void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes,
                         const char *permanent_codes, const char *make_codes) override;
 #ifdef USE_COMPACT_GPS_FIRMWARE
@@ -233,6 +230,9 @@ class CompactGpsTransport final : public Transport {
   const char *permanent_codes_{nullptr};
   const char *make_codes_{nullptr};
   bool identity_in_flight_{false};
+  // This image hasn't been reported yet (its ID differs from the one last
+  // reported, kept in flash): reported at once, on any network
+  bool new_image_{false};
   // Home Assistant's local address, used for everything while the device is
   // on a Wi-Fi connection where it answers, Home Assistant Link otherwise.
   // Each Wi-Fi connection is checked once (a TCP connection to its host and
