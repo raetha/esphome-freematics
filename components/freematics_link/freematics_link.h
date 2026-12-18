@@ -47,7 +47,7 @@ enum class Command : uint8_t {
 #ifdef USE_FREEMATICS_OBD
   // Standard OBD-II requests, read-only (services 01, 03, 07, 09): these do reach the car
   OBD_HEADERS_OFF,     // ATH0: answers without CAN IDs, long answers as numbered lines
-  OBD_HEADERS_ON,      // ATH1: answers with each module's CAN ID (once a start, for the log)
+  OBD_HEADERS_ON,      // ATH1: answers with each module's CAN ID (once a start with stored codes, for the log)
   OBD_SUPPORTED,       // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
   OBD_STATUS,          // 0101: check engine light, stored fault count
   OBD_FUEL,            // 012F: fuel level
@@ -156,7 +156,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void set_pending_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
   void set_permanent_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->permanent_fault_codes_ = s; }
 #endif
-  /// One pass of standard OBD-II requests, one at a time, a second apart: the
+  /// One pass of standard OBD-II requests, one at a time, 2 s apart: the
   /// VIN after a power-on, the supported-PID lists for a new car, then the
   /// values with an entity; pending fault codes only when pending is true (they
   /// have no count to say whether asking is worth it: once a trip is enough); a
@@ -182,7 +182,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     /// switched off answers).
     bool off() const { return !this->answered || this->energy_percent == 0.0f; }
   };
-  /// A short check while a trip stands still, two requests a second apart:
+  /// A short check while a trip stands still, two requests 2 s apart:
   /// vehicle speed (010D), then fuel level (012F), or the hybrid/EV battery
   /// (015B) for a car without one. Nothing is published; the result is
   /// obd_check_result(). False when refused, as obd_read() is, or before a
@@ -339,7 +339,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
   float obd_min_voltage_{9.0f};
   float obd_on_voltage_{13.2f};
-  uint32_t obd_next_at_{0};  // loop time the next request may go out
+  uint32_t obd_next_at_{0};   // loop time the next request may go out
+  uint32_t obd_on_since_{0};  // loop time the 12 V last began to say the car is on
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
   uint8_t obd_list_{0};             // which supported-PID list is being read
   uint8_t obd_stored_faults_{0};    // this pass's 0101 count
@@ -347,7 +348,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_permanent_due_{false};   // as obd_pending_due_, for the permanent codes
   bool obd_pending_due_{false};     // asked for and not yet read: a refused or cut-short pass keeps it
   uint8_t obd_codes_read_{0};       // stored codes the last 03 answer held
-  bool obd_modules_logged_{false};  // this start's answers with module addresses are logged
+  bool obd_modules_logged_{false};  // this start's answers with module addresses are logged (only with stored codes)
   ::freematics::FuelSmoother fuel_smoother_;
   bool obd_headers_on_{false};  // ATH1 is in force: replies carry CAN IDs
   bool obd_vin_check_{false};   // read the VIN on this boot's first pass (a power-on: maybe another car)

@@ -11,11 +11,13 @@
 #   the stop keeps the values read on the move). Never parked, off or before
 #   sleeping, so no request wakes a sleeping car; and only once the 12 V has
 #   reached standby_voltage (13.2 V: the car's 12 V system charging) during the
-#   trip, so a car towed or pushed while off is never asked.
+#   trip, so a car towed or pushed while off is never asked; and not until
+#   the 12 V has said the car is on for 3 minutes, so its modules have
+#   started up.
 # - While a trip stands still (a minute below moving speed, or a minute with
 #   no movement felt), a check once a minute: vehicle speed, and the fuel
 #   level (or a hybrid's or EV's battery for a car without one), two requests
-#   a second apart; never while GPS says the car is driving (20 km/h or
+#   2 s apart; never while GPS says the car is driving (20 km/h or
 #   more), and an answer that comes then is ignored. A car at 0 km/h says it's
 #   stopped; one answering nothing, or 0 for its fuel or battery as a car just
 #   switched off does, is off, and
@@ -23,7 +25,7 @@
 #   longer keeps the trip going unless the car is felt moving, so the stop is
 #   dated when the car stopped. Without this package, GPS and the motion
 #   sensor decide alone.
-# - One request at a time, a second apart; the bus from obd_protocol (auto: one
+# - One request at a time, 2 s apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
 #   the co-processor's own search); read-only services only (01, 03, 07, 09,
 #   0A).

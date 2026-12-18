@@ -180,8 +180,10 @@ void FreematicsLink::setup() {
   ESP_LOGI(TAG, "Firmware from raetha/esphome-freematics %s", this->source_);
 #ifdef USE_FREEMATICS_OBD
   this->obd_voltage_->add_on_state_callback([this](float volts) {
-    if (volts >= this->obd_on_voltage_)
+    if (volts >= this->obd_on_voltage_ && !this->obd_seen_on_) {
       this->obd_seen_on_ = true;
+      this->obd_on_since_ = App.get_loop_component_start_time();
+    }
   });
 #endif
 #ifdef USE_TEXT_SENSOR

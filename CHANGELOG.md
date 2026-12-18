@@ -18,16 +18,17 @@ It needs ESPHome 2026.12.0 or later.
 - **Four example configurations**, each complete on its own: a tracking server, Home Assistant's integration, both together (Home Assistant told only of trip starts and stops), and the native API (untested).
 - **Low cellular data:** Wi-Fi first, with the cellular module off while a known Wi-Fi network is connected; the clock set from GPS; while the car is parked, Home Assistant hears from the dongle over cellular only at its check-in every 6 hours. The dongle counts its own cellular data, in its logs and as a Cellular data sensor.
 - **Sleep while parked:** 10 minutes after the car is switched off and still, the dongle sleeps, waking when the car is started or moved, and every 6 hours to check in.
-- **Optional vehicle data:** fuel level, odometer, a hybrid's or an EV's battery, the check engine light, stored, pending and permanent fault codes and the VIN, asked only once the car's 12 V shows its engine running (a towed car is tracked but never asked). When a trip ends, the dongle resets its OBD chip, so it isn't connected to the car's bus while parked. Tested on both cars.
+- **Optional vehicle data:** fuel level, odometer, a hybrid's or an EV's battery, the check engine light, stored, pending and permanent fault codes and the VIN, asked only once the car's 12 V has shown its engine running for 3 minutes, so its modules have started up (a towed car is tracked but never asked), one request every 2 seconds. When a trip ends, the dongle resets its OBD chip, so it isn't connected to the car's bus while parked. Tested on both cars.
 - **Optional crash and rollover detection** during trips, reported to both servers. It isn't an emergency call system.
 - **Optional SD card:** every record kept on the card until the server has it, and a log on the card that Home Assistant's integration can ask for over Wi-Fi.
-- **The board:** the SIM7070G cellular module on LTE-M (tested with Hologram SIMs), recovering by itself from a stuck module and waiting out a new SIM's first registration; the internal GPS through the dongle's co-processor; the motion sensor; a corrected battery voltage; beeps as in the stock firmware; the Model B's 8 MB of PSRAM, holding network and TLS buffers so the dongle's own memory stays free,.
+- **The board:** the SIM7070G cellular module on LTE-M (tested with Hologram SIMs), recovering by itself from a stuck module and waiting out a new SIM's first registration; the internal GPS through the dongle's co-processor; the motion sensor; a corrected battery voltage; beeps as in the stock firmware; the Model B's 8 MB of PSRAM, holding network and TLS buffers so the dongle's own memory stays free.
 - **Logs safe to share:** no GPS coordinates, webhook addresses or Wi-Fi network names, and an issue form that says what else to check before posting.
 
 ### Internal
 
 - A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
 - Checks on ruff 0.17.8.
+- A Home Assistant connection kept open over Wi-Fi is closed when Wi-Fi comes or goes, so the next report opens a new one without error lines in the log.
 - The webhook client, the log upload and the uplink in files of their own (`poster.cpp`, `upload.cpp`), as the local address already was; no change in behaviour.
 
 [Unreleased]: https://github.com/raetha/esphome-freematics/commits/dev

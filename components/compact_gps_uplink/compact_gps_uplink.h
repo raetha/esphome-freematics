@@ -242,6 +242,8 @@ class CompactGpsTransport final : public Transport {
   bool local_checked_{false};  // this Wi-Fi connection has been checked
   bool local_asked_{false};    // the address has been asked for this start
   bool was_on_wifi_{false};
+  bool kept_on_wifi_{false};     // the network the kept connection was opened over was Wi-Fi
+  bool close_kept_{false};       // the network changed: close the kept connection when idle
   bool in_flight_local_{false};  // the batch or request in flight went to the local address
 #ifdef USE_FILE_LOGGER
   uint8_t local_stalls_{0};  // local chunks failed in a row since one got through

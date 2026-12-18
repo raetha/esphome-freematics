@@ -304,6 +304,16 @@ void CompactGpsTransport::take_answer_(const char *answer) {
 }
 
 void CompactGpsTransport::background(uint32_t now, bool may_start) {
+  // Wi-Fi came or went: a connection kept over the old network is dead, and
+  // the next post would find that out with error lines from ESP-IDF. Closed
+  // as soon as the poster is idle, so the next post opens a new one.
+  bool wifi = on_wifi();
+  if (wifi != this->kept_on_wifi_) {
+    this->kept_on_wifi_ = wifi;
+    this->close_kept_ = true;
+  }
+  if (this->close_kept_ && this->poster_.close_idle())
+    this->close_kept_ = false;
 #ifdef USE_COMPACT_GPS_FIRMWARE
   if (this->offer_in_flight_) {
     this->poll_offer_();

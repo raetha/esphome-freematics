@@ -44,7 +44,7 @@ From `FreematicsPlus.cpp` and `FreematicsOBD.cpp`. Each ends in `\r`.
 | `ATGPS` | `$GNIFO,date,time,lat×1e6,lng×1e6,alt×100,speed×100,heading×100,sats,hdop` | Position; speed is in knots (`GPS_DATA.speed` is documented as knots; the telelogger multiplies by 1.852 for km/h) |
 | `ATGRR` | Raw NMEA | Debugging GNSS |
 | `ATGDS <hex bytes>` | | Send configuration bytes to the GNSS |
-| `ATZ`, `ATE0`, `ATH0`, `ATH1`, `ATSP <n>` | | ELM327-style OBD setup and protocol (`ATH1`: answers with each module's CAN ID, once a start for the log) |
+| `ATZ`, `ATE0`, `ATH0`, `ATH1`, `ATSP <n>` | | ELM327-style OBD setup and protocol (`ATH1`: answers with each module's CAN ID, for the log once a start when the car has stored codes) |
 | `ATLP` | | Low-power mode |
 | mode 01/09 PID requests (`0100`, `010D`, `0902`, ...) | Hex responses | OBD data and VIN: **active requests on the bus, not used** (see below) |
 

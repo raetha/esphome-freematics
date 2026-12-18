@@ -24,6 +24,12 @@ static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
 // Below this, the car's own module voltage (0142) says it is switched off
 static constexpr float OBD_CAR_OFF_VOLTS = 6.0f;
+// Between one request and the next: the car's modules get the bus to themselves
+static constexpr uint32_t OBD_GAP_MS = 2000;
+// No request until the 12 V has said the car is on this long: its modules
+// start up first (the Volvo showed a brief ESC warning once, 2026-12-18, when
+// the first request came a minute or two after the car was switched on)
+static constexpr uint32_t OBD_SETTLE_MS = 3 * 60 * 1000;
 
 // Whether the car may be asked now (quiet: say why not only at debug level).
 bool FreematicsLink::obd_can_ask_(bool quiet) {
@@ -54,6 +60,13 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
                this->obd_on_voltage_);
     }
     this->obd_off_logged_ = true;
+    return false;
+  }
+  uint32_t on_ms = now_ms() - this->obd_on_since_;
+  if (on_ms < OBD_SETTLE_MS) {
+    if (!quiet)
+      ESP_LOGD(TAG, "OBD: not asking yet: the car came on %" PRIu32 " s ago (waiting %" PRIu32 " s)", on_ms / 1000,
+               OBD_SETTLE_MS / 1000);
     return false;
   }
   if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&
@@ -94,7 +107,10 @@ void FreematicsLink::obd_allow_again() {
   // The next trip starts from what the 12 V reads now: this runs every 10 s
   // while parked, and the voltage is read every 30 s, so a plain reset kept
   // a car switched on in the drive from asking for a minute
-  this->obd_seen_on_ = this->obd_voltage_->has_state() && this->obd_voltage_->state >= this->obd_on_voltage_;
+  bool on = this->obd_voltage_->has_state() && this->obd_voltage_->state >= this->obd_on_voltage_;
+  if (on && !this->obd_seen_on_)
+    this->obd_on_since_ = now_ms();
+  this->obd_seen_on_ = on;
   this->obd_off_logged_ = false;
   if (!this->obd_stopped_)
     return;
@@ -229,19 +245,10 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::OBD_CODES_MODULES);
         return;
       case ObdStep::OBD_STEP_MODULES_OFF:
-        this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+        this->obd_pass_ = ObdStep::OBD_STEP_PENDING;
         this->send_(Command::OBD_HEADERS_OFF);
         return;
       case ObdStep::OBD_STEP_STATUS:
-        // Once a start: the status and stored codes with each module's address,
-        // logged, so a module that keeps a code or the light shows by name
-        if (!this->obd_modules_logged_ && this->obd_wants_status_() &&
-            ::freematics::obd_pid_supported(lists, count, 0x01)) {
-          this->obd_modules_logged_ = true;
-          this->obd_pass_ = ObdStep::OBD_STEP_MODULES_STATUS;
-          this->send_(Command::OBD_HEADERS_ON);
-          return;
-        }
         this->obd_pass_ = ObdStep::OBD_STEP_CODES;
         this->obd_stored_faults_ = 0;
         if (!this->obd_wants_status_() || !::freematics::obd_pid_supported(lists, count, 0x01))
@@ -260,6 +267,16 @@ void FreematicsLink::obd_send_next_() {
 #endif
         continue;
       case ObdStep::OBD_STEP_PENDING:
+        // Once a start, and only when the car has stored codes: the status and
+        // stored codes again with each module's address, logged, so the module
+        // that keeps them shows by name (four commands more, two of them requests)
+        if (!this->obd_modules_logged_ && (this->obd_stored_faults_ != 0 || this->obd_codes_read_ != 0) &&
+            ::freematics::obd_pid_supported(lists, count, 0x01)) {
+          this->obd_modules_logged_ = true;
+          this->obd_pass_ = ObdStep::OBD_STEP_MODULES_STATUS;
+          this->send_(Command::OBD_HEADERS_ON);
+          return;
+        }
         this->obd_pass_ = ObdStep::OBD_STEP_PERMANENT;
 #ifdef USE_TEXT_SENSOR
         if (this->pending_fault_codes_ != nullptr && this->obd_pending_due_) {
@@ -348,14 +365,14 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 }
 
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
-  this->obd_next_at_ = now_ms() + 1000;
+  this->obd_next_at_ = now_ms() + OBD_GAP_MS;
   if (cmd <= Command::OBD_HEADERS_ON) {
     // ATZ, ATE0, ATSP<n>, ATH0, ATH1: set-up, answered by the co-processor
     // itself (ATZ with its name, the others "OK")
     if (cmd == Command::OBD_HEADERS_ON && std::strstr(reply, "OK") == nullptr) {
       // Only for the log: without it, the pass goes on as usual
       ESP_LOGI(TAG, "OBD: the co-processor doesn't give module addresses (%s); not logging them", reply);
-      this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
+      this->obd_pass_ = ObdStep::OBD_STEP_PENDING;
       this->obd_next_at_ = now_ms();
       return;
     }
