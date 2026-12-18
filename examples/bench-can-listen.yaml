@@ -56,7 +56,7 @@ logger:
   level: DEBUG
 
 external_components:
-  - source: github://raetha/esphome-freematics@dev
+  - source: github://raetha/esphome-freematics@main
     refresh: 0s
     components: [sd_card, file_logger]
 

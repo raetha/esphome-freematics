@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 First release of ESPHome for Freematics: open firmware for the [Freematics ONE+ Model B](https://freematics.com/pages/products/freematics-one-plus) OBD-II dongle, built with [ESPHome](https://esphome.io), in place of Freematics' stock firmware. Plugged into a car, it tracks each trip by GPS and reports it over cellular (LTE-M) or Wi-Fi to a tracking server such as [Traccar](https://www.traccar.org), to Home Assistant through the [Compact GPS Tracker integration](https://github.com/raetha/ha-compact-gps-tracker), or to both, using as little cellular data as it can for a pay-as-you-go SIM.
 
 By default the dongle only draws power from the OBD port and sends nothing to the car. Reading the car's own values is an option you turn on; it then sends only standard, read-only OBD-II requests, as a scan tool does, and only during trips. It's in daily use in two cars, a 2023 Volvo XC60 and a Subaru Forester. To start, pick the example configuration for how you want to report, paste it into ESPHome Device Builder and follow the [README](https://github.com/raetha/esphome-freematics/blob/main/README.md).
@@ -35,4 +37,5 @@ It needs ESPHome 2026.12.0 or later.
 - A Home Assistant connection kept open is closed when Wi-Fi comes or goes or the network drops, so the next report opens a new one without error lines in the log.
 - The webhook client, the log upload and the uplink in files of their own (`poster.cpp`, `upload.cpp`), as the local address already was; no change in behaviour.
 
-[Unreleased]: https://github.com/raetha/esphome-freematics/commits/dev
+[Unreleased]: https://github.com/raetha/esphome-freematics/compare/0.1.0...dev
+[0.1.0]: https://github.com/raetha/esphome-freematics/releases/tag/0.1.0

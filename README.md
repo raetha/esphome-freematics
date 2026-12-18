@@ -2,7 +2,7 @@
 
 Run [ESPHome](https://esphome.io) on the [Freematics ONE+ Model B](https://freematics.com/pages/products/freematics-one-plus) OBD-II dongle instead of the stock telelogger firmware, and report GPS tracks with as little cellular data as possible: to Traccar in a compact, acknowledged format (about 12 KB per hour of driving), or to Home Assistant through its [Compact GPS Tracker integration](https://github.com/raetha/ha-compact-gps-tracker). Nothing goes to the car's own bus unless you add the optional OBD package (in testing), which sends only standard read-only OBD-II requests, as a scan tool does, during trips.
 
-**Status: early development.** Not released yet. What works and what's next: [docs/plan.md](https://github.com/raetha/esphome-freematics/blob/main/docs/plan.md).
+**Status: first release (0.1.0),** in daily use in two cars. What works and what's next: [docs/plan.md](https://github.com/raetha/esphome-freematics/blob/main/docs/plan.md).
 
 ## What you need
 
@@ -36,7 +36,7 @@ Freematics Hub isn't supported: the dongle reports to Traccar (or another platfo
 
 ## Test builds
 
-Changes on `dev` to what a device config pulls in are published as pre-releases tagged `<version>-dev.<n>`. To try one, set the package's `ref:` and the external component's `@...` to that tag (or to `dev` for the latest) and install. To go back, set them to `main` (the latest release) and install again. Until the first release, the examples use `dev`.
+Changes on `dev` to what a device config pulls in are published as pre-releases tagged `<version>-dev.<n>`. To try one, set the package's `ref:` and the external component's `@...` to that tag (or to `dev` for the latest) and install. To go back, set them to `main` (the latest release) and install again.
 
 ## Problems
 
