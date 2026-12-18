@@ -158,7 +158,7 @@ esp_tls_client_session_t *__wrap_esp_tls_get_client_session(esp_tls_t *tls) {
     offered_master = 0;
   }
   if (kept.magic != KEPT_MAGIC || kept.lifetime != session->saved_session.ticket_lifetime)
-    ESP_LOGI(TAG, "TLS session: the server's ticket lifetime is %" PRIu32 " min",
+    ESP_LOGD(TAG, "TLS session: the server's ticket lifetime is %" PRIu32 " min",
              session->saved_session.ticket_lifetime / 60);
   kept.master = master;
   kept.lifetime = session->saved_session.ticket_lifetime;

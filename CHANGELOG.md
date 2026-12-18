@@ -27,5 +27,6 @@ It needs ESPHome 2026.12.0 or later.
 ### Internal
 
 - A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
+- Checks on ruff 0.17.8.
 
 [Unreleased]: https://github.com/raetha/esphome-freematics/commits/dev

@@ -15,6 +15,25 @@ Quality, security and housekeeping reviews. Repeat when the owner asks for a ful
 9. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
 10. **Record it:** a dated section below, and changelog lines for anything users notice.
 
+## 2026-12-17: final review before 0.1.0 (second)
+
+The whole project on `dev` after the 12-15 to 12-17 work (ESPHome 2026.12, `motion`, the kept TLS session, 921600 baud, PSRAM, Home Assistant's local address for everything, firmware version reporting), with the integration reviewed alongside (its own `docs/audits.md`). The owner asked for it before updating the release pull requests; first, at his word, the Volvo-specific OBD work came out of `dev` (kept on `try/volvo-modules`; plan.md → Log). Every step of the `repo-review` checklist:
+
+1. **Pull requests and dependencies:** none open but the release pull request (#21); `try/volvo-modules` is kept on purpose. Taken: ruff 0.17.8 (patch). Held, as ESPHome 2026.12.1 pins them: PyYAML 6.0.4 (6.0.5 out), clang-format 23.1.3 and clang-tidy 23.1.4 (23.1.8 and 23.1.7 out). ESPHome 2026.12.1 is the newest release, no beta newer. Actions at their latest tags.
+2. **Security:** CodeQL 2.27.7 (Python, C++ and Actions security-and-quality suites): nothing in Python or the workflows; in C++ only the known build-less misreadings (FAT files without permissions, `TAG` statics read as unused, short names of locals, trivial switches, loop counters in test tools, the `icm426xx` namespace read as a bit-field). Design: the local address and the network names never logged; the local host resolved by the dongle itself, since ESP-IDF's DNS error names a host; the image's link key never logged. Alerts: ask the owner.
+3. **Correctness:** host tests, ruff, clang-format, clang-tidy, the markdown, release and example-settings checks pass; the owner's configuration and the component tests touched compile locally, and CI compiles every example and component test on each push (the owner's rule of 12-17).
+4. **Tests and tooling:** `tests/compact.py` matches the integration's `compact.py` but for its docstring, both without the manufacturer codes (extra 23) now; the UDS and make parsers' tests left with them.
+5. **Performance and budget:** the owner's configuration (`tracking-server-and-ha.yaml` with its optional packages): flash 1,194,119 B, static RAM 58,880 B (PSRAM's support adds little static RAM; free internal heap at start rose from about 160 KB to 171 KB on the cars). The data simulation passes unchanged.
+6. **Quality bar:** the component checklist for today's code (`local.cpp`: no blocking in the loop, the check posted through the poster's task; `report_wanted()` through the transport interface).
+7. **Upstream:** nothing new from ESPHome since 2026.12.1. The owner's power key pull request (esphome/esphome#23697) is still open.
+8. **Translations:** not applicable: ESPHome has no translation system for a device's entities or logs.
+9. **Docs:** plan.md's status brought to 12-17; vehicle-data.md and the backlog say where the Volvo work went; the changelog's OBD line no longer offers a Volvo's own codes and says both cars are tested; bench test 1 rewritten for the latest `dev`.
+10. **Leftovers:** the TLS ticket lifetime line moved to debug (the finding it was for is recorded); the crystal setting and its log line gone (no crystal); the TCP check of the local address replaced (the hotspot finding); nothing else left from troubleshooting.
+11. **Refactoring:** `compact_gps_uplink.cpp` (842 lines) holds the poster, the transport and the log upload; the upload could move to a file of its own as the local address did (`local.cpp`). Proposed for after the release: mechanical, no behaviour change.
+12. **The product as users run it:** the 12-17 logs of both cars (plan.md → Log): the hotspot's TCP answer, the session-save error on plain HTTP and the missing crystal, all fixed; the Subaru's cellular coverage on its route is poor (the owner: nothing to do).
+13. **repo-workflow:** default branch `main`, squash only, head branches deleted, `dev` protected (force pushes allowed, deletion not), the `main` ruleset active with `CI passed` and code scanning required; no deviations recorded.
+14. **Before the release:** `dev` holds 0.1.0, the version the first release calls for; the release branch is rebuilt from `dev` with the changelog dated 2026-12-18 (the owner's planned release day), `DRAFT` deleted and the examples on `main`.
+
 ## 2026-12-15: resource budget review
 
 The owner asked whether the final review covered code size, cellular data and memory as the project's first constraints: only in part (the data simulation and the cost of settings entities), with no flash or RAM figures recorded and the webhook's data still an estimate. This review measures them, and the checklist above now has a step for it.
