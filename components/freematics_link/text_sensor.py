@@ -15,7 +15,6 @@ CONF_VIN = "vin"
 CONF_FAULT_CODES = "fault_codes"
 CONF_PENDING_FAULT_CODES = "pending_fault_codes"
 CONF_PERMANENT_FAULT_CODES = "permanent_fault_codes"
-CONF_MAKE_FAULT_CODES = "manufacturer_fault_codes"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -39,11 +38,6 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_PERMANENT_FAULT_CODES): text_sensor.text_sensor_schema(
             icon="mdi:engine-outline"
         ),
-        # The make's own request (Volvo: UDS 19 02), once a start, for a car
-        # whose VIN says it's that make: every module's codes, emissions or not
-        cv.Optional(CONF_MAKE_FAULT_CODES): text_sensor.text_sensor_schema(
-            icon="mdi:engine-outline"
-        ),
     }
 )
 
@@ -53,7 +47,6 @@ FINAL_VALIDATE_SCHEMA = require_obd(
         CONF_FAULT_CODES,
         CONF_PENDING_FAULT_CODES,
         CONF_PERMANENT_FAULT_CODES,
-        CONF_MAKE_FAULT_CODES,
     )
 )
 
@@ -68,7 +61,6 @@ async def to_code(config):
         (CONF_FAULT_CODES, "set_fault_codes_text_sensor"),
         (CONF_PENDING_FAULT_CODES, "set_pending_fault_codes_text_sensor"),
         (CONF_PERMANENT_FAULT_CODES, "set_permanent_fault_codes_text_sensor"),
-        (CONF_MAKE_FAULT_CODES, "set_make_fault_codes_text_sensor"),
     ):
         if conf := config.get(key):
             cg.add(getattr(parent, setter)(await text_sensor.new_text_sensor(conf)))

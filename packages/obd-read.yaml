@@ -26,8 +26,7 @@
 # - One request at a time, a second apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
 #   the co-processor's own search); read-only services only (01, 03, 07, 09,
-#   0A), and for a Volvo (by its VIN) its own read-only fault-code request
-#   (UDS 19 02, once a start), which sees codes the standard ones don't.
+#   0A).
 #   Stored fault codes at a trip's first reading and whenever the car
 #   counts some; pending and permanent ones (no count to go by) once a trip,
 #   at its first reading. Any error answer, or none
@@ -98,17 +97,6 @@ binary_sensor:
       name: Check engine light
       internal: ${ api_entities_internal | default(true) }
 
-button:
-  # A one-off survey, with the car on (over the native API, at home): a
-  # Volvo's own fault code request (read-only) to each module address Volvo's
-  # diagnostic tool lists, one at a time, each answer in the log. Does nothing
-  # for another make.
-  - platform: template
-    name: Ask the Volvo's modules for fault codes
-    entity_category: diagnostic
-    on_press:
-      - lambda: id(coproc_link).obd_ask_modules();
-
 text_sensor:
   - platform: freematics_link
     vin:
@@ -127,10 +115,6 @@ text_sensor:
       id: obd_permanent_codes
       name: OBD permanent fault codes
       internal: ${ api_entities_internal | default(true) }
-    manufacturer_fault_codes:
-      id: obd_make_codes
-      name: Manufacturer fault codes
-      internal: ${ api_entities_internal | default(true) }
 
 trip_tracker:
   id: trips
@@ -144,7 +128,6 @@ trip_tracker:
     fault_codes: obd_fault_codes
     pending_fault_codes: obd_pending_codes
     permanent_fault_codes: obd_permanent_codes
-    manufacturer_fault_codes: obd_make_codes
 
 globals:
   - id: obd_trip_since           # loop time the trip under way began; 0: none

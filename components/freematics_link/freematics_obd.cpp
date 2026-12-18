@@ -25,29 +25,6 @@ static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 // Below this, the car's own module voltage (0142) says it is switched off
 static constexpr float OBD_CAR_OFF_VOLTS = 6.0f;
 
-// The module addresses Volvo's diagnostic tool (VIDA) lists, the last byte of
-// each module's 29-bit ID (18DAxxF1): the engine module, 11, answers OBD-II
-// on the owner's XC60 at that address. From an older Volvo's table, so a SPA
-// car may use others; read-only requests, for the survey button only.
-static constexpr uint8_t VOLVO_MODULES[] = {0x01, 0x0B, 0x10, 0x11, 0x18, 0x23, 0x29, 0x2D, 0x2E, 0x30,
-                                            0x40, 0x43, 0x45, 0x49, 0x50, 0x51, 0x52, 0x54, 0x58, 0x63,
-                                            0x64, 0x66, 0x68, 0x6D, 0x70, 0x71, 0x75, 0x7B, 0x7C};
-
-void FreematicsLink::obd_ask_modules() {
-  if (::freematics::obd_make(this->obd_car_.vin) != ::freematics::ObdMake::OBD_MAKE_VOLVO) {
-    ESP_LOGI(TAG, "OBD: asking every module: only for a car whose VIN says Volvo (the VIN read so far: %s)",
-             this->obd_car_.vin[0] != '\0' ? this->obd_car_.vin : LOG_STR_LITERAL("none"));
-    return;
-  }
-  if (!this->obd_can_ask_(false))
-    return;
-  ESP_LOGI(TAG, "OBD: asking %u Volvo module addresses for their fault codes, one at a time",
-           static_cast<unsigned>(sizeof(VOLVO_MODULES)));
-  this->obd_survey_ = true;
-  this->obd_modules_logged_ = false;  // the pass takes the module steps again
-  this->obd_read(false);
-}
-
 // Whether the car may be asked now (quiet: say why not only at debug level).
 bool FreematicsLink::obd_can_ask_(bool quiet) {
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
@@ -114,12 +91,9 @@ void FreematicsLink::compare_voltage_(float car) {
 
 void FreematicsLink::obd_allow_again() {
   this->fuel_smoother_.clear();  // the next trip starts from its first reading
-  // A survey cut short isn't taken up by the next trip; one under way (the button, parked) goes on
-  if (this->obd_pass_ == ObdStep::OBD_STEP_IDLE)
-    this->obd_survey_ = false;
   // The next trip starts from what the 12 V reads now: this runs every 10 s
   // while parked, and the voltage is read every 30 s, so a plain reset kept
-  // the button and a car switched on in the drive from asking for a minute
+  // a car switched on in the drive from asking for a minute
   this->obd_seen_on_ = this->obd_voltage_->has_state() && this->obd_voltage_->state >= this->obd_on_voltage_;
   this->obd_off_logged_ = false;
   if (!this->obd_stopped_)
@@ -130,63 +104,12 @@ void FreematicsLink::obd_allow_again() {
   ESP_LOGI(TAG, "OBD: requests allowed again (an error answer stopped them during the last trip)");
 }
 
-// UDS ReadDTCInformation (19 02 FF) answers, by module: every code each keeps, emissions or not, with its status
-// byte. Published: the codes confirmed, pending or lighting a warning (status bits 3, 2, 7); the log has them all.
-void FreematicsLink::obd_make_codes_(const char *reply) {
-  ESP_LOGI(TAG, "OBD: Volvo fault codes from module %02X (CAN ID, then the answer): %s",
-           this->obd_make_list_[this->obd_make_index_ - 1], reply);
-#ifdef USE_TEXT_SENSOR
-  static constexpr uint8_t SHOWN = 0x80 | 0x08 | 0x04;
-  ::freematics::UdsCodes u;  // once a start: on the stack, not held
-  ::freematics::parse_uds_codes(reply, &u);
-  if (u.modules == 0) {
-    if (u.negative != 0) {
-      ESP_LOGI(TAG, "OBD: Volvo fault codes: refused (reason %02X)", u.last_refusal);
-    } else {
-      ESP_LOGI(TAG, "OBD: Volvo fault codes: no answer");
-    }
-    return;
-  }
-  this->obd_make_answered_++;
-  char *text = this->obd_make_text_;
-  size_t pos = std::strlen(text);
-  for (uint8_t i = 0; i < u.count; i++) {
-    const ::freematics::UdsCode &c = u.codes[i];
-    char code[6];
-    ::freematics::obd_code_text(c.code, code);
-    ESP_LOGI(TAG, "OBD: Volvo fault code %s-%02X from %08" PRIX32 ", status %02X", code, c.failure_type, c.can_id,
-             c.status);
-    if ((c.status & SHOWN) == 0 || std::strstr(text, code) != nullptr)
-      continue;
-    if (pos != 0 && pos + 1 < sizeof(this->obd_make_text_))
-      text[pos++] = ' ';
-    for (const char *s = code; *s != '\0' && pos + 1 < sizeof(this->obd_make_text_); s++)
-      text[pos++] = *s;
-    text[pos] = '\0';
-  }
-#endif
-}
-
-void FreematicsLink::obd_make_publish_() {
-#ifdef USE_TEXT_SENSOR
-  if (this->obd_make_answered_ == 0) {
-    ESP_LOGI(TAG, "OBD: Volvo fault codes: no module answered");
-    return;  // nothing known: the sensor keeps its value
-  }
-  const char *text = this->obd_make_text_;
-  ESP_LOGI(TAG, "OBD: Volvo fault codes: %s (%u module(s))", text[0] == '\0' ? LOG_STR_LITERAL("none") : text,
-           this->obd_make_answered_);
-  this->make_fault_codes_->publish_state(text);
-#endif
-}
-
 void FreematicsLink::obd_release_bus() {
   if (!this->obd_ready_ || this->reset_pin_ == nullptr || this->state_ != State::RUNNING ||
       this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->pending_ != Command::NONE)
     return;  // nothing set up, or busy: tried again at the next call
   ESP_LOGI(TAG, "OBD: trip over; resetting the co-processor so it leaves the car's bus");
   this->reset_skipped_ = false;
-  this->obd_header_one_ = false;  // a reset addresses every module again
   // Asked who it is again before the GNSS is switched on: a second after a reset it isn't always ready
   this->identified_ = false;
   this->identify_tries_ = 0;
@@ -242,19 +165,9 @@ void FreematicsLink::obd_send_next_() {
   const uint32_t *lists = this->obd_car_.lists;
   uint8_t count = this->obd_car_.list_count;
   while (true) {
-    // A pass cut short while asking one module: every module again first
-    if (this->obd_header_one_ && this->obd_pass_ != ObdStep::OBD_STEP_IDLE &&
-        this->obd_pass_ != ObdStep::OBD_STEP_PROBE_PRIORITY && this->obd_pass_ != ObdStep::OBD_STEP_PROBE_HEADER &&
-        this->obd_pass_ != ObdStep::OBD_STEP_PROBE_ASK && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_HEADER &&
-        this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ASK && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ALL) {
-      this->send_(Command::OBD_HEADER_ALL);
-      return;
-    }
     // Headers left on by a pass cut short: off first, or answers don't parse
     if (this->obd_headers_on_ && this->obd_pass_ != ObdStep::OBD_STEP_IDLE &&
         this->obd_pass_ != ObdStep::OBD_STEP_MODULES_STATUS && this->obd_pass_ != ObdStep::OBD_STEP_MODULES_CODES &&
-        this->obd_pass_ != ObdStep::OBD_STEP_MODULES_MAKE && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_HEADER &&
-        this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ASK && this->obd_pass_ != ObdStep::OBD_STEP_MAKE_ALL &&
         this->obd_pass_ != ObdStep::OBD_STEP_MODULES_OFF) {
       this->send_(Command::OBD_HEADERS_OFF);
       return;
@@ -312,71 +225,8 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::OBD_STATUS_MODULES);
         return;
       case ObdStep::OBD_STEP_MODULES_CODES:
-        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_MAKE;
+        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_OFF;
         this->send_(Command::OBD_CODES_MODULES);
-        return;
-      case ObdStep::OBD_STEP_MODULES_MAKE:
-        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_OFF;
-#ifdef USE_TEXT_SENSOR
-        // The make's own fault codes, once a start like the logs by module: only
-        // for a make the VIN identifies, and only of modules that answered 0101
-        if (this->obd_survey_) {
-          this->obd_make_list_ = VOLVO_MODULES;
-          this->obd_make_list_count_ = sizeof(VOLVO_MODULES);
-        } else {
-          this->obd_make_list_ = this->obd_make_modules_;
-          this->obd_make_list_count_ = this->obd_make_count_;
-        }
-        this->obd_survey_ = false;
-        if (this->make_fault_codes_ != nullptr && this->obd_make_list_count_ != 0 &&
-            ::freematics::obd_make(this->obd_car_.vin) == ::freematics::ObdMake::OBD_MAKE_VOLVO) {
-          this->obd_make_index_ = 0;
-          this->obd_make_answered_ = 0;
-          this->obd_make_text_[0] = '\0';
-          this->obd_pass_ = ObdStep::OBD_STEP_MAKE_HEADER;
-          if (this->obd_header_bytes_ == 0 && this->obd_make_count_ != 0) {
-            // First, once a boot: does a standard request to one module that
-            // answers OBD-II reach only that module, in the short form or the long?
-            this->obd_probe_module_ = this->obd_make_modules_[0];
-            this->obd_probe_bytes_ = 3;
-            this->obd_pass_ = ObdStep::OBD_STEP_PROBE_PRIORITY;
-          }
-        }
-#endif
-        continue;
-      case ObdStep::OBD_STEP_PROBE_PRIORITY:
-        this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
-        this->send_(Command::OBD_PRIORITY);
-        return;
-      case ObdStep::OBD_STEP_PROBE_HEADER:
-        this->obd_pass_ = ObdStep::OBD_STEP_PROBE_ASK;
-        this->send_(Command::OBD_HEADER_MODULE);
-        return;
-      case ObdStep::OBD_STEP_PROBE_ASK:
-        this->send_(Command::OBD_PROBE_STATUS);  // its answer picks the next step
-        return;
-      case ObdStep::OBD_STEP_MAKE_HEADER:
-        if (this->obd_header_bytes_ == 0xFF) {
-          // Neither form reaches one module: asking each would only repeat the functional request
-          this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
-          continue;
-        }
-        if (this->obd_make_index_ >= this->obd_make_list_count_) {
-          this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
-          continue;
-        }
-        this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ASK;
-        this->send_(Command::OBD_HEADER_MODULE);
-        return;
-      case ObdStep::OBD_STEP_MAKE_ASK:
-        this->obd_pass_ = ObdStep::OBD_STEP_MAKE_HEADER;
-        this->send_(Command::OBD_MAKE_CODES_MODULES);
-        this->obd_make_index_++;
-        return;
-      case ObdStep::OBD_STEP_MAKE_ALL:
-        this->obd_pass_ = ObdStep::OBD_STEP_MODULES_OFF;
-        this->obd_make_publish_();
-        this->send_(Command::OBD_HEADER_ALL);
         return;
       case ObdStep::OBD_STEP_MODULES_OFF:
         this->obd_pass_ = ObdStep::OBD_STEP_STATUS;
@@ -499,63 +349,6 @@ void FreematicsLink::obd_stop_(const char *why, const char *reply) {
 
 void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
   this->obd_next_at_ = now_ms() + 1000;
-  if (cmd == Command::OBD_PRIORITY) {
-    // Only for the log: either way the probe goes on
-    ESP_LOGI(TAG, "OBD: ATCP18 answered: %s", reply);
-    this->obd_next_at_ = now_ms();
-    return;
-  }
-  if (cmd == Command::OBD_PROBE_STATUS) {
-    // Which modules answered a request meant for one (headers are on: each answer starts with its CAN ID)
-    char own[9];
-    std::snprintf(own, sizeof(own), "18DAF1%02X", this->obd_probe_module_);
-    uint8_t found[3];
-    uint8_t ids = ::freematics::uds_module_addresses(reply, found, 3);
-    bool mine = std::strstr(reply, own) != nullptr;
-    const char *meaning = ids == 0 ? LOG_STR_LITERAL("no module answered")
-                          : (mine && ids == 1)
-                              ? LOG_STR_LITERAL("only that module answered: this form reaches one module")
-                              : LOG_STR_LITERAL("other modules answered too: this form doesn't reach one module");
-    ESP_LOGI(TAG, "OBD: 0101 to module %02X with the %u-byte address: %s (%s)", this->obd_probe_module_,
-             this->obd_probe_bytes_, meaning, reply);
-    if (mine && ids == 1) {
-      this->obd_header_bytes_ = this->obd_probe_bytes_;
-      this->obd_pass_ = ObdStep::OBD_STEP_MAKE_HEADER;
-    } else if (this->obd_probe_bytes_ == 3) {
-      this->obd_probe_bytes_ = 4;
-      this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
-    } else {
-      this->obd_header_bytes_ = 0xFF;
-      ESP_LOGI(TAG, "OBD: the co-processor reaches no single module with either form; no Volvo fault codes by "
-                    "module");
-      this->obd_pass_ = ObdStep::OBD_STEP_MAKE_ALL;
-    }
-    this->obd_next_at_ = now_ms();
-    return;
-  }
-  if (cmd == Command::OBD_HEADER_MODULE || cmd == Command::OBD_HEADER_ALL) {
-    bool ok = std::strstr(reply, "OK") != nullptr;
-    if (ok) {
-      this->obd_header_one_ = cmd == Command::OBD_HEADER_MODULE;
-      if (cmd == Command::OBD_HEADER_MODULE)
-        this->obd_header_long_ =
-            (this->obd_pass_ == ObdStep::OBD_STEP_PROBE_ASK ? this->obd_probe_bytes_ : this->obd_header_bytes_) == 4;
-    } else if (cmd == Command::OBD_HEADER_ALL) {
-      this->obd_stop_("the co-processor refused to address every module again", reply);
-      return;
-    } else if (this->obd_pass_ == ObdStep::OBD_STEP_PROBE_ASK && this->obd_probe_bytes_ == 3) {
-      ESP_LOGI(TAG, "OBD: the co-processor refused the 3-byte address (%s); trying 4 bytes", reply);
-      this->obd_probe_bytes_ = 4;
-      this->obd_pass_ = ObdStep::OBD_STEP_PROBE_HEADER;
-    } else {
-      ESP_LOGI(TAG, "OBD: the co-processor doesn't address one module (%s); no Volvo fault codes", reply);
-      this->obd_header_bytes_ = 0xFF;
-      this->obd_make_index_ = this->obd_make_list_count_;  // no more modules
-      this->obd_pass_ = this->obd_header_one_ ? ObdStep::OBD_STEP_MAKE_ALL : ObdStep::OBD_STEP_MODULES_OFF;
-    }
-    this->obd_next_at_ = now_ms();
-    return;
-  }
   if (cmd <= Command::OBD_HEADERS_ON) {
     // ATZ, ATE0, ATSP<n>, ATH0, ATH1: set-up, answered by the co-processor
     // itself (ATZ with its name, the others "OK")
@@ -573,10 +366,8 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     if (cmd == Command::OBD_HEADERS_ON || cmd == Command::OBD_HEADERS_OFF)
       this->obd_headers_on_ = cmd == Command::OBD_HEADERS_ON;
     // ATZ also turns headers off
-    if (cmd == Command::OBD_RESET) {
+    if (cmd == Command::OBD_RESET)
       this->obd_headers_on_ = false;
-      this->obd_header_one_ = false;
-    }
     // ATZ resets only the OBD side: the GNSS keeps its fix (Freematics'
     // telelogger sends it mid-drive and never restarts the GNSS after)
     if (cmd == Command::OBD_PROTOCOL)
@@ -584,12 +375,6 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
     this->obd_next_at_ = now_ms();
     return;
   }
-  if (cmd == Command::OBD_MAKE_CODES_MODULES) {
-    this->obd_make_codes_(reply);
-    return;
-  }
-  if (cmd == Command::OBD_STATUS_MODULES)
-    this->obd_make_count_ = ::freematics::uds_module_addresses(reply, this->obd_make_modules_, 3);
   if (cmd == Command::OBD_STATUS_MODULES || cmd == Command::OBD_CODES_MODULES) {
     // Logged as they came, each module's answer behind its CAN ID; not parsed
     ESP_LOGI(TAG, "OBD: %s by module (CAN ID, then the answer): %s",

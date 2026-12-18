@@ -185,7 +185,7 @@ class CompactGpsTransport final : public Transport {
   void set_identity(const char *model, const char *firmware, const uint8_t *mac) override;
   bool report_wanted() const override { return this->new_image_ && !this->identity_sent_; }
   void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes,
-                        const char *permanent_codes, const char *make_codes) override;
+                        const char *permanent_codes) override;
 #ifdef USE_COMPACT_GPS_FIRMWARE
   UpdateWanted update_wanted() const { return this->update_wanted_; }
   bool firmware_wanted() const { return this->update_wanted_ != UpdateWanted::NONE; }
@@ -222,7 +222,6 @@ class CompactGpsTransport final : public Transport {
   const char *fault_codes_{""};
   const char *pending_codes_{nullptr};
   const char *permanent_codes_{nullptr};
-  const char *make_codes_{nullptr};
   bool identity_in_flight_{false};
   // This image hasn't been reported yet (its ID differs from the one last
   // reported, kept in flash): reported at once, on any network

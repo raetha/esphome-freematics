@@ -56,20 +56,10 @@ static const char *command_text(Command cmd) {
       return "ATH0\r";
     case Command::OBD_HEADERS_ON:
       return "ATH1\r";
-    case Command::OBD_HEADER_ALL:
-      return "ATSHDB33F1\r";
-    case Command::OBD_HEADER_MODULE:
-      return "ATSHDA00F1\r";  // the length of the short form; send_() writes the module's address
-    case Command::OBD_PROBE_STATUS:
-      return "0101\r";
-    case Command::OBD_PRIORITY:
-      return "ATCP18\r";
     case Command::OBD_STATUS_MODULES:
       return "0101\r";
     case Command::OBD_CODES_MODULES:
       return "03\r";
-    case Command::OBD_MAKE_CODES_MODULES:
-      return "1902FF\r";
     case Command::OBD_STATUS:
       return "0101\r";
     case Command::OBD_FUEL:
@@ -291,36 +281,6 @@ void FreematicsLink::send_(Command cmd) {
     uint8_t base = static_cast<uint8_t>(this->obd_list_ * 0x20);
     char text[] = {'0', '1', HEX[base >> 4], HEX[base & 0xF], '\r', '\0'};
     this->write_str(text);
-    this->pending_ = cmd;
-    this->sent_at_ = now_ms();
-    return;
-  }
-#endif
-#ifdef USE_FREEMATICS_OBD
-  if (cmd == Command::OBD_HEADER_MODULE) {
-    static constexpr char HEX[] = "0123456789ABCDEF";
-    bool probing = this->obd_pass_ == ObdStep::OBD_STEP_PROBE_ASK;
-    uint8_t module = probing ? this->obd_probe_module_ : this->obd_make_list_[this->obd_make_index_];
-    uint8_t bytes = probing ? this->obd_probe_bytes_ : this->obd_header_bytes_;
-    char text[16];
-    size_t n = 0;
-    for (char c : {'A', 'T', 'S', 'H'})
-      text[n++] = c;
-    if (bytes == 4) {
-      text[n++] = '1';
-      text[n++] = '8';
-    }
-    for (char c : {'D', 'A', HEX[module >> 4], HEX[module & 0xF], 'F', '1', '\r'})
-      text[n++] = c;
-    text[n] = '\0';
-    ESP_LOGD(TAG, "OBD: addressing module %02X: %.*s", module, static_cast<int>(n - 1), text);
-    this->write_str(text);
-    this->pending_ = cmd;
-    this->sent_at_ = now_ms();
-    return;
-  }
-  if (cmd == Command::OBD_HEADER_ALL && this->obd_header_long_) {
-    this->write_str("ATSH18DB33F1\r");
     this->pending_ = cmd;
     this->sent_at_ = now_ms();
     return;

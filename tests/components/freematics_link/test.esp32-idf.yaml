@@ -87,8 +87,6 @@ text_sensor:
       name: OBD pending fault codes
     permanent_fault_codes:
       name: OBD permanent fault codes
-    manufacturer_fault_codes:
-      name: Manufacturer fault codes
 
 time:
   - platform: freematics_link

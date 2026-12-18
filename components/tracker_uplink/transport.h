@@ -57,7 +57,7 @@ class Transport {
   /// The vehicle's VIN and stored fault codes ("" when unknown), for
   /// protocols that carry them; read during the send() that follows only.
   virtual void set_vehicle_text(const char *vin, const char *fault_codes, const char *pending_codes,
-                                const char *permanent_codes, const char *make_codes) {}
+                                const char *permanent_codes) {}
   /// Change the device's identifier at run time (1 to 32 printable ASCII
   /// characters; "" goes back to the configured one). False when the
   /// identifier isn't valid or the protocol has none.

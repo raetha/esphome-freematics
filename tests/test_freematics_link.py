@@ -218,43 +218,9 @@ def test_device_id(cli):
     ) == ["UCFLV2Y1", "00000000", "VVVVVVVV"]
 
 
-def test_obd_make_from_vin(cli):
-    assert cli("make YV4H60DW9P0000000", "make JF2SKAJC0LH000000", "make YV") == [
-        "volvo",
-        "other",
-        "other",
-    ]
-
-
-def test_uds_fault_codes_by_module(cli):
-    # A single frame from one module, a first and consecutive frame from another,
-    # and a refusal from a third
-    reply = (
-        "18DAF110 03 59 02 FF\\r"
-        "18DAF111 10 0B 59 02 FF C1 00 00\\r"
-        "18DAF111 21 2F 01 23 45 88 00 00\\r"
-        "18DAF112 03 7F 19 11"
-    )
-    assert cli(f"uds {reply}") == ["2 1 11|18DAF111 U0100-00 2F|18DAF111 P0123-45 88"]
-    assert cli("uds NO DATA") == ["0 0 00"]
-
-
 def test_fuel_smoothing(cli):
     # The Volvo's readings while driving, 2026-12-16 (raw bytes): a swing
     # of a few points either way no longer reaches the sensor
     raw = "119 114 109 107 112 114 94 112 119 102 104 104 119"
     assert cli(f"fuel {raw}") == ["119 114 114 109 112 112 109 112 112 112 104 104 104"]
     assert cli("fuel 0") == ["0"]
-
-
-def test_uds_module_addresses(cli):
-    # The Volvo's 0101 answer with headers on: each module once, in answer order
-    reply = (
-        "18DAF111 06 41 01 00 04 00 00 "
-        "18DAF110 06 41 01 00 07 E5 00 "
-        "18DAF111 06 41 01 00 04 00 00"
-    )
-    assert cli(f"modules {reply}") == ["11 10"]
-    # 11-bit answers and look-alikes are not UDS module addresses
-    assert cli("modules 7E8 06 41 01 00 04 00 00 X18DAF1105") == [""]
-    assert cli("modules NO DATA") == [""]

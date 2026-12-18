@@ -11,8 +11,6 @@
 //   status <reply>   -> "<mil 0/1> <count>", or "none"
 //   codes <svc> <reply>    -> the fault codes, space-separated
 //   vin <reply>      -> the VIN, or "none"
-//   make <vin>       -> "volvo" or "other"
-//   uds <reply>      -> "<modules> <refused> <last refusal hex>", then "|<CAN ID> <code>-<failure type> <status>" each
 // In <reply>, "\r" and "\n" are written as the two characters backslash-r / backslash-n.
 #include <cmath>
 #include <cstdio>
@@ -60,8 +58,6 @@ int main() {
       }
     } else if (cmd == "version") {
       std::printf("%d\n", parse_version(arg.c_str()));
-    } else if (cmd == "make") {
-      std::printf("%s\n", obd_make(arg.c_str()) == ObdMake::OBD_MAKE_VOLVO ? "volvo" : "other");
     } else if (cmd == "fuel") {
       FuelSmoother f;
       std::string rest = arg;
@@ -76,23 +72,6 @@ int main() {
         pos = end + 1;
       }
       std::printf("%s\n", out.c_str());
-    } else if (cmd == "modules") {
-      uint8_t out[3];
-      uint8_t n = uds_module_addresses(arg.c_str(), out, 3);
-      for (uint8_t k = 0; k < n; k++)
-        std::printf("%s%02X", k == 0 ? "" : " ", out[k]);
-      std::printf("\n");
-    } else if (cmd == "uds") {
-      UdsCodes u;
-      parse_uds_codes(arg.c_str(), &u);
-      std::printf("%u %u %02X", u.modules, u.negative, u.last_refusal);
-      for (uint8_t k = 0; k < u.count; k++) {
-        char text[6];
-        obd_code_text(u.codes[k].code, text);
-        std::printf("|%X %s-%02X %02X", static_cast<unsigned>(u.codes[k].can_id), text, u.codes[k].failure_type,
-                    u.codes[k].status);
-      }
-      std::printf("\n");
     } else if (cmd == "obd" || cmd == "pid" || cmd == "supported" || cmd == "status" || cmd == "codes" ||
                cmd == "vin") {
       unsigned num = 0;

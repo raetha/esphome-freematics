@@ -46,14 +46,6 @@ const char *TripTracker::permanent_fault_codes() const {
   return nullptr;
 }
 
-const char *TripTracker::make_fault_codes() const {
-#ifdef USE_TEXT_SENSOR
-  if (this->make_fault_codes_ != nullptr && this->make_fault_codes_->has_state())
-    return this->make_fault_codes_->state.c_str();
-#endif
-  return nullptr;
-}
-
 void TripTracker::setup() {
   // A trip under way when the device restarted (unplugged, a power cut, a
   // crash, an update) either went on through the restart or ended before it,

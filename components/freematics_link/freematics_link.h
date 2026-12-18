@@ -46,27 +46,21 @@ enum class Command : uint8_t {
 #endif
 #ifdef USE_FREEMATICS_OBD
   // Standard OBD-II requests, read-only (services 01, 03, 07, 09): these do reach the car
-  OBD_HEADERS_OFF,    // ATH0: answers without CAN IDs, long answers as numbered lines
-  OBD_HEADERS_ON,     // ATH1: answers with each module's CAN ID (once a start, for the log)
-  OBD_HEADER_MODULE,  // ATSHDAxxF1: requests to one module (obd_make_modules_[obd_make_index_])
-  OBD_HEADER_ALL,     // ATSHDB33F1: requests to every module again, as OBD-II asks
-  OBD_PROBE_STATUS,   // 0101 to one module: whether the co-processor addresses one module at all
-  OBD_PRIORITY,   // ATCP18: the 29-bit ID's top byte (Freematics' library sets it with ATSH; an ELM327 defaults to it)
-  OBD_SUPPORTED,  // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
-  OBD_STATUS,     // 0101: check engine light, stored fault count
-  OBD_FUEL,       // 012F: fuel level
-  OBD_HYBRID,     // 015B: hybrid/EV battery remaining
-  OBD_ODOMETER,   // 01A6: odometer
-  OBD_CODES,      // 03: stored fault codes
-  OBD_PENDING,    // 07: pending fault codes
-  OBD_PERMANENT,  // 0A: permanent fault codes (cleared only by the car, once it has seen the fault gone)
-  OBD_VIN,        // 0902: VIN
-  OBD_SPEED,      // 010D: vehicle speed (the check during a trip that stands still)
+  OBD_HEADERS_OFF,     // ATH0: answers without CAN IDs, long answers as numbered lines
+  OBD_HEADERS_ON,      // ATH1: answers with each module's CAN ID (once a start, for the log)
+  OBD_SUPPORTED,       // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
+  OBD_STATUS,          // 0101: check engine light, stored fault count
+  OBD_FUEL,            // 012F: fuel level
+  OBD_HYBRID,          // 015B: hybrid/EV battery remaining
+  OBD_ODOMETER,        // 01A6: odometer
+  OBD_CODES,           // 03: stored fault codes
+  OBD_PENDING,         // 07: pending fault codes
+  OBD_PERMANENT,       // 0A: permanent fault codes (cleared only by the car, once it has seen the fault gone)
+  OBD_VIN,             // 0902: VIN
+  OBD_SPEED,           // 010D: vehicle speed (the check during a trip that stands still)
   OBD_MODULE_VOLTAGE,  // 0142: the control module's voltage, the car's own battery reading
   OBD_STATUS_MODULES,  // 0101 with headers on: which modules answer, logged
   OBD_CODES_MODULES,   // 03 with headers on: which modules keep stored codes, logged
-  // Manufacturer requests, read-only, only for a make the VIN identifies (obd_parse.h's obd_make)
-  OBD_MAKE_CODES_MODULES,  // UDS 19 02 FF with headers on (Volvo), to one module: every code it keeps
 #endif
 };
 
@@ -161,7 +155,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void set_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
   void set_pending_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
   void set_permanent_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->permanent_fault_codes_ = s; }
-  void set_make_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->make_fault_codes_ = s; }
 #endif
   /// One pass of standard OBD-II requests, one at a time, a second apart: the
   /// VIN after a power-on, the supported-PID lists for a new car, then the
@@ -178,11 +171,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// Between trips: resets the co-processor if this trip set up its OBD side, so it isn't a working node on the
   /// car's bus while the car is parked (it sends nothing, but acknowledges what it hears). The GNSS restarts with it.
   void obd_release_bus();
-  /// A one-off survey for a Volvo (a button, pressed with the car on): the
-  /// make's fault code request to each module address Volvo's own tool lists,
-  /// one at a time, every answer logged with its address. Read-only, like the
-  /// once-a-start request to the modules that answer OBD-II.
-  void obd_ask_modules();
 
   /// What the last check (obd_check) found.
   struct ObdCheck {
@@ -213,8 +201,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void obd_send_next_();
   void obd_check_done_();
   void compare_voltage_(float car);
-  void obd_make_codes_(const char *reply);
-  void obd_make_publish_();
   void obd_answer_(Command cmd, const char *reply);
   void obd_stop_(const char *why, const char *reply);
   bool obd_wants_status_() const;
@@ -312,13 +298,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_MODULE_VOLTAGE,
     OBD_STEP_MODULES_STATUS,
     OBD_STEP_MODULES_CODES,
-    OBD_STEP_MODULES_MAKE,
-    OBD_STEP_PROBE_PRIORITY,
-    OBD_STEP_PROBE_HEADER,
-    OBD_STEP_PROBE_ASK,
-    OBD_STEP_MAKE_HEADER,
-    OBD_STEP_MAKE_ASK,
-    OBD_STEP_MAKE_ALL,
     OBD_STEP_MODULES_OFF,
     OBD_STEP_STATUS,
     OBD_STEP_CODES,
@@ -357,7 +336,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *fault_codes_{nullptr};
   text_sensor::TextSensor *pending_fault_codes_{nullptr};
   text_sensor::TextSensor *permanent_fault_codes_{nullptr};
-  text_sensor::TextSensor *make_fault_codes_{nullptr};
 #endif
   float obd_min_voltage_{9.0f};
   float obd_on_voltage_{13.2f};
@@ -370,30 +348,13 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_pending_due_{false};     // asked for and not yet read: a refused or cut-short pass keeps it
   uint8_t obd_codes_read_{0};       // stored codes the last 03 answer held
   bool obd_modules_logged_{false};  // this start's answers with module addresses are logged
-  // The make's own codes, asked of each module that answered 0101 (its UDS address)
-  uint8_t obd_make_modules_[3]{};                    // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  const uint8_t *obd_make_list_{obd_make_modules_};  // the addresses this pass asks: those, or the survey's
-  uint8_t obd_make_count_{0};
-  uint8_t obd_make_list_count_{0};
-  bool obd_survey_{false};  // obd_ask_modules() asked: this pass asks every address in the survey's list
-  uint8_t obd_make_index_{0};
-  uint8_t obd_make_answered_{0};  // modules that answered, this start
   ::freematics::FuelSmoother fuel_smoother_;
-  // How the co-processor takes one module's address: 0 not tried yet, 3 (ATSHDAxxF1) or 4 bytes
-  // (ATSH18DAxxF1), 0xFF neither reaches one module; obd_probe_bytes_ is the form being tried
-  uint8_t obd_header_bytes_{0};
-  uint8_t obd_probe_bytes_{0};
-  uint8_t obd_probe_module_{0};
-  bool obd_header_one_{false};
-  bool obd_header_long_{false};  // the last address set was the 4-byte form: every module again in it too  // requests
-                                 // go to one module (ATSH): back to all before anything else
-  char obd_make_text_[64]{};     // NOLINT(cppcoreguidelines-avoid-c-arrays): the codes gathered from each module
-  bool obd_headers_on_{false};   // ATH1 is in force: replies carry CAN IDs
-  bool obd_vin_check_{false};    // read the VIN on this boot's first pass (a power-on: maybe another car)
-  bool obd_stopped_{false};      // an error answer: no more requests until a restart
-  bool obd_found_{false};        // the car answered 0100 on obd_protocol_ since boot (or it was set)
-  bool obd_probing_{false};      // the 0100 in flight is the probe
-  uint8_t obd_tries_{0};         // formats tried this pass without an answer
+  bool obd_headers_on_{false};  // ATH1 is in force: replies carry CAN IDs
+  bool obd_vin_check_{false};   // read the VIN on this boot's first pass (a power-on: maybe another car)
+  bool obd_stopped_{false};     // an error answer: no more requests until a restart
+  bool obd_found_{false};       // the car answered 0100 on obd_protocol_ since boot (or it was set)
+  bool obd_probing_{false};     // the 0100 in flight is the probe
+  uint8_t obd_tries_{0};        // formats tried this pass without an answer
   bool obd_usb_logged_{false};
   bool obd_seen_on_{false};     // the 12 V has reached obd_on_voltage_ since the last obd_allow_again()
   bool obd_off_logged_{false};  // "not seen on" logged since then

@@ -71,8 +71,6 @@ text_sensor:
     id: pending_codes
   - platform: template
     id: permanent_codes
-  - platform: template
-    id: make_codes
 
 trip_tracker:
   id: trips
@@ -98,7 +96,6 @@ trip_tracker:
     fault_codes: fault_codes
     pending_fault_codes: pending_codes
     permanent_fault_codes: permanent_codes
-    manufacturer_fault_codes: make_codes
   on_trip_start:
     - logger.log: "trip started"
   on_trip_stop:
