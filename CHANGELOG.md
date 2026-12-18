@@ -28,5 +28,6 @@ It needs ESPHome 2026.12.0 or later.
 
 - A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
 - Checks on ruff 0.17.8.
+- The webhook client, the log upload and the uplink in files of their own (`poster.cpp`, `upload.cpp`), as the local address already was; no change in behaviour.
 
 [Unreleased]: https://github.com/raetha/esphome-freematics/commits/dev
