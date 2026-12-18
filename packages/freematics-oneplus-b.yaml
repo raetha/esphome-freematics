@@ -56,7 +56,20 @@ esphome:
   project:
     name: raetha.esphome-freematics
     version: "0.1.0"
+  includes:
+    - <esp_sntp.h>
   on_boot:
+    # After a deep-sleep wake the clock ran on (fast: 47 s after 91 minutes,
+    # 2026-12-18) and the first GPS fix sets it: SNTP waits (below), since over
+    # LTE each sync costs about 300 bytes. Just after SNTP's set-up (250),
+    # before any network is up.
+    - priority: 249
+      then:
+        - lambda: |-
+            if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sntp_enabled()) {
+              esp_sntp_stop();
+              id(sntp_held) = true;
+            }
     - priority: -100
       then:
         - script.execute: modem_power_on
@@ -126,9 +139,11 @@ logger:
     wifi: ERROR
     wifi_esp32: ERROR
 
-# Both set the same system clock. GPS time is free and checked every minute once
-# there's a fix; SNTP covers the time before the first fix, at boot and then
-# rarely, since over LTE each sync costs a DNS lookup and an NTP exchange.
+# Both set the same system clock. GPS time is free: set at the first fix, then
+# every minute; SNTP covers the time before the first fix, after power-on, and
+# after a deep-sleep wake only when Wi-Fi is up or GPS has no fix 25 s in
+# (on_boot and interval above), since over LTE each sync costs a DNS lookup and
+# an NTP exchange.
 time:
   - platform: freematics_link
     id: gps_time
@@ -209,6 +224,21 @@ wifi:
 interval:
   - interval: 5s
     then:
+      # SNTP held after a deep-sleep wake: not needed once GPS has a fix;
+      # started on Wi-Fi (free), or 25 s after the start with no fix yet (about when
+      # cellular comes up), so
+      # a check-in from a garage still has the time for its report.
+      - lambda: |-
+          if (!id(sntp_held))
+            return;
+          if (id(coproc_link).has_fix()) {
+            id(sntp_held) = false;
+            ESP_LOGI("time", "Clock set from GPS: no SNTP this wake");
+          } else if (wifi::global_wifi_component->is_connected() || millis() >= 25000) {
+            id(sntp_held) = false;
+            ESP_LOGI("time", "No GPS fix yet: setting the clock by SNTP");
+            esp_sntp_init();
+          }
       # LTE kept on beside Wi-Fi for a SIM's first registration: off once
       # that's over (the SIM connected, or the wait ran out).
       - if:
@@ -448,6 +478,9 @@ script:
                   - delay: 10s                         # for it to answer before the next try
 
 globals:
+  - id: sntp_held                # SNTP stopped after a deep-sleep wake, waiting for a GPS fix
+    type: bool
+    initial_value: "false"
   - id: last_network_beep        # millis() of the last network beep; 0: none yet
     type: uint32_t
     initial_value: "0"

@@ -40,7 +40,7 @@ From `FreematicsPlus.cpp` and `FreematicsOBD.cpp`. Each ends in `\r`.
 | `ATR` | | Soft reset (versions 14 and later use the GPIO15 line instead) |
 | `ATRV` | Battery voltage | Battery voltage |
 | `ATGPSON` / `ATGPSOFF` | | Internal GNSS power |
-| `ATLP` | | Co-processor low-power mode, as the stock firmware's standby sends it (`COBD::enterLowPowerMode()`); a reset wakes it |
+| `ATLP` | | Co-processor low-power mode, as the stock firmware's standby sends it (`COBD::enterLowPowerMode()`); any command wakes it (`leaveLowPowerMode()` sends `ATI` until it answers), as a reset does: the stock firmware resets it at each wake, this project from 2026-12-18 only when `ATI` goes unanswered |
 | `ATGPS` | `$GNIFO,date,time,lat×1e6,lng×1e6,alt×100,speed×100,heading×100,sats,hdop` | Position; speed is in knots (`GPS_DATA.speed` is documented as knots; the telelogger multiplies by 1.852 for km/h) |
 | `ATGRR` | Raw NMEA | Debugging GNSS |
 | `ATGDS <hex bytes>` | | Send configuration bytes to the GNSS |

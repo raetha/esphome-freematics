@@ -21,6 +21,10 @@ namespace esphome::freematics_link {
 
 static const char *const TAG = "freematics_link";
 
+// ATI tries before a co-processor not reset (after a restart or deep sleep) is
+// reset after all: waking from low power can cost the first command or two
+static constexpr uint8_t IDENTIFY_TRIES_NO_RESET = 5;
+
 #ifdef USE_FREEMATICS_OBD
 // ATSP<n>: send_() writes the digit in place, from obd_protocol_
 static char obd_protocol_text[] = "ATSP6\r";
@@ -193,10 +197,14 @@ void FreematicsLink::setup() {
   // The library resets co-processors from version 14 on with this pin; holding
   // it low briefly is harmless for older ones, which ignore it. After a
   // software restart (an update, a restart, a crash) the co-processor kept
-  // running and wasn't sent to low power: it's only asked who it is, and reset
-  // only if it doesn't answer, so the car's bus side isn't reset while the car
-  // may be on. After power-on or deep sleep it's reset (that's what wakes it).
+  // running, and after deep sleep it's in low power (ATLP), which any command
+  // ends (Freematics' leaveLowPowerMode(); the stock firmware resets it
+  // instead): either way it's only asked who it is, and reset only if it
+  // doesn't answer, so the car's bus side isn't reset while the car may be on
+  // (a brief ESC warning on the Volvo, 2026-12-18, came after a wake's reset
+  // with the car on). After power-on it's reset.
   switch (esp_reset_reason()) {
+    case ESP_RST_DEEPSLEEP:
     case ESP_RST_SW:
     case ESP_RST_PANIC:
     case ESP_RST_INT_WDT:
@@ -369,8 +377,8 @@ void FreematicsLink::loop() {
       }
       return;
     case State::IDENTIFYING:
-      if (!this->identified_ && this->identify_tries_ >= 3 && this->reset_skipped_) {
-        ESP_LOGW(TAG, "The co-processor didn't answer after the restart; resetting it");
+      if (!this->identified_ && this->identify_tries_ >= IDENTIFY_TRIES_NO_RESET && this->reset_skipped_) {
+        ESP_LOGW(TAG, "The co-processor didn't answer %u ATI without a reset; resetting it", this->identify_tries_);
         this->reset_skipped_ = false;
         this->identify_tries_ = 0;
         if (this->reset_pin_ != nullptr)
@@ -379,9 +387,13 @@ void FreematicsLink::loop() {
         this->state_since_ = now;
         return;
       }
-      if (this->identified_ || this->identify_tries_ >= 3) {
-        if (!this->identified_)
+      if (this->identified_ || this->identify_tries_ >= (this->reset_skipped_ ? IDENTIFY_TRIES_NO_RESET : 3)) {
+        if (!this->identified_) {
           ESP_LOGW(TAG, "The co-processor didn't identify itself; carrying on");
+        } else {
+          ESP_LOGI(TAG, "Co-processor awake: ATI answered at try %u, %s", this->identify_tries_,
+                   this->reset_skipped_ ? LOG_STR_LITERAL("without a reset") : LOG_STR_LITERAL("after a reset"));
+        }
         this->state_ = this->gnss_interval_ != 0 ? State::GNSS_STARTING : State::RUNNING;
         return;
       }
@@ -459,7 +471,8 @@ void FreematicsLink::log_no_reply_() {
   // dongles it answered the first ATI with a couple of stray bytes at every
   // boot, then the retry properly. Only a second miss is worth a warning.
   if (this->pending_ == Command::IDENTIFY && this->identify_tries_ == 1) {
-    ESP_LOGD(TAG, "No full reply to the first ATI after the reset (%u bytes, starting %s); asking again",
+    ESP_LOGD(TAG, "No full reply to the first ATI %s (%u bytes, starting %s); asking again",
+             this->reset_skipped_ ? LOG_STR_LITERAL("without a reset") : LOG_STR_LITERAL("after the reset"),
              static_cast<unsigned>(this->rx_len_), hex);
     return;
   }
