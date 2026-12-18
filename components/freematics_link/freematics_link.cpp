@@ -11,9 +11,6 @@
 
 #include <esp_mac.h>
 #include <sdkconfig.h>
-#ifdef CONFIG_RTC_CLK_SRC_EXT_CRYS
-#include <soc/rtc.h>
-#endif
 
 #ifdef USE_FREEMATICS_OBD
 #include <esp_attr.h>
@@ -253,13 +250,6 @@ void FreematicsLink::dump_config() {
       "  Battery voltage read every %" PRIu32 " ms (0: off)\n"
       "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
       this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
-#ifdef CONFIG_RTC_CLK_SRC_EXT_CRYS
-  // ESP-IDF falls back to the internal oscillator when the crystal doesn't start
-  ESP_LOGCONFIG(TAG, "  Sleep clock: %s",
-                rtc_clk_slow_src_get() == SOC_RTC_SLOW_CLK_SRC_XTAL32K
-                    ? LOG_STR_LITERAL("the 32 kHz crystal")
-                    : LOG_STR_LITERAL("the internal oscillator (the 32 kHz crystal didn't start)"));
-#endif
 #ifdef USE_FREEMATICS_OBD
   ESP_LOGCONFIG(TAG, "  OBD bus: %s%s", ::freematics::obd_protocol_name(this->obd_protocol_),
                 FREEMATICS_OBD_PROTOCOL != 0

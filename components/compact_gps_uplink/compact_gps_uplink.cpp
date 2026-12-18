@@ -52,7 +52,8 @@ bool WebhookPoster::make_client_(const char *url, int timeout_ms) {
   // No TCP keep-alive probes: they would cost data between batches. HTTP/1.1
   // keeps the connection itself open while the server does.
 #if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
-  config.save_client_session = true;
+  // Only over TLS: on plain HTTP ESP-IDF logs an error at every connection
+  config.save_client_session = std::strncmp(url, "https:", 6) == 0;
 #endif
   this->client_ = esp_http_client_init(&config);
   if (this->client_ == nullptr)
@@ -112,11 +113,6 @@ esp_err_t WebhookPoster::on_event_(esp_http_client_event_t *event) {
 }
 
 int WebhookPoster::perform_() {
-  if (this->check_only_.load()) {
-    this->check_only_.store(false);
-    this->last_connects_.store(0);
-    return host_answers(this->local_url_) ? 200 : -1;
-  }
   bool local = this->want_local_.load();
   if (local != this->at_local_ || this->client_ == nullptr) {
     // Another host: the kept connection goes. Locally, an address that
@@ -125,7 +121,7 @@ int WebhookPoster::perform_() {
       this->error_.store(ESP_ERR_HTTP_CONNECT);
       return -1;
     }
-    if (!this->make_client_(local ? this->local_url_ : this->url_, local ? 5000 : 20000)) {
+    if (!this->make_client_(local ? this->local_url_ : this->url_, local ? LOCAL_TIMEOUT_MS : 20000)) {
       this->error_.store(ESP_ERR_NO_MEM);
       return -1;
     }

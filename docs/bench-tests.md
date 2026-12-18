@@ -6,7 +6,7 @@ Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save 
 
 **Before 0.1.0:**
 
-1. **The 2026-12-17 `dev` in both cars** (the Subaru's dongle was still on a 12-16 build). Rebuild both from `dev` and drive as usual, with the integration's latest test build. Send back each dongle's card log. Look for: `Modem synced at baud rate 921600` at the first cellular connection; `TLS session kept through sleep: resumed` after a wake on cellular; the PSRAM's size in its configuration lines (ESPHome's `psram`) and `Sleep clock:` in the co-processor link's (the crystal, or the internal oscillator if it didn't start); free memory; at home, `Home Assistant's local address answers on this Wi-Fi connection` at each connection (and `doesn't answer` on any other network); on the Volvo, the OBD address probe (`ATCP18 answered`, `0101 to module ... with the 3-byte address`).
+1. **The latest `dev` in both cars** (both ran b7f80d2 from 2026-12-17's evening; the checks below changed after it). Rebuild both from `dev`, upload the image through the integration to see its version, and drive as usual with the integration's latest test build. Send back each dongle's card log. Look for: right after the update, Home Assistant showing the new version within a minute or so, on any network; at home, `Home Assistant's local address answers on this Wi-Fi connection` at each connection, and `doesn't answer` on the hotspot or any other network (no 5 s waits there); no `esp_tls session context cannot be NULL`; the Subaru's cellular attaching anywhere (it didn't all of 12-17).
 
 **After the splitter arrives (not needed for the release):**
 

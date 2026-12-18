@@ -29,9 +29,6 @@ namespace esphome::compact_gps_uplink {
 bool tls_session_kept();
 /// Whether the device is on Wi-Fi now.
 bool on_wifi();
-/// Whether a TCP connection to a URL's host and port opens within
-/// WebhookPoster::CHECK_MS (blocking; the host resolved silently first).
-bool host_answers(const char *url);
 
 using tracker_uplink::SendResult;
 using tracker_uplink::Transport;
@@ -83,11 +80,9 @@ class WebhookPoster {
   const char *local_url() const { return this->local_url_; }
   /// Whether a URL's host resolves (silently: see set_local_url()).
   static bool host_resolves(const char *url);
-  /// Try a TCP connection to the local address's host and port, in the
-  /// poster's task: the result (take_result()) is 200 when it connected
-  /// within CHECK_MS, -1 when not. False when a post is under way.
-  static constexpr int CHECK_MS = 2000;
-  bool check_local();
+  /// How long a post to the local address waits for Home Assistant: on
+  /// another network, an address that doesn't answer soon won't.
+  static constexpr int LOCAL_TIMEOUT_MS = 3000;
   static constexpr int FILL_FAILED = -2;
   /// Free memory, and its largest block, when the last post failed.
   size_t heap_free() const { return this->heap_free_.load(); }
@@ -152,7 +147,6 @@ class WebhookPoster {
   const char *url_{nullptr};  // the transport's, which outlives the poster's task
   char local_url_[LOCAL_URL_MAX + 1]{};
   std::atomic<bool> want_local_{false};
-  std::atomic<bool> check_only_{false};
   bool at_local_{false};  // where the client points: the poster's task only
 #ifdef USE_MODEM_TRAFFIC
   modemsup::TrafficTotals cellular_{};  // written by the poster's task before the result is published
@@ -235,8 +229,9 @@ class CompactGpsTransport final : public Transport {
   bool new_image_{false};
   // Home Assistant's local address, used for everything while the device is
   // on a Wi-Fi connection where it answers, Home Assistant Link otherwise.
-  // Each Wi-Fi connection is checked once (a TCP connection to its host and
-  // port), and that holds until the next one; the address is asked for once
+  // Each Wi-Fi connection is checked once (the "?H" request posted to the
+  // local address: Home Assistant itself must answer, since a network can
+  // accept a TCP connection to any address), and that holds until the next one; the address is asked for once
   // ("?H") and kept through sleep in RTC memory (local.cpp).
   bool use_local_() const { return this->local_ok_ && on_wifi(); }
   void local_background_(uint32_t now, bool may_start);

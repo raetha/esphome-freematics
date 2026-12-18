@@ -8,9 +8,7 @@
 #include <cstring>
 
 #include <esp_attr.h>
-#include <fcntl.h>
 #include <lwip/netdb.h>
-#include <lwip/sockets.h>
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -81,57 +79,6 @@ bool WebhookPoster::host_resolves(const char *url) {
   return err == 0;
 }
 
-bool host_answers(const char *url) {
-  char host[WebhookPoster::LOCAL_URL_MAX + 1];
-  int port;
-  if (!url_host_port(url, host, sizeof(host), &port))
-    return false;
-  addrinfo hints{};
-  hints.ai_family = AF_INET;
-  hints.ai_socktype = SOCK_STREAM;
-  addrinfo *res = nullptr;
-  if (lwip_getaddrinfo(host, nullptr, &hints, &res) != 0 || res == nullptr) {
-    if (res != nullptr)
-      lwip_freeaddrinfo(res);
-    return false;
-  }
-  sockaddr_in addr{};
-  std::memcpy(&addr, res->ai_addr, sizeof(addr));
-  lwip_freeaddrinfo(res);
-  addr.sin_port = htons(static_cast<uint16_t>(port));
-  int sock = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (sock < 0)
-    return false;
-  lwip_fcntl(sock, F_SETFL, lwip_fcntl(sock, F_GETFL, 0) | O_NONBLOCK);
-  bool ok = false;
-  int r = lwip_connect(sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
-  if (r == 0) {
-    ok = true;
-  } else if (errno == EINPROGRESS) {
-    fd_set writable;
-    FD_ZERO(&writable);
-    FD_SET(sock, &writable);
-    timeval timeout{WebhookPoster::CHECK_MS / 1000, (WebhookPoster::CHECK_MS % 1000) * 1000};
-    if (lwip_select(sock + 1, nullptr, &writable, nullptr, &timeout) > 0) {
-      int err = 0;
-      socklen_t len = sizeof(err);
-      ok = lwip_getsockopt(sock, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0;
-    }
-  }
-  lwip_close(sock);
-  return ok;
-}
-
-bool WebhookPoster::check_local() {
-  if (this->state_.load() != IDLE || this->local_url_[0] == '\0')
-    return false;
-  this->check_only_.store(true);
-  this->status_.store(0);
-  this->state_.store(QUEUED);
-  xTaskNotifyGive(this->task_handle_);
-  return true;
-}
-
 void CompactGpsTransport::restore_local_() {
   if (kept.magic != KEPT_MAGIC || kept.check != kept_check() || kept.url[sizeof(kept.url) - 1] != '\0') {
     kept.magic = 0;
@@ -148,7 +95,7 @@ void CompactGpsTransport::local_background_(uint32_t now, bool may_start) {
       return;
     if (this->local_step_ == LocalStep::LOCAL_CHECKING) {
       this->local_step_ = LocalStep::LOCAL_IDLE;
-      this->local_ok_ = status == 200 && on_wifi();
+      this->local_ok_ = status >= 200 && status < 300 && on_wifi();
       if (this->local_ok_) {
         ESP_LOGI(TAG, "Home Assistant's local address answers on this Wi-Fi connection: everything goes there");
       } else {
@@ -182,7 +129,7 @@ void CompactGpsTransport::local_background_(uint32_t now, bool may_start) {
     this->local_checked_ = false;
   }
   // Decided before anything else goes, a batch that's due included (the
-  // check takes milliseconds at home, at most CHECK_MS elsewhere)
+  // check takes a moment at home, at most LOCAL_TIMEOUT_MS elsewhere)
   if (!wifi || this->local_checked_ || !this->poster_.idle() || this->in_flight_ > 0)
     return;
   if (this->poster_.local_url()[0] == '\0') {
@@ -195,7 +142,9 @@ void CompactGpsTransport::local_background_(uint32_t now, bool may_start) {
     }
     return;
   }
-  if (this->poster_.check_local()) {
+  // Home Assistant's answer to "?H" says it's there (a network can accept a
+  // TCP connection to any address: a phone's hotspot did)
+  if (this->poster_.post(LOCAL_REQUEST, sizeof(LOCAL_REQUEST), true)) {
     this->local_checked_ = true;
     this->local_step_ = LocalStep::LOCAL_CHECKING;
   }
