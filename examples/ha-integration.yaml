@@ -86,7 +86,7 @@ substitutions:
 packages:
   freematics:
     url: https://github.com/raetha/esphome-freematics
-    ref: dev            # or a test build tag such as 0.1.0-dev.3
+    ref: main           # or a release tag such as 0.1.0, or dev for test builds
     refresh: 0s         # fetch on every build while things are changing
     files:
       - packages/freematics-oneplus-b.yaml
@@ -117,7 +117,7 @@ packages:
       # - packages/uplink-ha-firmware.yaml
 
 external_components:
-  - source: github://raetha/esphome-freematics@dev
+  - source: github://raetha/esphome-freematics@main
     refresh: 0s
     components: [freematics_link, icm426xx, trip_tracker, crash_detection, modem_supervisor, tracker_uplink, teltonika_uplink, compact_gps_uplink, sd_card, file_queue, file_logger]
 
