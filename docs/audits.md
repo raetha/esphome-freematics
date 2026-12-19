@@ -15,6 +15,15 @@ Quality, security and housekeeping reviews. Repeat when the owner asks for a ful
 9. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
 10. **Record it:** a dated section below, and changelog lines for anything users notice.
 
+## 2026-12-19: addendum to the 12-17 final review
+
+A short review the owner asked for of the ten commits on `dev` since it (b75fa14 to e61a4dd), six of them code, after the 12-18 and 12-19 drive logs: the 3-minute wait and 2 s spacing for OBD requests, the module-address log only with stored codes, no co-processor reset after a deep-sleep wake, the clock at the first GPS fix and SNTP held after a wake, an OBD check without an answer taken as the car off, the kept connection closed on a network change, and HDOP read as × 100. Not the full checklist: dependencies, security, upstream and the workflow are as on 12-17.
+
+- **Fixed:** `compact_gps_uplink.cpp` called `network::is_connected()` with its header included only under `USE_WIFI` (every configuration here has Wi-Fi, so it built; a generic component mustn't depend on that). A comment in the board package's interval reflowed.
+- **Checked and fine:** the settle wait starts at the first "car on" reading of a start or a parked spell and can't wrap (loop time throughout); the module log re-enters the pass at the pending codes and runs once a start; a co-processor that doesn't answer 5 `ATI` after a wake is reset as before, and every wake on 12-19 answered at the first or second; SNTP's hold now runs after SNTP's set-up (checked in the generated code) and falls back to SNTP on Wi-Fi or 25 s without a fix, so a check-in from a garage still gets the time (heartbeats wait for it; trips use fix times); HDOP is clamped before the byte, with tests at 0.9, 2.6 and past the cap.
+- **Held back:** the settle wait isn't re-armed when the car is switched off and on again within a trip (the voltage callback only sets it once per start or parked spell). Re-arming on a dip below about 12.9 V would also hold requests for 3 minutes after every stop-start stop (the Subaru has stop-start), so it's left until a drive shows a warning after such a restart.
+- **Still to see on a drive:** `Clock set from GPS: no SNTP this wake` after a wake, HDOP around 1 rather than 10, no stop of OBD after a check without an answer, and no `poll_write` errors after a cellular drop.
+
 ## 2026-12-17: final review before 0.1.0 (second)
 
 The whole project on `dev` after the 12-15 to 12-17 work (ESPHome 2026.12, `motion`, the kept TLS session, 921600 baud, PSRAM, Home Assistant's local address for everything, firmware version reporting), with the integration reviewed alongside (its own `docs/audits.md`). The owner asked for it before updating the release pull requests; first, at his word, the Volvo-specific OBD work came out of `dev` (kept on `try/volvo-modules`; plan.md → Log). Every step of the `repo-review` checklist:

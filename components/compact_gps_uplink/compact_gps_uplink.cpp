@@ -14,8 +14,8 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
-#ifdef USE_WIFI
 #include "esphome/components/network/util.h"
+#ifdef USE_WIFI
 #include "esphome/components/wifi/wifi_component.h"
 #endif
 

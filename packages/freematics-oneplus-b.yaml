@@ -226,9 +226,9 @@ interval:
   - interval: 5s
     then:
       # SNTP held after a deep-sleep wake: not needed once GPS has a fix;
-      # started on Wi-Fi (free), or 25 s after the start with no fix yet (about when
-      # cellular comes up), so
-      # a check-in from a garage still has the time for its report.
+      # started on Wi-Fi (free), or 25 s after the start with no fix yet
+      # (about when cellular comes up), so a check-in from a garage still has
+      # the time for its report.
       - lambda: |-
           if (!id(sntp_held))
             return;
