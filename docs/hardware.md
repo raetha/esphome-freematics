@@ -41,7 +41,7 @@ From `FreematicsPlus.cpp` and `FreematicsOBD.cpp`. Each ends in `\r`.
 | `ATRV` | Battery voltage | Battery voltage |
 | `ATGPSON` / `ATGPSOFF` | | Internal GNSS power |
 | `ATLP` | | Co-processor low-power mode, as the stock firmware's standby sends it (`COBD::enterLowPowerMode()`); any command wakes it (`leaveLowPowerMode()` sends `ATI` until it answers), as a reset does: the stock firmware resets it at each wake, this project from 2026-12-18 only when `ATI` goes unanswered |
-| `ATGPS` | `$GNIFO,date,time,lat×1e6,lng×1e6,alt×100,speed×100,heading×100,sats,hdop` | Position; speed is in knots (`GPS_DATA.speed` is documented as knots; the telelogger multiplies by 1.852 for km/h) |
+| `ATGPS` | `$GNIFO,date,time,lat×1e6,lng×1e6,alt×100,speed×100,heading×100,sats,hdop` | Position; speed is in knots (`GPS_DATA.speed` is documented as knots; the telelogger multiplies by 1.852 for km/h); HDOP is × 100 too (the library copies it raw; 12 satellites give 62 to 147, i.e. 0.6 to 1.5), found 2026-12-19 from the values wrapping as a byte |
 | `ATGRR` | Raw NMEA | Debugging GNSS |
 | `ATGDS <hex bytes>` | | Send configuration bytes to the GNSS |
 | `ATZ`, `ATE0`, `ATH0`, `ATH1`, `ATSP <n>` | | ELM327-style OBD setup and protocol (`ATH1`: answers with each module's CAN ID, for the log once a start when the car has stored codes) |

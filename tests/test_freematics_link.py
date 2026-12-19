@@ -48,7 +48,7 @@ def cli(tmp_path_factory):
 
 
 def test_gnifo_reply(cli):
-    reply = "ATGPS\\r$GNIFO,191126,18300500,40712776,-74005974,1234,2830,27100,9,12\\r"
+    reply = "ATGPS\\r$GNIFO,191126,18300500,40712776,-74005974,1234,2830,27100,9,125\\r"
     fields = cli(f"gnifo {reply}")[0].split()
     assert fields[:2] == ["191126", "18300500"]
     assert int(fields[2]) == int(
@@ -59,7 +59,18 @@ def test_gnifo_reply(cli):
     assert float(fields[5]) == pytest.approx(12.34)
     assert float(fields[6]) == pytest.approx(28.30 * 1.852, abs=0.01)  # knots to km/h
     assert float(fields[7]) == pytest.approx(271)
-    assert fields[8:] == ["9", "12"]
+    assert fields[8:] == ["9", "12"]  # HDOP 1.25 kept as 12 (x 10)
+
+
+@pytest.mark.parametrize(
+    ("raw", "kept"), [("90", "9"), ("260", "26"), ("2550", "255"), ("9999", "255")]
+)
+def test_gnifo_hdop(cli, raw, kept):
+    # The co-processor gives HDOP x 100; kept x 10 in a byte, capped, never wrapped
+    fields = cli(
+        f"gnifo $GNIFO,191126,18300500,40712776,-74005974,1234,2830,27100,9,{raw}"
+    )[0].split()
+    assert fields[9] == kept
 
 
 @pytest.mark.parametrize(

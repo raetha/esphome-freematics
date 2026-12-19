@@ -592,7 +592,7 @@ void FreematicsLink::handle_fix_(const char *reply) {
   if (this->satellites_ != nullptr)
     this->satellites_->publish_state(fix.satellites);
   if (this->hdop_ != nullptr)
-    this->hdop_->publish_state(fix.hdop);
+    this->hdop_->publish_state(fix.hdop / 10.0f);
 #endif
   this->fix_trigger_.trigger(fix);
 }

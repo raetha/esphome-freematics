@@ -4,6 +4,7 @@
 // getResultValue, getVoltage). No ESPHome dependencies: tests/cpp builds this
 // on the host.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -21,7 +22,7 @@ struct Fix {
   float speed_kmh;
   float course_deg;
   uint8_t satellites;
-  uint8_t hdop;  // as the co-processor reports it
+  uint8_t hdop;  // x 10, 255 for 25.5 or more
 };
 
 // GNSS date (ddmmyy) and time (hhmmsscc) to Unix seconds; 0 for an invalid date.
@@ -69,7 +70,9 @@ inline bool parse_gnifo(const char *reply, Fix *fix) {
   fix->speed_kmh = n > 5 ? static_cast<float>(v[5]) / 100.0f * 1.852f : NAN;
   fix->course_deg = n > 6 ? static_cast<float>(v[6]) / 100.0f : NAN;
   fix->satellites = n > 7 ? static_cast<uint8_t>(v[7]) : 0;
-  fix->hdop = n > 8 ? static_cast<uint8_t>(v[8]) : 0;
+  // HDOP x 100, as its other fields: 0.9 is 90 (12 satellites gave 62 to 147,
+  // and fewer satellites values that wrapped through 0 as a byte, until 2026-12-19)
+  fix->hdop = n > 8 ? static_cast<uint8_t>(std::min(std::max(v[8], 0L) / 10, 255L)) : 0;
   return true;
 }
 

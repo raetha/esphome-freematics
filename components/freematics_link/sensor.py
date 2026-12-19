@@ -65,7 +65,7 @@ CONFIG_SCHEMA = cv.Schema(
             accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
         ),
         cv.Optional(CONF_HDOP): sensor.sensor_schema(
-            accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
+            accuracy_decimals=1, state_class=STATE_CLASS_MEASUREMENT
         ),
         cv.Optional(CONF_BATTERY_VOLTAGE): sensor.sensor_schema(
             unit_of_measurement=UNIT_VOLT,
