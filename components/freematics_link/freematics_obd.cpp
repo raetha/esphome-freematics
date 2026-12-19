@@ -36,8 +36,7 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
     return false;
   if (this->obd_stopped_) {
-    if (!quiet)
-      ESP_LOGI(TAG, "OBD: not asking the car: an earlier answer was an error (until the next trip)");
+    // Said once a trip (obd_stop_ already logged the error)
     return false;
   }
   float volts = this->obd_voltage_ != nullptr ? this->obd_voltage_->state : NAN;

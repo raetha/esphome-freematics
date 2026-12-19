@@ -15,6 +15,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 #ifdef USE_WIFI
+#include "esphome/components/network/util.h"
 #include "esphome/components/wifi/wifi_component.h"
 #endif
 
@@ -304,12 +305,15 @@ void CompactGpsTransport::take_answer_(const char *answer) {
 }
 
 void CompactGpsTransport::background(uint32_t now, bool may_start) {
-  // Wi-Fi came or went: a connection kept over the old network is dead, and
-  // the next post would find that out with error lines from ESP-IDF. Closed
-  // as soon as the poster is idle, so the next post opens a new one.
+  // Wi-Fi came or went, or the network dropped (a cellular connection lost
+  // and made again): a connection kept over the old one is dead, and the next
+  // post would find that out with error lines from ESP-IDF. Closed as soon as
+  // the poster is idle, so the next post opens a new one.
   bool wifi = on_wifi();
-  if (wifi != this->kept_on_wifi_) {
+  bool up = network::is_connected();
+  if (wifi != this->kept_on_wifi_ || up != this->kept_up_) {
     this->kept_on_wifi_ = wifi;
+    this->kept_up_ = up;
     this->close_kept_ = true;
   }
   if (this->close_kept_ && this->poster_.close_idle())

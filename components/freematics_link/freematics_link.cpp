@@ -349,7 +349,14 @@ void FreematicsLink::loop() {
     if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE && this->pending_ >= Command::OBD_ECHO_OFF) {
       this->rx_[this->rx_len_] = '\0';
       this->pending_ = Command::NONE;
-      this->obd_stop_("no answer", this->rx_);
+      if (this->obd_checking_) {
+        // A check at a stop that gets nothing: the car is off (the Subaru,
+        // 2026-12-18), not a fault: no stop for the rest of the trip, so it's
+        // read again once it drives on
+        this->obd_check_done_();
+      } else {
+        this->obd_stop_("no answer", this->rx_);
+      }
       this->rx_len_ = 0;
       return;
     }

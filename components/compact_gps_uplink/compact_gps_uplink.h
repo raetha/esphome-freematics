@@ -243,6 +243,7 @@ class CompactGpsTransport final : public Transport {
   bool local_asked_{false};    // the address has been asked for this start
   bool was_on_wifi_{false};
   bool kept_on_wifi_{false};     // the network the kept connection was opened over was Wi-Fi
+  bool kept_up_{false};          // a network was up when last looked
   bool close_kept_{false};       // the network changed: close the kept connection when idle
   bool in_flight_local_{false};  // the batch or request in flight went to the local address
 #ifdef USE_FILE_LOGGER

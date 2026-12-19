@@ -61,9 +61,10 @@ esphome:
   on_boot:
     # After a deep-sleep wake the clock ran on (fast: 47 s after 91 minutes,
     # 2026-12-18) and the first GPS fix sets it: SNTP waits (below), since over
-    # LTE each sync costs about 300 bytes. Just after SNTP's set-up (250),
-    # before any network is up.
-    - priority: 249
+    # LTE each sync costs about 300 bytes. Just after SNTP's set-up (220,
+    # BEFORE_CONNECTION; at 249 it ran before it and found nothing to stop,
+    # 2026-12-19), before any network is up.
+    - priority: 219
       then:
         - lambda: |-
             if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sntp_enabled()) {
