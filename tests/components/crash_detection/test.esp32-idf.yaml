@@ -1,0 +1,57 @@
+# ESPHome-style component test: every option, automation and entity of
+# crash_detection, compiled for an ESP32 with ESP-IDF. CI builds it alongside
+# the examples.
+esphome:
+  name: test-crash-detection
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [icm426xx, crash_detection]
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 400kHz
+
+motion:
+  - platform: icm426xx
+    id: imu
+
+crash_detection:
+  id: crash
+  imu_id: imu
+  delta_v_threshold: 8 km/h
+  rollover_angle: 60°
+  startup_delay: 20s
+  always_armed: true
+  gyroscope: true
+  on_crash:
+    - lambda: ESP_LOGW("test", "crash %.0f km/h, %.1f g", delta_v_kmh, peak_g);
+  on_rollover:
+    - lambda: ESP_LOGW("test", "rollover %.0f degrees", tilt_deg);
+
+sensor:
+  - platform: crash_detection
+    delta_v:
+      name: Crash change of speed
+    peak:
+      name: Crash peak acceleration
+
+binary_sensor:
+  - platform: crash_detection
+    rollover:
+      name: Rollover
+
+interval:
+  - interval: 60s
+    then:
+      - lambda: id(crash).set_trip_armed(!id(crash).is_armed());

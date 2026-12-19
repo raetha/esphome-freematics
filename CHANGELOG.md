@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-18
+
+First release of ESPHome for Freematics: open firmware for the [Freematics ONE+ Model B](https://freematics.com/pages/products/freematics-one-plus) OBD-II dongle, built with [ESPHome](https://esphome.io), in place of Freematics' stock firmware. Plugged into a car, it tracks each trip by GPS and reports it over cellular (LTE-M) or Wi-Fi to a tracking server such as [Traccar](https://www.traccar.org), to Home Assistant through the [Compact GPS Tracker integration](https://github.com/raetha/ha-compact-gps-tracker), or to both, using as little cellular data as it can for a pay-as-you-go SIM.
+
+By default the dongle only draws power from the OBD port and sends nothing to the car. Reading the car's own values is an option you turn on; it then sends only standard, read-only OBD-II requests, as a scan tool does, and only during trips. It's in daily use in two cars, a 2023 Volvo XC60 and a Subaru Forester. To start, pick the example configuration for how you want to report, paste it into ESPHome Device Builder and follow the [README](https://github.com/raetha/esphome-freematics/blob/main/README.md).
+
+It needs ESPHome 2026.12.0 or later.
+
+### Added
+
+- **Trip tracking:** trips are told from GPS and the dongle's motion sensor, and dated when the car really started and stopped. Stop-and-go traffic stays one trip, a trip survives the dongle restarting, and each stop carries the trip's distance and top speed.
+- **A tracking server:** Teltonika records over UDP, acknowledged so nothing is lost, about 12 KB per hour of driving. Tested with Traccar, trip reports included; a script checks that your server answers the dongle.
+- **Home Assistant:** compact batches to the Compact GPS Tracker integration's webhook, through Home Assistant Link or your own HTTPS address, and at home to Home Assistant's local address (reports, log uploads and firmware downloads alike). After an update, however it was installed, the dongle reports at once on any network, so Home Assistant shows the new version within a minute or so instead of at the next trip or heartbeat. Home Assistant gets the car's location, trips and sensors, and can ask the dongle to stay awake, upload or clear its log, or restart, even while it sleeps: the request goes with the dongle's next report. Firmware updates through the integration are optional.
+- **Four example configurations**, each complete on its own: a tracking server, Home Assistant's integration, both together (Home Assistant told only of trip starts and stops), and the native API (untested).
+- **Low cellular data:** Wi-Fi first, with the cellular module off while a known Wi-Fi network is connected; the clock set from GPS at the first fix, and no time server asked over cellular after a wake when GPS has the time; while the car is parked, Home Assistant hears from the dongle over cellular only at its check-in every 6 hours. The dongle counts its own cellular data, in its logs and as a Cellular data sensor.
+- **Sleep while parked:** 10 minutes after the car is switched off and still, the dongle sleeps, waking when the car is started or moved, and every 6 hours to check in.
+- **Optional vehicle data:** fuel level, odometer, a hybrid's or an EV's battery, the check engine light, stored, pending and permanent fault codes and the VIN, asked only once the car's 12 V has shown its engine running for 3 minutes, so its modules have started up (a towed car is tracked but never asked), one request every 2 seconds. When a trip ends, the dongle resets its OBD chip, so it isn't connected to the car's bus while parked. Tested on both cars.
+- **Optional crash and rollover detection** during trips, reported to both servers. It isn't an emergency call system.
+- **Optional SD card:** every record kept on the card until the server has it, and a log on the card that Home Assistant's integration can ask for over Wi-Fi.
+- **The board:** the SIM7070G cellular module on LTE-M (tested with Hologram SIMs), recovering by itself from a stuck module and waiting out a new SIM's first registration; the internal GPS through the dongle's co-processor; the motion sensor; a corrected battery voltage; beeps as in the stock firmware; the Model B's 8 MB of PSRAM, holding network and TLS buffers so the dongle's own memory stays free.
+- **Logs safe to share:** no GPS coordinates, webhook addresses or Wi-Fi network names, and an issue form that says what else to check before posting.
+
+### Internal
+
+- A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
+- Checks on ruff 0.17.8.
+- A Home Assistant connection kept open is closed when Wi-Fi comes or goes or the network drops, so the next report opens a new one without error lines in the log.
+- The webhook client, the log upload and the uplink in files of their own (`poster.cpp`, `upload.cpp`), as the local address already was; no change in behaviour.
+
+[Unreleased]: https://github.com/raetha/esphome-freematics/compare/0.1.0...dev
+[0.1.0]: https://github.com/raetha/esphome-freematics/releases/tag/0.1.0
