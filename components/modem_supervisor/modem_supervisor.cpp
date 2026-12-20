@@ -21,6 +21,8 @@ namespace esphome::modem_supervisor {
 
 static const char *const TAG = "modem_supervisor";
 
+ModemSupervisor *global_modem_supervisor = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
 #ifdef USE_MODEM_TRAFFIC
 // Counted where lwIP hands packets to PPP and takes them from it, in lwIP's
 // task: outbound by taking the PPP interface's output function, inbound by
@@ -151,6 +153,13 @@ void ModemSupervisor::dump_config() {
                 kb(t.bytes_out, out, sizeof(out)), kb(t.bytes_in, in, sizeof(in)), t.connects, t.resent,
                 t.received_twice, kb(modemsup::cellular_data_total(), total, sizeof(total)));
 #endif
+}
+
+void ModemSupervisor::power_down() {
+  if (!this->logic_.answered())
+    return;
+  this->modem_->disable();
+  this->set_timeout(POWER_DOWN_ID, 5000, [this]() { this->modem_->send_at(this->power_down_command_); });
 }
 
 void ModemSupervisor::loop() {

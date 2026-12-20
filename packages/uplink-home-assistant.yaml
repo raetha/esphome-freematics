@@ -32,23 +32,8 @@ sensor:
       - or:
           - throttle: 15min
           - delta: 0.2
-  # The board package's own sensors, shown in Home Assistant
-  - platform: copy
-    source_id: cell_signal
-    name: Cellular RSSI
-    filters:
-      - or:
-          - throttle: 15min
-          - delta: 4
-  # The cellular data counted on the dongle since its power-on: Home
-  # Assistant's statistics, or a Utility Meter helper, give it per day or month
-  - platform: modem_supervisor
-    data_used:
-      name: Cellular data
-      filters:
-        - or:
-            - throttle: 15min
-            - delta: 10
+  # The board package's own sensors, shown in Home Assistant (network-cellular.yaml
+  # shows the cellular signal, data used and connection, and a serving-cell button)
   - platform: copy
     source_id: dongle_temperature
     name: Temperature
@@ -107,15 +92,3 @@ binary_sensor:
   - platform: freematics_link
     fix:
       name: GNSS fix
-  - platform: template
-    name: Cellular connected
-    device_class: connectivity
-    lambda: return id(cell).is_connected();
-
-button:
-  # The answer appears in the device log
-  - platform: template
-    name: "Modem: serving cell (AT+CPSI?)"
-    entity_category: diagnostic
-    on_press:
-      - modem.send_at: "AT+CPSI?"

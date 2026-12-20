@@ -28,6 +28,7 @@ modem_supervisor:
   id: supervisor
   modem_id: cell
   restart_command: "AT+CFUN=1,1"
+  power_down_command: "AT+CPOWD=1"
   restart_on_boot: true
   restart_after: 15min
   restart_after_syncs: 3

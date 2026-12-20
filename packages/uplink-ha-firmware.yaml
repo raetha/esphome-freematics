@@ -51,12 +51,12 @@ interval:
           uint32_t now = millis();
           if (id(firmware_tried_ms) != 0 && now - id(firmware_tried_ms) < 30 * 60 * 1000u)
             return;
-          bool wifi = wifi::global_wifi_component->is_connected();
+          bool wifi = freematics_link::on_wifi();
           if (!wifi) {
             if (id(ha_compact).firmware_wifi_only() || !network::is_connected())
               return;  // waits for Wi-Fi
             // Cellular: only with a usable signal, as a cut download starts over
-            float dbm = id(cell_signal).state;
+            float dbm = id(trips).signal_dbm();
             if (std::isnan(dbm) || dbm < -100)
               return;
           }

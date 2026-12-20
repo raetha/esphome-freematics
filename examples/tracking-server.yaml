@@ -21,29 +21,33 @@
 substitutions:
   # Settings by package. Uncommented lines must be set; uncomment any other to change its default.
 
-  # The device and the board: pins, cellular module, Wi-Fi, beeps, logs, trips
+  # The device and the board: pins, beeps, logs, trips
   name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
   friendly_name: Car 1          # required: its name in Home Assistant and the logs
-  cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
-  # modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
-  # modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
-  # modem_tx_pin: GPIO2           # ...and GPIO33
   # sd_clk_pin: GPIO18            # the microSD slot (SPI), for the sd-* packages
   # sd_mosi_pin: GPIO23
   # sd_miso_pin: GPIO19
   # sd_cs_pin: GPIO5
   # beep_on_boot: "true"          # a 200 ms beep when the firmware has started
   # beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
-  # modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
-  # modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
-  # modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
-  # modem_baud_rate: "921600"     # ESP32 to module (AT+IPR): 115200 took 0.4 s to pass a 4.7 KB TLS handshake; the module falls back if this fails
   # logger_level: INFO            # the device's log: INFO (what happened: trips, sends, networks, sleep), DEBUG (to troubleshoot), VERBOSE, WARN
   # motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
   # usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
   # battery_voltage_scale: "11.0" # the battery voltage divider's ratio (100k/10k); raise it if a meter on the battery reads higher than the dongle (about 0.5 V low is likely)
-  # wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
   # trip_stop_delay: 300s         # standing still this long: the trip is over; its stop is dated when the car stopped (telelogger: 180 s)
+
+  # Wi-Fi (network-wifi.yaml)
+  # wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
+
+  # Cellular (network-cellular.yaml)
+  cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
+  # modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
+  # modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
+  # modem_tx_pin: GPIO2           # ...and GPIO33
+  # modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
+  # modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
+  # modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
+  # modem_baud_rate: "921600"     # ESP32 to module (AT+IPR): 115200 took 0.4 s to pass a 4.7 KB TLS handshake; the module falls back if this fails
 
   # Sleep while parked (standby.yaml)
   # standby_voltage: "13.2"       # V: at or above, the car is on (its 12 V system is charging) while the dongle is awake
@@ -95,6 +99,11 @@ packages:
     refresh: 0s         # fetch on every build while things are changing
     files:
       - packages/freematics-oneplus-b.yaml
+      # How it connects: Wi-Fi (the networks under wifi: below), cellular (a
+      # SIM, with cell_apn set), or both: then Wi-Fi first, LTE off while Wi-Fi
+      # is up. To go without one, delete its line (and for Wi-Fi, the wifi: block)
+      - packages/network-wifi.yaml
+      - packages/network-cellular.yaml
       # Sleep while parked, waking when the car is turned on or moved: without it
       # the dongle stays fully awake on the car's battery
       - packages/standby.yaml

@@ -16,6 +16,11 @@ package files the example lists commented out ("# - packages/sd-logs.yaml")
 included as well, so CI builds the optional packages too, and the settings an
 optional package needs from the device config (REQUIRED below) filled in when
 the example doesn't set them.
+
+With --networks (on an example that loads both network packages) it also
+writes car-wifi-only.yaml and car-cellular-only.yaml, the optional build with
+packages/network-cellular.yaml left out, and with packages/network-wifi.yaml
+and the device config's wifi: block left out, so CI builds each network alone.
 """
 
 from __future__ import annotations
@@ -124,9 +129,25 @@ def localize(text: str, root: Path = ROOT, optional: bool = False) -> str:
     return "\n".join(out) + "\n"
 
 
+NETWORK_WIFI = "packages/network-wifi.yaml"
+NETWORK_CELLULAR = "packages/network-cellular.yaml"
+
+
+def without(text: str, package: str) -> str:
+    """The config without one package file (and, for Wi-Fi, its wifi: block)."""
+    out: list[str] = []
+    for key, lines in _blocks(text):
+        if key == "wifi" and package == NETWORK_WIFI:
+            continue
+        item = re.compile(rf"^\s+-\s+{re.escape(package)}\s*$")
+        out.extend(line for line in lines if not item.match(line))
+    return "\n".join(out) + "\n"
+
+
 def main(argv: list[str]) -> int:
     optional = "--optional" in argv
-    argv = [a for a in argv if a != "--optional"]
+    networks = "--networks" in argv
+    argv = [a for a in argv if a not in ("--optional", "--networks")]
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -139,6 +160,16 @@ def main(argv: list[str]) -> int:
         out = outdir / f"{src.stem}-optional.yaml"
         out.write_text(localize(text, optional=True), encoding="utf-8")
         print(out)
+    if networks:
+        if NETWORK_WIFI not in text or NETWORK_CELLULAR not in text:
+            print(f"{src}: doesn't load both network packages", file=sys.stderr)
+            return 1
+        variants = (("wifi-only", NETWORK_CELLULAR), ("cellular-only", NETWORK_WIFI))
+        for name, package in variants:
+            out = outdir / f"{src.stem}-{name}.yaml"
+            alone = localize(without(text, package), optional=True)
+            out.write_text(alone, encoding="utf-8")
+            print(out)
     return 0
 
 

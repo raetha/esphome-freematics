@@ -13,6 +13,7 @@ DEPENDENCIES = ["modem"]
 
 CONF_MODEM_ID = "modem_id"
 CONF_RESTART_COMMAND = "restart_command"
+CONF_POWER_DOWN_COMMAND = "power_down_command"
 CONF_RESTART_ON_BOOT = "restart_on_boot"
 CONF_RESTART_AFTER = "restart_after"
 CONF_RESTART_AFTER_SYNCS = "restart_after_syncs"
@@ -44,6 +45,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(CONF_MODEM_ID): cv.use_id(modem.ModemComponent),
         # 3GPP's "reset the module" (TS 27.007 AT+CFUN, reset before setting)
         cv.Optional(CONF_RESTART_COMMAND, default="AT+CFUN=1,1"): _at_command,
+        # Sent by power_down() before deep sleep (SIM7600: AT+CPOF)
+        cv.Optional(CONF_POWER_DOWN_COMMAND, default="AT+CPOWD=1"): _at_command,
         cv.Optional(CONF_RESTART_ON_BOOT, default=True): cv.boolean,
         cv.Optional(CONF_RESTART_AFTER, default="15min"): _off_or_time,
         cv.Optional(CONF_RESTART_AFTER_SYNCS, default=3): cv.int_range(min=0, max=50),
@@ -67,6 +70,8 @@ async def to_code(config):
     await cg.register_component(var, config)
     # The modem component builds send_at() only when something uses it
     cg.add_define("USE_MODEM_SEND_AT")
+    # For packages that work with or without cellular (global_modem_supervisor)
+    cg.add_define("USE_MODEM_SUPERVISOR")
     cg.add(var.set_modem(await cg.get_variable(config[CONF_MODEM_ID])))
     cg.add(
         var.set_config(
@@ -83,6 +88,7 @@ async def to_code(config):
         )
     )
     cg.add(var.set_restart_command(config[CONF_RESTART_COMMAND]))
+    cg.add(var.set_power_down_command(config[CONF_POWER_DOWN_COMMAND]))
     for command in config[CONF_FIRST_ANSWER_COMMANDS]:
         cg.add(var.add_first_answer_command(command))
     for command in config[CONF_SETTINGS]:

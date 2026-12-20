@@ -145,6 +145,9 @@ jobs:
             case "$f" in */secrets*) continue ;; esac
             python3 scripts/localize.py --optional "$f" build/local
           done
+          # The owner's configuration also on each network alone: Wi-Fi without a
+          # SIM (a phone's hotspot), and cellular without Wi-Fi
+          python3 scripts/localize.py --optional --networks examples/tracking-server-and-ha.yaml build/local
           cp examples/secrets.example.yaml build/local/secrets.yaml
 
       - name: esphome config and compile every example and component test

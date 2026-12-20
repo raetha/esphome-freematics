@@ -42,7 +42,8 @@ interval:
     then:
       - lambda: |-
           bool want = false;
-          if (wifi::global_wifi_component->is_connected()) {
+          if (freematics_link::on_wifi()) {
+#ifdef USE_WIFI
             if (${wireguard_on_wifi}) {
               const char *list = "${wireguard_ssids}";
               want = list[0] == '\0';
@@ -58,7 +59,8 @@ interval:
                 p = end + 1;
               }
             }
-          } else if (id(cell).is_connected()) {
+#endif
+          } else if (freematics_link::on_cellular()) {
             want = ${wireguard_on_cellular};
           }
           if (want != id(tunnel).is_enabled()) {

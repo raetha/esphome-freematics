@@ -33,9 +33,9 @@ INTERNAL = {"api_entities_internal"}
 
 # A heading for each package's group of settings.
 TITLES = {
-    "freematics-oneplus-b.yaml": (
-        "The device and the board: pins, cellular module, Wi-Fi, beeps, logs, trips"
-    ),
+    "freematics-oneplus-b.yaml": "The device and the board: pins, beeps, logs, trips",
+    "network-wifi.yaml": "Wi-Fi (network-wifi.yaml)",
+    "network-cellular.yaml": "Cellular (network-cellular.yaml)",
     "uplink-tracking-server.yaml": (
         "A tracking server such as Traccar (uplink-tracking-server.yaml)"
     ),

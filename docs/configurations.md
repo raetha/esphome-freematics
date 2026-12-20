@@ -1,6 +1,6 @@
 # Configurations
 
-The board package (`packages/freematics-oneplus-b.yaml`) is the same for every dongle; what differs is where the data goes. Other tracker protocols, and what each would add, are compared in [protocols.md](protocols.md). Each choice is an uplink package, and each has an example: `examples/tracking-server.yaml` (Traccar), `examples/ha-integration.yaml` (the integration), `examples/tracking-server-and-ha.yaml` (both, the integration told only of trip starts and stops) and `examples/native-api.yaml` (the native API). Cellular data is the deciding cost, so each has an estimate (approximate; check against the carrier's usage page).
+The board package (`packages/freematics-oneplus-b.yaml`) is the same for every dongle; what differs is how it connects (`packages/network-wifi.yaml`, `packages/network-cellular.yaml`, or both) and where the data goes. Other tracker protocols, and what each would add, are compared in [protocols.md](protocols.md). Each choice is an uplink package, and each has an example: `examples/tracking-server.yaml` (Traccar), `examples/ha-integration.yaml` (the integration), `examples/tracking-server-and-ha.yaml` (both, the integration told only of trip starts and stops) and `examples/native-api.yaml` (the native API). Cellular data is the deciding cost, so each has an estimate (approximate; check against the carrier's usage page).
 
 | | Traccar ([example](https://github.com/raetha/esphome-freematics/blob/main/examples/tracking-server.yaml)) | Home Assistant, native API ([example](https://github.com/raetha/esphome-freematics/blob/main/examples/native-api.yaml)) | Home Assistant integration ([example](https://github.com/raetha/esphome-freematics/blob/main/examples/ha-integration.yaml)) |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ The Traccar figures come from a simulation through the real tracking filter and 
 
 A longer send interval delays what Traccar shows by that much while driving; nothing is lost, and stops and heartbeats still go out at once.
 
-Both have Wi-Fi first (the board package): on a known Wi-Fi network LTE is switched off and everything goes over Wi-Fi.
+Both have Wi-Fi first (with both network packages): on a known Wi-Fi network LTE is switched off and everything goes over Wi-Fi. Each network package can be left out: Wi-Fi alone suits a dongle without a SIM that rides on a phone's hotspot, cellular alone one that never sees a known network.
 
 ## Traccar
 
