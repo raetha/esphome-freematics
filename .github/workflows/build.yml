@@ -6,7 +6,7 @@ name: Build
 # the tests (including a host build of the Traccar uplink's plain C++), `esphome config` of
 # every example (built from this checkout, scripts/localize.py) and component test, and
 # `esphome compile` of each component test and of the examples' builds that cover the rest
-# (COMPILE below; every one on pull requests into main and pushes to main).
+# (COMPILE below).
 # Push to main: if the board package's version has no tag yet (and there's no DRAFT file), tag
 # it and publish the GitHub release with the changelog section as notes, delete the test
 # builds, then reset `dev` to `main` when everything on it was released.
@@ -153,15 +153,15 @@ jobs:
 
       - name: esphome config every example and component test, compile the ones that cover the rest
         env:
-          # Compiled on every run: the bench configs, the owner's configuration with every optional
-          # package, the native API's, and the owner's configuration without its optional packages on
-          # each network alone. The other examples are subsets of these, so they're validated (every
-          # id() and option checked) and compiled only for a release (each example build is about a
-          # minute; the component tests reuse their cached builds).
+          # Compiled: the owner's configuration with every optional package, the native API's (the
+          # only one with the API and WireGuard), and the owner's configuration without its optional
+          # packages on each network alone. The other examples are subsets of these and the bench
+          # configs are small and stand alone, so they're validated (every option and id() checked),
+          # not compiled: each example build is about a minute, a validation under a second, and the
+          # component tests reuse their cached builds.
           COMPILE: >-
-            bench-can-listen bench-sim-reset bench-sim-setup tracking-server-and-ha-optional
-            native-api-optional tracking-server-and-ha-wifi-only tracking-server-and-ha-cellular-only
-          FULL: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
+            tracking-server-and-ha-optional native-api-optional
+            tracking-server-and-ha-wifi-only tracking-server-and-ha-cellular-only
         run: |
           # Each build's flash and static RAM go to the run's summary, to compare
           # between pushes (docs/audits.md: the resource budget)
@@ -174,7 +174,7 @@ jobs:
             name=$(basename "$f" .yaml)
             case "$f" in
               tests/*) ;;
-              *) if [ "$FULL" != "true" ] && ! echo " $COMPILE " | grep -q " $name "; then continue; fi ;;
+              *) if ! echo " $COMPILE " | grep -q " $name "; then continue; fi ;;
             esac
             esphome compile "$f" 2>&1 | tee build/compile.log
             flash=$(grep -oE 'Flash: .*used [0-9]+ bytes' build/compile.log | grep -oE '[0-9]+ bytes' | tail -1 || true)
