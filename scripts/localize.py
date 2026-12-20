@@ -18,7 +18,8 @@ optional package needs from the device config (REQUIRED below) filled in when
 the example doesn't set them.
 
 With --networks (on an example that loads both network packages) it also
-writes car-wifi-only.yaml and car-cellular-only.yaml, the optional build with
+writes car-wifi-only.yaml and car-cellular-only.yaml: the example as it is
+(without its optional packages, which the optional build covers), with
 packages/network-cellular.yaml left out, and with packages/network-wifi.yaml
 and the device config's wifi: block left out, so CI builds each network alone.
 """
@@ -167,7 +168,7 @@ def main(argv: list[str]) -> int:
         variants = (("wifi-only", NETWORK_CELLULAR), ("cellular-only", NETWORK_WIFI))
         for name, package in variants:
             out = outdir / f"{src.stem}-{name}.yaml"
-            alone = localize(without(text, package), optional=True)
+            alone = localize(without(text, package))
             out.write_text(alone, encoding="utf-8")
             print(out)
     return 0

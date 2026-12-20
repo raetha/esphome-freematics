@@ -29,7 +29,7 @@ It needs ESPHome 2026.12.0 or later.
 
 - A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
 - Checks on ruff 0.17.8.
-- CI also builds the uplinks on cellular alone, without Wi-Fi, and the owner's configuration with each network alone.
+- CI also builds the uplinks on cellular alone, without Wi-Fi, and the owner's configuration with each network alone; it validates every example but compiles only those that cover the rest, except for a release.
 - A Home Assistant connection kept open is closed when Wi-Fi comes or goes or the network drops, so the next report opens a new one without error lines in the log.
 - The webhook client, the log upload and the uplink in files of their own (`poster.cpp`, `upload.cpp`), as the local address already was; no change in behaviour.
 
