@@ -61,7 +61,7 @@ ESPHome has no quality scale like Home Assistant's. What it has are the [rules f
 - [ ] **Classes** `final` unless something derives from them; members `protected`, ending in `_`, used as `this->member_`.
 - [ ] **`dump_config()`** prints the configuration, nothing that changes at run time.
 - [ ] **Host tests** for the logic that doesn't need ESPHome (encoders, filters, queues), kept in plain headers with no ESPHome dependencies, built with g++ by `pytest` (`tests/cpp/`).
-- [ ] **A component test config,** `tests/components/<component>/test.esp32-idf.yaml`, using every option and automation; CI compiles it.
+- [ ] **A component test config,** `tests/components/<component>/test.esp32-idf.yaml`, using every option and automation; CI compiles it. A component that touches the network also builds without Wi-Fi, on cellular alone: `tests/components/compact_gps_uplink/test.cellular.esp32-idf.yaml` has no `wifi:` (code that needs Wi-Fi sits behind `USE_WIFI`; a network header that didn't went unnoticed until 2026-12-19, since every other configuration has Wi-Fi).
 - [ ] **Docs:** its options and behavior in the docs here, and a changelog line.
 - [ ] **Generic where it can be:** a component meant for other boards (see [plan.md](plan.md) → "Generic components") names no Freematics hardware or setting in its code, schema, defaults, log lines or test config; what this dongle needs goes in the board package. Comments may say what it's been tested on.
 - [ ] **For this project:** its data use weighed and written down, and nothing sent to the vehicle bus.
