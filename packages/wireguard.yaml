@@ -43,7 +43,7 @@ interval:
       - lambda: |-
           bool want = false;
           if (freematics_link::on_wifi()) {
-#ifdef USE_WIFI
+          #ifdef USE_WIFI
             if (${wireguard_on_wifi}) {
               const char *list = "${wireguard_ssids}";
               want = list[0] == '\0';
@@ -59,7 +59,7 @@ interval:
                 p = end + 1;
               }
             }
-#endif
+          #endif
           } else if (freematics_link::on_cellular()) {
             want = ${wireguard_on_cellular};
           }
