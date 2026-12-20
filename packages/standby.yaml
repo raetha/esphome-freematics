@@ -215,7 +215,7 @@ interval:
       # Wi-Fi, through sleep too.
       - if:
           condition:
-            lambda: return id(keep_awake_requested) && wifi::global_wifi_component->is_connected();
+            lambda: return id(keep_awake_requested) && freematics_link::on_wifi();
           then:
             - lambda: id(keep_awake_requested) = false;
             - logger.log: { format: "Standby: Home Assistant asked it to stay awake", tag: standby, level: INFO }
@@ -250,7 +250,7 @@ interval:
               if (id(enter_standby).is_running() || id(stay_awake).state || id(ota_running) || id(log_uploading))
                 return false;
               // The SIM's first registration: stay up while the module searches.
-              if (id(cell_supervisor).waiting_first_registration()) {
+              if (freematics_link::cellular_first_registration()) {
                 if (id(parked_s) == ${standby_after})
                   ESP_LOGI("standby", "Not sleeping yet: waiting for the SIM's first registration");
                 return false;
@@ -260,7 +260,7 @@ interval:
               // Builder queued for the device can find it (no data on Wi-Fi).
               if (id(heartbeat_wake))
                 return id(parked_s) >= 180 ||
-                       (id(parked_s) >= 60 && !wifi::global_wifi_component->is_connected() &&
+                       (id(parked_s) >= 60 && !freematics_link::on_wifi() &&
                         id(trips).queued() == 0 && id(trips).all_delivered());
               return id(parked_s) >= ${standby_after};
           then:
@@ -309,7 +309,7 @@ script:
       - if:
           condition:
             lambda: |-
-              return (id(keep_awake_requested) && wifi::global_wifi_component->is_connected()) ||
+              return (id(keep_awake_requested) && freematics_link::on_wifi()) ||
                      id(stay_awake).state || id(log_uploading) || id(parked_s) == 0;
           then:
             # parked_s went back to 0 while it was sending: the car came on
@@ -323,16 +323,13 @@ script:
                   lambda: return id(coproc_link).in_standby();
                 timeout: 5s
             - delay: 1s                 # the ATLP reply
+            # With network-cellular.yaml: out of PPP and CMUX, then the
+            # module's own power-down command 5 s later
             - if:
                 condition:
-                  lambda: return id(cell_supervisor).answered();
+                  lambda: return freematics_link::cellular_power_down();
                 then:
-                  # Out of PPP and CMUX first, then the module's own power-down.
-                  - modem.disable:
-                  - delay: 5s
-                  # The module's own power-down, as Freematics' library sends it
-                  - modem.send_at: !lambda 'return std::string("${modem_model}") == "SIM7070" ? "AT+CPOWD=1" : "AT+CPOF";'
-                  - delay: 3s
+                  - delay: 8s
             # Wake-on-motion at the standby threshold; the minute check reads its flag.
             - icm426xx.arm_wake:
                 id: motion_sensor

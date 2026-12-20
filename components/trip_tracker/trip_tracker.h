@@ -110,6 +110,8 @@ class TripTracker : public Component {
   void set_battery_min_voltage(float v) { this->battery_min_v_ = v; }
   void set_temperature(sensor::Sensor *s) { this->temperature_ = s; }
   void set_signal(sensor::Sensor *s) { this->signal_ = s; }
+  /// The cellular signal in dBm; NAN without a signal sensor or a reading.
+  float signal_dbm() const { return this->signal_ != nullptr ? this->signal_->state : NAN; }
   void set_fuel_level(sensor::Sensor *s) { this->fuel_level_ = s; }
   void set_ev_battery(sensor::Sensor *s) { this->ev_battery_ = s; }
   void set_odometer(sensor::Sensor *s) { this->odometer_ = s; }

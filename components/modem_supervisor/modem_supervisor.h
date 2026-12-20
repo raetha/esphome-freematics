@@ -17,6 +17,11 @@
 
 namespace esphome::modem_supervisor {
 
+class ModemSupervisor;
+/// The configuration's supervisor, for packages that work with or without
+/// cellular (behind USE_MODEM_SUPERVISOR); nullptr when there is none.
+extern ModemSupervisor *global_modem_supervisor;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
 /// Keeps a cellular module driven by ESPHome's modem component working: restarts
 /// it when it answers but never connects, leaves a SIM's first registration
 /// alone, and sends the module the settings it needs at every start.
@@ -25,12 +30,16 @@ class ModemSupervisor final : public Component {
   SUB_SENSOR(data_used)
 #endif
  public:
-  void set_modem(modem::ModemComponent *modem) { this->modem_ = modem; }
+  void set_modem(modem::ModemComponent *modem) {
+    this->modem_ = modem;
+    global_modem_supervisor = this;
+  }
   void set_config(const modemsup::Config &config) { this->logic_ = modemsup::Supervisor(config); }
   void set_restart_command(const char *command) { this->restart_command_ = command; }
   void add_first_answer_command(const char *command) { this->first_answer_commands_.push_back(command); }
   void add_setting(const char *command) { this->settings_.push_back(command); }
   void set_settings_delay(uint32_t ms) { this->settings_delay_ = ms; }
+  void set_power_down_command(const char *command) { this->power_down_command_ = command; }
 
   void setup() override;
   void loop() override;
@@ -48,6 +57,10 @@ class ModemSupervisor final : public Component {
   bool new_sim() const { return this->logic_.new_sim(); }
   /// The module has answered since the start.
   bool answered() const { return this->logic_.answered(); }
+  /// Before deep sleep: out of PPP and CMUX, then the module's own power-down
+  /// command 5 s later (as Freematics' library sends it). Only once it has
+  /// answered: a module never started has nothing to stop.
+  void power_down();
 
  protected:
   struct Pending {
@@ -57,6 +70,7 @@ class ModemSupervisor final : public Component {
   static constexpr size_t QUEUE = 16;
   static constexpr uint32_t CARRIED_SAVE_ID = 0;
   static constexpr uint32_t DATA_SENSOR_ID = 1;
+  static constexpr uint32_t POWER_DOWN_ID = 2;
 
   void on_state_(modem::ModemState state);
   void restart_(const char *why);
@@ -71,6 +85,7 @@ class ModemSupervisor final : public Component {
   modem::ModemComponent *modem_{nullptr};
   modemsup::Supervisor logic_;
   const char *restart_command_{"AT+CFUN=1,1"};
+  const char *power_down_command_{"AT+CPOWD=1"};
   std::vector<const char *> first_answer_commands_;
   std::vector<const char *> settings_;
   uint32_t settings_delay_{8000};  // after a restart, for the module to answer again

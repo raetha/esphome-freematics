@@ -18,12 +18,62 @@
 #include "link_parse.h"
 #include "obd_parse.h"
 #include "esphome/core/preferences.h"
+#ifdef USE_WIFI
+#include "esphome/components/wifi/wifi_component.h"
+#endif
+#ifdef USE_MODEM
+#include "esphome/components/modem/modem_component.h"
+#endif
+#ifdef USE_MODEM_SUPERVISOR
+#include "esphome/components/modem_supervisor/modem_supervisor.h"
+#endif
 
 #ifndef FREEMATICS_OBD_PROTOCOL
 #define FREEMATICS_OBD_PROTOCOL 0  // auto
 #endif
 
 namespace esphome::freematics_link {
+
+/// For the board's packages, which work with Wi-Fi, cellular or both: whether
+/// each is connected, false when the configuration doesn't have it (an id()
+/// in a lambda would fail validation without it, even inside an #ifdef).
+inline bool on_wifi() {
+#ifdef USE_WIFI
+  return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+#else
+  return false;
+#endif
+}
+inline bool on_cellular() {
+#ifdef USE_MODEM
+  return modem::global_modem_component != nullptr && modem::global_modem_component->is_connected();
+#else
+  return false;
+#endif
+}
+/// A SIM's first registration is awaited (modem_supervisor): nothing should cut
+/// the module's search short. False without cellular.
+inline bool cellular_first_registration() {
+#ifdef USE_MODEM_SUPERVISOR
+  auto *cell = modem_supervisor::global_modem_supervisor;
+  return cell != nullptr && cell->waiting_first_registration();
+#else
+  return false;
+#endif
+}
+/// Before deep sleep: power the cellular module down if it was ever started
+/// (modem_supervisor's power_down()). False when there was nothing to do.
+inline bool cellular_power_down() {
+#ifdef USE_MODEM_SUPERVISOR
+  auto *cell = modem_supervisor::global_modem_supervisor;
+  if (cell == nullptr || !cell->answered())
+    return false;
+  cell->power_down();
+  return true;
+#else
+  return false;
+#endif
+}
 
 using ::freematics::Fix;
 

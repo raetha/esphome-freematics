@@ -43,7 +43,19 @@ def test_examples_fetch_from_github_and_localize(example):
         if "!include" in line:
             path = line.split("!include ")[1]
             assert (ROOT / Path(path).relative_to("/repo")).is_file(), path
-    assert out.count("wifi:") == text.count("wifi:")
+    top_wifi = re.compile(r"^wifi:", re.MULTILINE)
+    assert len(top_wifi.findall(out)) == len(top_wifi.findall(text))
+
+
+def test_networks_leave_one_package_out():
+    text = (ROOT / "examples/tracking-server-and-ha.yaml").read_text(encoding="utf-8")
+    wifi_only = localize.without(text, localize.NETWORK_CELLULAR)
+    cellular_only = localize.without(text, localize.NETWORK_WIFI)
+    assert localize.NETWORK_CELLULAR not in wifi_only.replace("# - ", "")
+    assert re.search(r"^wifi:", wifi_only, re.MULTILINE)
+    assert localize.NETWORK_WIFI not in cellular_only
+    assert not re.search(r"^wifi:", cellular_only, re.MULTILINE)
+    assert localize.NETWORK_CELLULAR in cellular_only
 
 
 def test_local_components_replace_github_source():

@@ -15,6 +15,7 @@ It needs ESPHome 2026.12.0 or later.
 - **Trip tracking:** trips are told from GPS and the dongle's motion sensor, and dated when the car really started and stopped. Stop-and-go traffic stays one trip, a trip survives the dongle restarting, and each stop carries the trip's distance and top speed.
 - **A tracking server:** Teltonika records over UDP, acknowledged so nothing is lost, about 12 KB per hour of driving. Tested with Traccar, trip reports included; a script checks that your server answers the dongle.
 - **Home Assistant:** compact batches to the Compact GPS Tracker integration's webhook, through Home Assistant Link or your own HTTPS address, and at home to Home Assistant's local address (reports, log uploads and firmware downloads alike). After an update, however it was installed, the dongle reports at once on any network, so Home Assistant shows the new version within a minute or so instead of at the next trip or heartbeat. Home Assistant gets the car's location, trips and sensors, and can ask the dongle to stay awake, upload or clear its log, or restart, even while it sleeps: the request goes with the dongle's next report. Firmware updates through the integration are optional.
+- **Wi-Fi, cellular or both:** each network is a package of its own, so a dongle without a SIM can ride on Wi-Fi alone (a phone's hotspot on the road), or one on cellular alone needs no Wi-Fi set up.
 - **Four example configurations**, each complete on its own: a tracking server, Home Assistant's integration, both together (Home Assistant told only of trip starts and stops), and the native API (untested).
 - **Low cellular data:** Wi-Fi first, with the cellular module off while a known Wi-Fi network is connected; the clock set from GPS at the first fix, and no time server asked over cellular after a wake when GPS has the time; while the car is parked, Home Assistant hears from the dongle over cellular only at its check-in every 6 hours. The dongle counts its own cellular data, in its logs and as a Cellular data sensor.
 - **Sleep while parked:** 10 minutes after the car is switched off and still, the dongle sleeps, waking when the car is started or moved, and every 6 hours to check in.
@@ -28,7 +29,7 @@ It needs ESPHome 2026.12.0 or later.
 
 - A bench configuration that logs the CAN frames another scan tool exchanges with the car, through an OBD splitter (`examples/bench-can-listen.yaml`), to learn how it reaches each module.
 - Checks on ruff 0.17.8.
-- CI also builds the uplinks on cellular alone, without Wi-Fi.
+- CI also builds the uplinks on cellular alone, without Wi-Fi, and the owner's configuration with each network alone.
 - A Home Assistant connection kept open is closed when Wi-Fi comes or goes or the network drops, so the next report opens a new one without error lines in the log.
 - The webhook client, the log upload and the uplink in files of their own (`poster.cpp`, `upload.cpp`), as the local address already was; no change in behaviour.
 
