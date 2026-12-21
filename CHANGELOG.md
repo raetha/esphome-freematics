@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
 ### Changed
 
 - **Firmware updates through the integration need the dongle's firmware key:** the integration shows a key for each dongle (its Configure); put it in Device Builder's Secrets and set `ha_firmware_key` to it with `uplink-ha-firmware.yaml`, then install once from Device Builder. The dongle proves it has the key when it asks for an image's link, without sending it, so the webhook URL alone no longer gets the image, which holds the build's secrets (Wi-Fi passwords, keys, the webhook URL). It needs Compact GPS Tracker 0.1.0 or later.
