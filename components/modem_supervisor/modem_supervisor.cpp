@@ -2,6 +2,7 @@
 
 #include <cinttypes>
 
+#include <esp_attr.h>
 #include <esp_system.h>
 
 #include "esphome/core/application.h"
@@ -10,7 +11,6 @@
 #include "esphome/core/log.h"
 
 #ifdef USE_MODEM_TRAFFIC
-#include <esp_attr.h>
 #include <esp_netif.h>
 #include <esp_netif_net_stack.h>
 #include <lwip/netif.h>
@@ -88,6 +88,28 @@ static const char *kb(uint32_t bytes, char *buf, size_t size) {
 }
 #endif
 
+// Whether the module may be on, kept in RTC memory through a restart (a power-on leaves it random, which the check
+// catches): set when it answers, cleared when it's powered down and at a start that leaves it off. A restart then
+// restarts the module only if it may have stayed on: restarting it just after PWRKEY started it has left the SIM
+// unreadable until the next restart.
+struct CarriedPower {
+  uint32_t magic;
+  uint32_t on;
+  uint32_t check;
+};
+static constexpr uint32_t POWER_MAGIC = 0x4D4F4E31;  // "MON1"
+RTC_NOINIT_ATTR static CarriedPower carried_power;   // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+static void carry_module_on(bool on) {
+  uint32_t value = on ? 1 : 0;
+  carried_power = CarriedPower{POWER_MAGIC, value, value ^ ~POWER_MAGIC};
+}
+
+static bool carried_module_off() {
+  return carried_power.magic == POWER_MAGIC && carried_power.check == (carried_power.on ^ ~POWER_MAGIC) &&
+         carried_power.on == 0;
+}
+
 // The modem component takes one AT command at a time: at least this long
 // between two, and a dropped one is tried again this much later.
 static constexpr uint32_t COMMAND_GAP_MS = 1000;
@@ -117,7 +139,10 @@ void ModemSupervisor::setup() {
   esp_reset_reason_t reason = esp_reset_reason();
   modemsup::Start how = reason == ESP_RST_POWERON     ? modemsup::Start::POWER_ON
                         : reason == ESP_RST_DEEPSLEEP ? modemsup::Start::WAKE
+                        : carried_module_off()        ? modemsup::Start::RESTART_OFF
                                                       : modemsup::Start::RESTART;
+  if (how != modemsup::Start::RESTART)
+    carry_module_on(false);
   uint32_t now = App.get_loop_component_start_time();
   if (this->logic_.start(now, how, new_sim)) {
     ESP_LOGI(TAG,
@@ -159,7 +184,10 @@ void ModemSupervisor::power_down() {
   if (!this->logic_.answered())
     return;
   this->modem_->disable();
-  this->set_timeout(POWER_DOWN_ID, 5000, [this]() { this->modem_->send_at(this->power_down_command_); });
+  this->set_timeout(POWER_DOWN_ID, 5000, [this]() {
+    this->modem_->send_at(this->power_down_command_);
+    carry_module_on(false);
+  });
 }
 
 void ModemSupervisor::loop() {
@@ -187,6 +215,7 @@ void ModemSupervisor::on_state_(modem::ModemState state) {
 #endif
   switch (state) {
     case modem::ModemState::MODEM_STATE_SYNCED: {
+      carry_module_on(true);
       modemsup::SyncPlan plan = this->logic_.on_sync(now);
       if (plan.first_answer) {
         for (const char *command : this->first_answer_commands_)

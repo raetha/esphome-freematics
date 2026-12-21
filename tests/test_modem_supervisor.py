@@ -60,7 +60,14 @@ def run(tmp_path_factory):
 
 
 def test_restart_at_the_first_answer_only_when_the_module_may_have_kept_power(run):
-    for how, restart in (("restart", 1), ("power_on", 0), ("wake", 0)):
+    # restart_off: a restart (an update) while the module was powered down or
+    # not started since a wake: PWRKEY starts it afresh, so no restart
+    for how, restart in (
+        ("restart", 1),
+        ("power_on", 0),
+        ("wake", 0),
+        ("restart_off", 0),
+    ):
         out = run(DEFAULTS, f"start 0 {how} 0", "sync 1000", "sync 20000")
         assert out[2] == {"first": 1, "restart": restart, "stuck": 0, "tries": 0}, how
         assert out[3]["first"] == 0 and out[3]["restart"] == 0, how

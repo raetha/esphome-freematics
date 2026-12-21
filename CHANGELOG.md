@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - **Firmware updates through the integration need the dongle's firmware key:** the integration shows a key for each dongle (its Configure); put it in Device Builder's Secrets and set `ha_firmware_key` to it with `uplink-ha-firmware.yaml`, then install once from Device Builder. The dongle proves it has the key when it asks for an image's link, without sending it, so the webhook URL alone no longer gets the image, which holds the build's secrets (Wi-Fi passwords, keys, the webhook URL). It needs Compact GPS Tracker 0.1.0 or later.
 
+### Fixed
+
+- After a restart (an update, say) while the cellular module was off, the dongle no longer restarts the module right after starting it, which can leave its SIM unreadable until the next restart: it now remembers through a restart whether the module could still be on.
+
 ### Internal
 
 - Checks on clang-format 23.1.5 and clang-tidy 23.1.7, ESPHome's own; PyYAML stays at ESPHome's exact pin (6.0.4), and Dependabot leaves it to ESPHome's updates.

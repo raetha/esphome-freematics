@@ -37,9 +37,10 @@ struct Config {
 
 /// How the microcontroller started.
 enum class Start : uint8_t {
-  POWER_ON,  // power was cut: the module started afresh with it
-  WAKE,      // from deep sleep, which powers the module down first
-  RESTART,   // anything else: the module may have stayed on
+  POWER_ON,     // power was cut: the module started afresh with it
+  WAKE,         // from deep sleep, which powers the module down first
+  RESTART,      // anything else: the module may have stayed on
+  RESTART_OFF,  // a restart while the module was off (powered down, or not started since a wake or power-on)
 };
 
 /// What to do when the module has answered (the modem component synced).
