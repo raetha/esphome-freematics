@@ -18,7 +18,7 @@ optional package needs from the device config (REQUIRED below) filled in when
 the example doesn't set them.
 
 With --networks (on an example that loads both network packages) it also
-writes car-wifi-only.yaml and car-cellular-only.yaml: the example as it is
+writes <example>-wifi-only.yaml and <example>-cellular-only.yaml: the example as it is
 (without its optional packages, which the optional build covers), with
 packages/network-cellular.yaml left out, and with packages/network-wifi.yaml
 and the device config's wifi: block left out, so CI builds each network alone.

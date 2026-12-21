@@ -30,7 +30,7 @@ The Traccar figures come from a simulation through the real tracking filter and 
 
 A longer send interval delays what Traccar shows by that much while driving; nothing is lost, and stops and heartbeats still go out at once.
 
-Both have Wi-Fi first (with both network packages): on a known Wi-Fi network LTE is switched off and everything goes over Wi-Fi. Each network package can be left out: Wi-Fi alone suits a dongle without a SIM that rides on a phone's hotspot, cellular alone one that never sees a known network.
+Both have Wi-Fi first (with both network packages): on a known Wi-Fi network LTE is switched off and everything goes over Wi-Fi. Each network package can be left out: Wi-Fi alone suits a dongle without a SIM that rides on a phone's hotspot, cellular alone one that never sees a known network (then Device Builder can't reach it for updates: USB, or the integration's firmware updates with cellular allowed). Both together is what has been driven; each alone is built by CI but hasn't yet run on a dongle.
 
 ## Traccar
 
