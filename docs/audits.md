@@ -15,15 +15,15 @@ Quality, security and housekeeping reviews. Repeat when the owner asks for a ful
 9. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
 10. **Record it:** a dated section below, and changelog lines for anything users notice.
 
-## 2026-12-21: the firmware key (0.2.0)
+## 2026-12-21: the firmware key (0.1.1)
 
 A review the owner asked for of the firmware key (eefa575), added after 0.1.0's review: `compact_gps_uplink`'s `firmware_key` and the request for the image's link, `uplink-ha-firmware.yaml`'s `ha_firmware_key`, the examples and docs. The integration's side is reviewed in its own `docs/audits.md`. Not the full checklist.
 
 - **Fixed:** ESPHome's `hmac_sha256` ignores PSA's errors on ESP-IDF 6, so without PSA started the proof would be wrong and the dongle's warning would blame the key: it now starts PSA itself (`psa_crypto_init()`, a no-op once TLS has) and says so if it can't.
 - **Checked and fine:** the request (`?F <time> <64 hex digits>`, at most 88 bytes) fits its 96-byte buffer, and `get_hex` writes its terminator inside it; nothing is sent before the clock is set (2025 or later); the key is 32 hex digits, checked in the config (a bad one is refused with the reason) and turned into bytes at build time; the key and the request are never logged; a refusal (403) is logged once and asked again in 30 minutes, not every minute; the old `firmware_updates: true` is refused with what replaced it; 120 bytes more held from boot, with the firmware package only. The message is the integration's byte for byte (`?F` and the decimal time, the key's 16 bytes, lowercase hex).
-- **Known:** a dongle on 0.1.0 asking for an image the 0.1.0 integration offers gets a 403 every minute while an install waits (0.1.0 doesn't know the code): don't press Install for a dongle until it runs 0.2.0 with its key.
+- **Known:** a dongle on 0.1.0 asking for an image the 0.1.0 integration offers gets a 403 every minute while an install waits (0.1.0 doesn't know the code): don't press Install for a dongle until it runs 0.1.1 with its key.
 - **Still to see on a dongle:** an update through the integration with the key, and the 403 warning with a wrong one.
-- **After it, from the owner's 12-21 log (0.2.0 on the Volvo):** the update from Device Builder came while the module was off (a wake on Wi-Fi), so the supervisor counted it a restart the module might have stayed on through and restarted the module right after PWRKEY started it, the case CLAUDE.md warns of (the SIM came up this time). Fixed: whether the module could be on is kept in RTC memory (`Start::RESTART_OFF`). The rest of the log as expected: the key's build reported its image, OBD every 60 s (the package's default), the log upload over Wi-Fi in 8 s, trip start and stop delivered.
+- **After it, from the owner's 12-21 log (the key's build on the Volvo):** the update from Device Builder came while the module was off (a wake on Wi-Fi), so the supervisor counted it a restart the module might have stayed on through and restarted the module right after PWRKEY started it, the case CLAUDE.md warns of (the SIM came up this time). Fixed: whether the module could be on is kept in RTC memory (`Start::RESTART_OFF`). The rest of the log as expected: the key's build reported its image, OBD every 60 s (the package's default), the log upload over Wi-Fi in 8 s, trip start and stop delivered.
 
 ## 2026-12-20: second addendum, before merging 0.1.0
 
