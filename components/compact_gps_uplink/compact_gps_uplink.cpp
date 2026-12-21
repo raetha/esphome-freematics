@@ -233,6 +233,14 @@ bool CompactGpsTransport::fetch_offer() {
   if (now < CLOCK_SET)
     return false;
   int len = snprintf(this->offer_request_, sizeof(this->offer_request_), "?F %lld", static_cast<long long>(now));
+#ifdef USE_HMAC_SHA256_PSA
+  // hmac_sha256 ignores PSA's errors: without PSA (normally started by the
+  // first TLS connection) the proof would be wrong, and the refusal blamed on the key
+  if (psa_crypto_init() != PSA_SUCCESS) {
+    ESP_LOGW(TAG, "Can't ask for the firmware image: no PSA crypto");
+    return false;
+  }
+#endif
   hmac_sha256::HmacSHA256 hmac;
   hmac.init(this->firmware_key_.data(), this->firmware_key_.size());
   hmac.add(this->offer_request_, len);
