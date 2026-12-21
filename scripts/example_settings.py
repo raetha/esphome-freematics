@@ -8,8 +8,11 @@ package requires has no default: the package writes it as a comment with an
 example value. In the example it's set (uncommented) when the example loads the
 package, and left commented, with the package to uncomment named in the
 section's heading, when the package is one of its optional ones. The block sits
-between two marker lines; this script rewrites it from the packages. Lines the
-example sets above the block are its own and are left out of the block.
+between two marker lines; this script rewrites it from the packages. A setting
+the example gives its own value (an optional one uncommented in its section) is
+kept as the example has it, in its section, so a user starting from any example
+finds every package's settings together. Lines the example sets above the block
+are its own too, and are left out of the block.
 
     scripts/example_settings.py            rewrite the examples
     scripts/example_settings.py --check    fail if an example is out of date
@@ -94,8 +97,22 @@ def _own(example: str) -> str:
     return "\n".join(own)
 
 
+def _chosen(example: str) -> dict[str, str]:
+    """Settings the example has uncommented in its block, by name."""
+    lines = example.splitlines()
+    if BEGIN not in lines:
+        return {}
+    inside = lines[lines.index(BEGIN) + 1 : lines.index(END)]
+    return {
+        _key(line): line
+        for line in inside
+        if line.startswith("  ") and not line.lstrip().startswith("#")
+    }
+
+
 def block(example: str) -> list[str]:
     own = _own(example)
+    chosen = _chosen(example)
     out = [BEGIN]
     for name, loaded in packages_of(example):
         settings = package_settings(ROOT / "packages" / name)
@@ -111,7 +128,8 @@ def block(example: str) -> list[str]:
             if re.search(rf"^  {re.escape(_key(text))}:", own, re.MULTILINE):
                 continue  # the example sets it itself
             if not text.startswith("#"):
-                out.append(f"  # {text}")
+                # Optional: the example's own value if it gives one
+                out.append(chosen.get(_key(text), f"  # {text}"))
             elif loaded:
                 # Required by a package the example loads: set.
                 out.append(f"  {text[1:].lstrip()}")
