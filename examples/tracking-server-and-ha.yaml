@@ -41,6 +41,7 @@ substitutions:
 
   # Wi-Fi (network-wifi.yaml)
   # wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
+  # wifi_drive_search: "300"      # s: without cellular, a 60 s search for Wi-Fi (a phone's hotspot) this often while driving; "0": none
 
   # Cellular (network-cellular.yaml)
   cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)

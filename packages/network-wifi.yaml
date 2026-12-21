@@ -8,7 +8,10 @@
 # antenna); a connection made before moving (a phone hotspot) is kept. Parked
 # where no known network answers, the search stops after two minutes until the
 # car moves, except while records wait with no connection at all (a garage
-# without coverage). A network that was connected here and dropped (an access
+# without coverage). Without cellular in the configuration, the search runs
+# while driving too, for 60 s every wifi_drive_search seconds and at once when
+# a network drops, so a phone's hotspot that went away (a carrier update, the
+# phone restarting) is found again on a long drive. A network that was connected here and dropped (an access
 # point restarting) is searched for in windows spaced 1, 2, 4, 8 and then every
 # 15 minutes, until it's back or the car moves.
 #
@@ -17,6 +20,7 @@
 
 substitutions:
   wifi_power_save: light        # Wi-Fi power saving: light, or none if an access point keeps dropping the device
+  wifi_drive_search: "300"      # s: without cellular, a 60 s search for Wi-Fi (a phone's hotspot) this often while driving; "0": none
 
 wifi:
   reboot_timeout: 0s      # never reboot because the car is away from home
@@ -32,6 +36,8 @@ wifi:
         // A known network was just here: keep searching for it (with pauses).
         id(wifi_search_ms) = millis();
         id(wifi_dropped) = true;
+        if (${wifi_drive_search} != 0)
+          id(wifi_drive_search_ms) = millis() | 1;  // without cellular: a search now, even while driving
         ESP_LOGI("wifi_first", "Wi-Fi down");
 
 interval:
@@ -54,10 +60,37 @@ interval:
               - wifi.enabled:
               - not:
                   wifi.connected:
-              - lambda: return id(wifi_moving_ms) != 0 && millis() - id(wifi_moving_ms) < 1000;
+              - lambda: |-
+                  uint32_t now = millis();
+                  if (id(wifi_moving_ms) == 0 || now - id(wifi_moving_ms) >= 1000)
+                    return false;
+                  // Without cellular, a search while driving runs its 60 s
+                  return freematics_link::has_cellular() || id(wifi_drive_search_ms) == 0 ||
+                         now - id(wifi_drive_search_ms) >= 60000;
           then:
-            - logger.log: { format: "Moving: Wi-Fi search paused until the car stops", tag: wifi_first, level: INFO }
+            - lambda: |-
+                if (freematics_link::has_cellular() || ${wifi_drive_search} == 0)
+                  ESP_LOGI("wifi_first", "Moving: Wi-Fi search paused until the car stops");
+                else
+                  ESP_LOGI("wifi_first", "Moving: Wi-Fi search paused; again in %u s", (unsigned) ${wifi_drive_search});
             - wifi.disable:
+      # Without cellular, Wi-Fi is the only way out: search while driving too
+      - if:
+          condition:
+            and:
+              - not:
+                  wifi.enabled:
+              - lambda: |-
+                  uint32_t now = millis();
+                  return !freematics_link::has_cellular() && ${wifi_drive_search} != 0 && id(wifi_moving_ms) != 0 &&
+                         now - id(wifi_moving_ms) < 1000 &&
+                         (id(wifi_drive_search_ms) == 0 || now - id(wifi_drive_search_ms) >= ${wifi_drive_search} * 1000UL);
+          then:
+            - logger.log: { format: "Driving without cellular: searching for Wi-Fi for 60 s", tag: wifi_first, level: INFO }
+            - lambda: |-
+                id(wifi_search_ms) = millis();
+                id(wifi_drive_search_ms) = millis() | 1;
+            - wifi.enable:
       - if:
           condition:
             and:
@@ -118,5 +151,8 @@ globals:
     type: uint32_t
     initial_value: "60"
   - id: wifi_retry_ms              # millis() when the next search for it may start; 0: any time
+    type: uint32_t
+    initial_value: "0"
+  - id: wifi_drive_search_ms       # millis() when the last search while driving began (without cellular); 0: none yet
     type: uint32_t
     initial_value: "0"

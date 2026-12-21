@@ -44,6 +44,14 @@ inline bool on_wifi() {
   return false;
 #endif
 }
+/// Whether the configuration has cellular at all (network-cellular.yaml).
+constexpr bool has_cellular() {
+#ifdef USE_MODEM
+  return true;
+#else
+  return false;
+#endif
+}
 inline bool on_cellular() {
 #ifdef USE_MODEM
   return modem::global_modem_component != nullptr && modem::global_modem_component->is_connected();
