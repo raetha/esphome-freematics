@@ -1,0 +1,51 @@
+# Report the board package's trips to Home Assistant through the Compact GPS
+# Tracker integration (https://github.com/raetha/ha-compact-gps-tracker): records go to a webhook as compact
+# batches over HTTPS (about 11 bytes a record while driving, sent as base64
+# text: about 15), sent every ha_send_interval and at once on a trip's stop.
+# Home Assistant answers each batch; until it does, the records stay queued
+# and go out again. See docs/configurations.md.
+#
+# Each batch costs far more on cellular than its records (a new HTTPS
+# connection is several KB), so with standby.yaml the integration hears from
+# the dongle only when there's news: a trip's start (within ha_send_interval),
+# its stop, which also says when the next report comes (the next standby
+# heartbeat wake), and each heartbeat wake. On cellular, no report when it
+# wakes, none of its own before it sleeps after a stop, and none while it
+# waits parked. On Wi-Fi (free) it reports each time Wi-Fi connects, so at
+# home the integration's requests (an update, a log upload, stay awake) reach
+# it within a minute of a wake or an arrival, not at the next trip.
+#
+# Needs the board package and the compact_gps_uplink component from this
+# repository's components/ (external_components: in the device config), and the
+# webhook URL the integration shows when the device is added.
+# Works beside uplink-tracking-server.yaml, to report to both.
+#
+# The integration's requests wait for the next batch (the dongle can't be
+# reached otherwise) and come back in its answer, a letter each: "Request stay
+# awake (timed)" turns on standby.yaml's Stay awake switch; "Request log
+# upload" sends the card's log (sd-logs-upload.yaml).
+#
+# Substitution a device config must set: ha_webhook_url (from a secret, one per
+# dongle: each has its own webhook).
+
+substitutions:
+  # ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
+  ha_send_interval: 270s            # batch records this long before sending (at once on a stop, a heartbeat, and before sleeping); under Home Assistant Link's 5 minutes, after which it closes an idle connection, so each batch goes over the open one
+  ha_moving_interval: 10s           # a record at least this often while moving; 0s: none, only trip starts and stops (a tracking server can do the live tracking)
+  ha_turn_angle: "30"               # degrees: a turn this sharp adds a record while moving; "0": none
+  ha_heartbeat_interval: 0s         # one record this often while parked and awake; 0s: none (standby.yaml's heartbeat wakes still report). Without standby.yaml, set one (15min), or the integration hears nothing while the car is parked
+  ha_altitude: "true"               # send altitude (a byte or two per record)
+
+compact_gps_uplink:
+  - id: ha_uplink
+    transport_id: ha_compact
+    url: ${ha_webhook_url}
+    send_interval: ${ha_send_interval}
+    moving_interval: ${ha_moving_interval}
+    turn_angle: ${ha_turn_angle}
+    heartbeat_interval: ${ha_heartbeat_interval}
+    altitude: ${ha_altitude}
+    next_report_on_stop: true
+    report_on_wifi: true
+    on_keep_awake_request:
+      - lambda: id(keep_awake_requested) = true;

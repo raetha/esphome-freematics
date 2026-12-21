@@ -1,0 +1,36 @@
+# Upload the SD card's log to Home Assistant's Compact GPS Tracker integration when it
+# asks (its "Request log upload" switch), without taking the card out: the
+# request waits in Home Assistant, which repeats it in its answer to every
+# batch until the log has arrived, so it survives sleep, restarts and drives.
+# The dongle sends only over Wi-Fi (never cellular): asked on cellular, it
+# starts as soon as it's on Wi-Fi. It sends the last 2 MB of each of its two
+# log files to its webhook in chunks of up to 48 KB, staying awake until
+# they're sent. Losing Wi-Fi pauses it (awake at most 2 minutes more), and so
+# do six failed chunks in a row (the device may sleep at once; awake, it tries
+# again after 30 minutes): it goes on where it was at the next wake on Wi-Fi
+# (Home Assistant keeps its place).
+# The chunks go straight to Home Assistant's local address when it answers
+# (its "Local network" URL, Settings > System > Network, or the one it works
+# out; https only with a certificate the dongle can check), asked once a start;
+# otherwise, and on other networks, through Home Assistant Link. The address
+# is never logged: neither by the dongle nor by ESP-IDF's HTTP and TLS
+# messages, which name the host they couldn't reach and are left out of the
+# log here (the dongle's own warnings say what failed).
+# Home Assistant keeps them for a day behind its login and links them in a
+# notification.
+#
+# Needs sd-logs.yaml and uplink-ha-webhook.yaml (and standby.yaml to stay
+# awake for it).
+
+# ESPHome hands ESP-IDF's own messages to the log under this tag, at the
+# log's own level, whatever their severity; ESP-IDF's per-tag levels are
+# compiled out, so they're left out here.
+logger:
+  logs:
+    esp-idf: NONE
+
+compact_gps_uplink:
+  - id: !extend ha_uplink
+    log: card_log
+    on_log_upload:
+      - lambda: id(log_uploading) = x;

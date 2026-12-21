@@ -1,0 +1,6 @@
+secrets.yaml
+.esphome/
+__pycache__/
+.venv/
+.pytest_cache/
+build/

@@ -1,0 +1,100 @@
+# ESPHome-style component test: every option and platform of freematics_link,
+# compiled for an ESP32 with ESP-IDF. CI builds it alongside the examples.
+esphome:
+  name: test-freematics-link
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [freematics_link]
+
+uart:
+  - id: coproc
+    rx_pin: GPIO13
+    tx_pin: GPIO14
+    baud_rate: 115200
+
+freematics_link:
+  id: coproc_link
+  uart_id: coproc
+  reset_pin:
+    number: GPIO15
+    ignore_strapping_warning: true
+  gnss_interval: 2s
+  obd_protocol: can_29bit_500k
+  battery_interval: 60s
+  obd:
+    voltage: battery_volts
+    min_voltage: 9.0
+    on_voltage: 13.2
+  on_fix:
+    - logger.log:
+        format: "Fix %.6f,%.6f at %lu"
+        args: [fix.latitude, fix.longitude, "(unsigned long) fix.epoch"]
+
+sensor:
+  - platform: freematics_link
+    latitude:
+      name: Latitude
+    longitude:
+      name: Longitude
+    altitude:
+      name: Altitude
+    speed:
+      name: Speed
+    course:
+      name: Course
+    satellites:
+      name: Satellites
+    hdop:
+      name: HDOP
+    battery_voltage:
+      name: Battery voltage
+      id: battery_volts
+    fuel_level:
+      name: Fuel level
+    hybrid_ev_battery:
+      name: Hybrid or EV battery
+    odometer:
+      name: Odometer
+    fault_count:
+      name: Fault codes stored
+
+binary_sensor:
+  - platform: freematics_link
+    fix:
+      name: GNSS fix
+    check_engine:
+      name: Check engine light
+
+text_sensor:
+  - platform: freematics_link
+    version:
+      name: Co-processor version
+    vin:
+      name: VIN
+    fault_codes:
+      name: OBD fault codes
+    pending_fault_codes:
+      name: OBD pending fault codes
+    permanent_fault_codes:
+      name: OBD permanent fault codes
+
+time:
+  - platform: freematics_link
+    id: gnss_clock
+
+# The OBD reading action
+button:
+  - platform: template
+    name: Read the OBD values
+    on_press:
+      - freematics_link.obd_read:

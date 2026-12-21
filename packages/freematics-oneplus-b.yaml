@@ -1,0 +1,286 @@
+# Freematics ONE+ Model B board package for ESPHome 2026.12.0+
+#
+# What every dongle has, whatever it reports to and over: pins (every pin the
+# packages use is here or in the network packages), the co-processor link with
+# the internal GNSS, the motion sensor, battery voltage, the buzzer, and the
+# trip tracker (trips), which decides when a trip starts and stops for every
+# uplink package (packages/uplink-*.yaml). See the examples/ configs,
+# docs/hardware.md (pins and sources) and docs/configurations.md.
+#
+# The networks are packages of their own, one or both: packages/network-wifi.yaml
+# (with the device config's wifi: networks) and packages/network-cellular.yaml
+# (a SIM in the dongle). With both, Wi-Fi first: LTE is off while a known Wi-Fi
+# network is connected.
+#
+# The device config loads the components (external_components: components:
+# [freematics_link, icm426xx, trip_tracker, ...]).
+#
+# Substitutions a device config must set: name, friendly_name.
+
+substitutions:
+  # name: freematics-car1         # required: the device's name on the network and in Device Builder (lower case, digits, hyphens)
+  # friendly_name: Car 1          # required: its name in Home Assistant and the logs
+  sd_clk_pin: GPIO18            # the microSD slot (SPI), for the sd-* packages
+  sd_mosi_pin: GPIO23
+  sd_miso_pin: GPIO19
+  sd_cs_pin: GPIO5
+  beep_on_boot: "true"          # a 200 ms beep when the firmware has started
+  beep_on_network: "true"       # a 50 ms beep when Wi-Fi or cellular comes up, as the stock firmware does
+  logger_level: INFO            # the device's log: INFO (what happened: trips, sends, networks, sleep), DEBUG (to troubleshoot), VERBOSE, WARN
+  motion_threshold: 100mg       # a change this big between motion sensor samples (10 ms apart) counts as the car being moved (a door, getting in, the road)
+  usb_voltage: "9.0"            # V: below, the dongle is on USB power, not the OBD port (standby, obd-read)
+  battery_voltage_scale: "11.0" # the battery voltage divider's ratio (100k/10k); raise it if a meter on the battery reads higher than the dongle (about 0.5 V low is likely)
+  trip_stop_delay: 300s         # standing still this long: the trip is over; its stop is dated when the car stopped (telelogger: 180 s)
+
+esphome:
+  name: ${name}
+  min_version: 2026.12.0              # ESP-IDF 6.1 and the OTA inflater the firmware download uses
+  friendly_name: ${friendly_name}
+  project:
+    name: raetha.esphome-freematics
+    version: "0.1.0"
+  includes:
+    - <esp_sntp.h>
+  on_boot:
+    # After a deep-sleep wake the clock ran on (fast: 47 s after 91 minutes,
+    # 2026-12-18) and the first GPS fix sets it: SNTP waits (below), since over
+    # LTE each sync costs about 300 bytes. Just after SNTP's set-up (220,
+    # BEFORE_CONNECTION; at 249 it ran before it and found nothing to stop,
+    # 2026-12-19), before any network is up.
+    - priority: 219
+      then:
+        - lambda: |-
+            if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sntp_enabled()) {
+              esp_sntp_stop();
+              id(sntp_held) = true;
+            }
+    - priority: -100
+      then:
+        - if:
+            condition:
+              lambda: return ${beep_on_boot};
+            then:
+              - script.execute: { id: beep, ms: 200 }
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # Each network interface keeps its own DNS servers, and the default
+      # interface's are used. Otherwise lwIP's DNS servers are global: a
+      # cellular connection that comes up (or half comes up) replaces Wi-Fi's
+      # for good, and names stop resolving over Wi-Fi.
+      CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF: y
+      # Memory (2026-12-15): TLS takes its 16 KB receive and 4 KB send buffers
+      # only while it has data to move, not for the whole life of a kept
+      # connection, and drops its set-up data once connected; Wi-Fi keeps 6
+      # receive buffers instead of 10 (about 6 KB) and holds at most 16 send
+      # buffers instead of 32, so a stalled link (weak Wi-Fi during a log
+      # upload) can tie up about 25 KB, not 50. Throughput is ample for this.
+      CONFIG_MBEDTLS_DYNAMIC_BUFFER: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT: y
+      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: "6"
+      CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM: "16"
+      # The Model B's 8 MB of PSRAM (psram: below): Wi-Fi's and lwIP's buffers
+      # there first, and TLS's through freematics_link's allocator (PSRAM
+      # first, internal memory if it's missing or full), so the internal heap
+      # stays free for the rest
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: y
+      CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC: y
+
+# The Model B's 8 MB of PSRAM; a board without it still starts (and logs so)
+psram:
+  mode: quad
+  speed: 40MHz
+
+logger:
+  level: ${logger_level}
+  baud_rate: 115200
+  # Away from home every search for a known Wi-Fi network fails, at about ten
+  # lines a search (a day's drives logged some 2,500): ESPHome's Wi-Fi logs only
+  # errors. Wi-Fi coming up and going down is logged by network-wifi.yaml
+  # (wifi_first) instead.
+  logs:
+    wifi: ERROR
+    wifi_esp32: ERROR
+
+# Both set the same system clock. GPS time is free: set at the first fix, then
+# every minute; SNTP covers the time before the first fix, after power-on, and
+# after a deep-sleep wake only when Wi-Fi is up or GPS has no fix 25 s in
+# (on_boot and interval above), since over LTE each sync costs a DNS lookup and
+# an NTP exchange.
+time:
+  - platform: freematics_link
+    id: gps_time
+  - platform: sntp
+    id: sntp_time
+    update_interval: 12h               # each sync is about 300 bytes over LTE; GPS time is free
+
+# Logs uptime and why the last restart happened (power-on, brownout, panic,
+# watchdog...) whenever a log viewer connects.
+debug:
+  update_interval: 300s
+
+# The dongle's ID as Freematics' own firmware gave it (8 characters, from the
+# chip's factory MAC address): the tracking server's default device ID, and
+# the Home Assistant integration's serial number for the dongle.
+text_sensor:
+  - platform: freematics_link
+    device_id:
+      name: Device ID
+
+# A "Restart" button in every configuration: at once, on the device's page in
+# Home Assistant while it's on Wi-Fi (the API Device Builder's logs use).
+# Away from home, the integration's Request restart reaches it at its next post.
+button:
+  - platform: restart
+    name: Restart
+
+interval:
+  - interval: 5s
+    then:
+      # SNTP held after a deep-sleep wake: not needed once GPS has a fix;
+      # started on Wi-Fi (free), or 25 s after the start with no fix yet
+      # (about when cellular comes up), so a check-in from a garage still has
+      # the time for its report.
+      - lambda: |-
+          if (!id(sntp_held))
+            return;
+          if (id(coproc_link).has_fix()) {
+            id(sntp_held) = false;
+            ESP_LOGI("time", "Clock set from GPS: no SNTP this wake");
+          } else if (freematics_link::on_wifi() || millis() >= 25000) {
+            id(sntp_held) = false;
+            ESP_LOGI("time", "No GPS fix yet: setting the clock by SNTP");
+            esp_sntp_init();
+          }
+
+output:
+  # The buzzer, driven at 2 kHz like the stock firmware's beep()
+  - platform: ledc
+    id: buzzer
+    pin: GPIO25
+    frequency: 2000Hz
+
+# The motion sensor (ICM-42627 on the Model B), on the same bus as in
+# Freematics' library.
+i2c:
+  id: imu_bus
+  sda: GPIO21
+  scl: GPIO22
+  scan: false
+  frequency: 400kHz                  # 100 accelerometer samples a second come over it
+
+motion:
+  - platform: icm426xx
+    id: motion_sensor
+    i2c_id: imu_bus
+    update_interval: 30s             # the chip's temperature; movement comes from every sample
+    motion_threshold: ${motion_threshold}
+
+binary_sensor:
+  - platform: icm426xx
+    motion:
+      id: car_motion                 # on while the car is being moved, and 10 s after
+      internal: true
+
+script:
+  # A short beep when Wi-Fi or cellular comes up, at most once in 10 minutes
+  # (a network that keeps dropping the device would beep every minute).
+  - id: network_beep
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return ${beep_on_network} &&
+                     (id(last_network_beep) == 0 || millis() - id(last_network_beep) >= 600000);
+          then:
+            - lambda: id(last_network_beep) = millis() | 1;
+            - script.execute: { id: beep, ms: 50 }
+  # A beep of ms milliseconds; beeps asked for together play one after another.
+  - id: beep
+    mode: queued
+    parameters:
+      ms: int
+    then:
+      - output.set_level: { id: buzzer, level: 50% }
+      - delay: !lambda return ms;
+      - output.turn_off: buzzer
+      - delay: 150ms
+globals:
+  - id: sntp_held                # SNTP stopped after a deep-sleep wake, waiting for a GPS fix
+    type: bool
+    initial_value: "false"
+  - id: last_network_beep        # millis() of the last network beep; 0: none yet
+    type: uint32_t
+    initial_value: "0"
+  - id: keep_awake_requested     # set by an uplink whose server asked it to stay awake; packages/standby.yaml acts on it on Wi-Fi
+    type: bool
+    restore_value: true          # waits through sleep for Wi-Fi (written only when it changes)
+    initial_value: "false"
+  - id: log_uploading            # set while packages/sd-logs-upload.yaml sends the log; packages/standby.yaml doesn't sleep
+    type: bool
+    initial_value: "false"
+
+sensor:
+  - platform: adc
+    id: battery_voltage
+    pin: GPIO36
+    internal: true                   # uplink packages expose it where it's wanted
+    attenuation: 12db
+    update_interval: 30s
+    accuracy_decimals: 2
+    unit_of_measurement: V
+    device_class: voltage
+    filters:
+      - multiply: ${battery_voltage_scale}
+      # Corrected by the co-processor's reading, or the car's own with obd-read.yaml (freematics_link);
+      # not on USB power (below usb_voltage), where the car's offset means nothing and is never relearned
+      - lambda: |-
+          return x < ${usb_voltage} ? x : x + id(coproc_link).battery_offset();
+  - platform: icm426xx
+    id: dongle_temperature             # the motion sensor's chip, inside the dongle
+    internal: true
+
+# Trips: decided once here, from the GNSS and the motion sensor, for every
+# uplink. The battery voltage, temperature and cellular signal
+# (network-cellular.yaml) ride along with trip starts, stops and heartbeats
+# (crash-detection.yaml adds crashes, reported at once).
+trip_tracker:
+  id: trips
+  model: ONE+ Model B             # sent to Home Assistant once per boot, with the firmware version
+  stop_delay: ${trip_stop_delay}
+  motion: car_motion
+  battery_voltage: battery_voltage
+  battery_min_voltage: ${usb_voltage}  # below, on USB power: no car battery to report
+  temperature: dongle_temperature
+  time_id: sntp_time
+
+# ---------- Co-processor link (STM32F103: OBD and the internal GNSS) ----------
+# freematics_link sends only ATI, ATRV, ATGPSON, ATGPS, ATGPSOFF and ATLP, all answered by the
+# co-processor itself: nothing reaches the vehicle bus (packages/obd-read.yaml,
+# opt-in, adds standard read-only OBD-II requests). The device config loads
+# the component (external_components: components: [freematics_link, ...]).
+
+uart:
+  - id: coproc
+    rx_pin: GPIO13
+    tx_pin: GPIO14
+    baud_rate: 115200
+    rx_buffer_size: 512
+
+freematics_link:
+  id: coproc_link
+  uart_id: coproc
+  reset_pin:
+    number: GPIO15
+    ignore_strapping_warning: true
+  # The co-processor's battery reading (ATRV) every 5 min while awake, which
+  # tracks the car's within about 0.15 V: the ADC's reading is corrected by it
+  # (by the car's own, with obd-read.yaml)
+  battery_interval: 300s
+  corrected_voltage: battery_voltage
+  on_fix:
+    - lambda: id(trips).add_fix(fix);

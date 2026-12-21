@@ -1,0 +1,257 @@
+# Cellular for the Freematics ONE+ Model B: the SIM7070G module in the xBee
+# socket, its power key, and the supervisor that keeps it working
+# (components/modem_supervisor). Leave it out for a dongle without a SIM
+# (Wi-Fi alone: packages/network-wifi.yaml, a phone's hotspot on the road).
+#
+# With packages/network-wifi.yaml too, Wi-Fi first: while a known Wi-Fi network
+# is connected, LTE is switched off; when Wi-Fi has been gone 30 s, LTE comes
+# back, as the stock telelogger does. While a new SIM waits for its first
+# registration, LTE stays on beside Wi-Fi so it can register at home (Wi-Fi
+# keeps the traffic).
+#
+# The device config loads the component (external_components: components:
+# [modem_supervisor, ...]).
+
+substitutions:
+  # cell_apn: hologram            # required: the SIM's APN (Hologram: hologram)
+  modem_model: SIM7070          # the cellular module: SIM7070 (SIM7070G), or SIM7600 (untested)
+  modem_rx_pin: GPIO35          # the module's serial pins; co-processor version 1.3 boards use GPIO32...
+  modem_tx_pin: GPIO2           # ...and GPIO33
+  modem_cnmp: "38"              # AT+CNMP: 38 LTE only, 51 LTE and 2G (the SIM7070G's default), 2 automatic
+  modem_cmnb: "1"               # AT+CMNB: 1 LTE-M only, 3 LTE-M and NB-IoT (the SIM7070G's default), 2 NB-IoT only
+  modem_catm_bands: "1,2,3,4,5,8,12,13,14,18,19,20,25,26,27,28,66,85"  # LTE-M bands: every one the SIM7070G has (its default)
+  modem_baud_rate: "921600"     # ESP32 to module (AT+IPR): 115200 took 0.4 s to pass a 4.7 KB TLS handshake; the module falls back if this fails
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - script.execute: modem_power_on
+    # The power-on above leaves LTE on; once it's done, Wi-Fi first turns LTE
+    # off again if Wi-Fi is already up.
+    - priority: -300
+      then:
+        - wait_until:
+            condition:
+              not:
+                script.is_running: modem_power_on
+        - if:
+            condition:
+              lambda: return freematics_link::on_wifi() && !id(cell_supervisor).waiting_first_registration();
+            then:
+              - globals.set: { id: lte_blocked, value: "true" }
+              - modem.disable:
+
+modem:
+  id: cell
+  model: ${modem_model}
+  apn: ${cell_apn}
+  rx_pin: ${modem_rx_pin}
+  tx_pin: ${modem_tx_pin}             # GPIO2 is a strapping pin: ESPHome warns, harmlessly (only matters at boot)
+  baud_rate: ${modem_baud_rate}       # set with AT+IPR at the first answer; the rate it answered at is remembered, 115200 tried last
+  enable_on_boot: false               # powered on by modem_power_on
+  reboot_timeout: 0s                  # LTE is off at home on Wi-Fi
+  update_interval: 120s
+  on_connect:
+    - logger.log: { format: "Cellular: PPP up", tag: cellular, level: INFO }
+    - script.execute: network_beep
+  on_disconnect:
+    - logger.log: { format: "Cellular: PPP down", tag: cellular, level: INFO }
+
+# When to restart the module and when to leave it searching, and the
+# settings it's sent (components/modem_supervisor):
+# - The module's first answer after the ESP32 restarted while the module may
+#   have kept power (an update, a crash, a reboot: the board can't cut it) is
+#   met with a restart: a SIM7070 can refuse to start PPP again ("Failed to
+#   enter PPP") until it's restarted. Not after a power-on or a wake from deep
+#   sleep (standby powers it down first): our press has just started it, and
+#   restarting it while it still reads its SIM left it reporting the SIM as
+#   not inserted until the next restart.
+# - A dropped connection doesn't restart it: the module finds the network
+#   again by itself and the modem component dials again. One that refuses to
+#   connect is restarted at its next answer, and one that answers but never
+#   connects after 15 minutes.
+# - After a power-on, until the first connection, 20 minutes with no
+#   restarts: a SIM's first registration can take far longer than later ones.
+#   Wi-Fi first (below) and packages/standby.yaml hold off meanwhile too.
+# - A SIM the module didn't read is ESPHome's job (since 2026.11.2): its modem
+#   component powers the SIM up when AT+CFUN=4 leaves it off, and restarts a
+#   module whose SIM stays unready for a minute, then less often.
+# - Settings: the serial speed fixed at the first answer (the module stores
+#   it, so bytes it hears while starting can never set a wrong one), and the
+#   network modes and LTE-M bands, sent at every start (the module keeps
+#   them, but a bench config or a replaced module may have changed them).
+#   LTE-M only by default: with every mode (2G, LTE-M, NB-IoT) a
+#   never-registered roaming SIM searched for 50 minutes without finding a
+#   cell, and with LTE-M alone it registered in about a minute.
+modem_supervisor:
+  id: cell_supervisor
+  modem_id: cell
+  restart_after: 15min               # a module that answers but keeps searching where it should find a network
+  # After a dropped connection a SIM7070 refused every PPP start until it was restarted (13 of 13 drops on 2026-11-30
+  # and 12-01), and PPP is only tried once the module has found a network, so a dead zone counts nothing
+  restart_after_syncs: 1
+  first_registration_wait: 20min     # after a power-on (the only way to change the SIM): standby, Wi-Fi first and restarts wait
+  power_down_command: ${ 'AT+CPOWD=1' if modem_model == 'SIM7070' else 'AT+CPOF' }  # before deep sleep, as Freematics' library sends it
+  settings:
+    - "AT+CNMP=${modem_cnmp}"
+    - "AT+CMNB=${modem_cmnb}"
+    - "AT+CBANDCFG=\"CAT-M\",${modem_catm_bands}"
+
+output:
+  - platform: gpio
+    id: modem_pwrkey
+    pin: GPIO27
+
+interval:
+  # Wi-Fi first, with packages/network-wifi.yaml: LTE off while Wi-Fi is up
+  # (unless a SIM's first registration is awaited), back on once Wi-Fi has
+  # been gone 30 s. Without Wi-Fi in the configuration, freematics_link::on_wifi() is
+  # always false and LTE stays on.
+  - interval: 5s
+    then:
+      - lambda: |-
+          bool up = freematics_link::on_wifi();
+          if (up && !id(cell_wifi_was_up) && id(cell_supervisor).waiting_first_registration())
+            ESP_LOGI("wifi_first", "Wi-Fi up: LTE stays on until the SIM's first registration");
+          if (!up && id(cell_wifi_was_up))
+            id(cell_wifi_down_ms) = millis() | 1;
+          id(cell_wifi_was_up) = up;
+      - if:
+          condition:
+            lambda: |-
+              return freematics_link::on_wifi() && !id(lte_blocked) && !id(cell_supervisor).waiting_first_registration() &&
+                     !id(modem_power_on).is_running();
+          then:
+            - logger.log: { format: "Wi-Fi up: turning LTE off", tag: wifi_first, level: INFO }
+            - globals.set: { id: lte_blocked, value: "true" }
+            - modem.disable:
+      - if:
+          condition:
+            lambda: |-
+              return id(lte_blocked) && !freematics_link::on_wifi() && id(cell_wifi_down_ms) != 0 &&
+                     millis() - id(cell_wifi_down_ms) >= 30000;  // gone this long: LTE back on
+          then:
+            - logger.log: { format: "Wi-Fi gone: turning LTE on", tag: wifi_first, level: INFO }
+            - globals.set: { id: lte_blocked, value: "false" }
+            - if:
+                condition:
+                  lambda: return id(cell_supervisor).answered();
+                then:
+                  - modem.enable:
+                else:
+                  # The module was never started (Wi-Fi was up from the start)
+                  - if:
+                      condition:
+                        not:
+                          script.is_running: modem_power_on
+                      then:
+                        - script.execute: modem_power_on
+
+script:
+  # Press PWRKEY (200 ms, as the Freematics library does), let the module boot,
+  # and only then let ESPHome's modem component talk to it: its recovery bytes
+  # (a "+++" escape, CMUX close frames) reaching a module that is still booting
+  # leave it silent until its power is cut (docs/plan.md, 2026-11-20). A
+  # short press doesn't switch off a module that's already on. Every third try
+  # first holds the key 2.5 s, which switches a stuck module off (as the
+  # library's end() does), so the next press starts it afresh.
+  # Wi-Fi first sets lte_blocked while Wi-Fi is up: then the module isn't
+  # started, or the modem component isn't enabled.
+  - id: modem_power_on
+    mode: single
+    then:
+      - wait_until:
+          condition:
+            lambda: return id(lte_blocked) || freematics_link::on_wifi();
+          timeout: 15s                   # at home on Wi-Fi the module isn't started at all
+      - if:
+          condition:
+            lambda: return freematics_link::on_wifi() && !id(cell_supervisor).waiting_first_registration();
+          then:
+            - globals.set: { id: lte_blocked, value: "true" }
+            - logger.log: { format: "Cellular: Wi-Fi is up; the module stays off", tag: cellular, level: INFO }
+      - repeat:
+          count: 6
+          then:
+            - if:
+                condition:
+                  lambda: return !id(cell_supervisor).answered() && !id(lte_blocked);
+                then:
+                  - if:
+                      condition:
+                        lambda: return iteration % 3 == 2;
+                      then:
+                        - logger.log: { format: "Cellular: no answer; holding PWRKEY 2.5 s to switch the module off", tag: cellular, level: DEBUG }
+                        - modem.disable:
+                        - output.turn_on: modem_pwrkey
+                        - delay: 2500ms
+                        - output.turn_off: modem_pwrkey
+                        - delay: 5s
+                  - logger.log: { format: "Cellular: pressing PWRKEY", tag: cellular, level: DEBUG }
+                  - output.turn_on: modem_pwrkey
+                  - delay: 200ms
+                  - output.turn_off: modem_pwrkey
+                  - delay: 8s                   # before ESPHome's modem component talks to it
+                  - if:
+                      condition:
+                        lambda: return !id(lte_blocked);
+                      then:
+                        - modem.enable:
+                  - delay: 10s                         # for it to answer before the next try
+
+globals:
+  - id: lte_blocked              # set by Wi-Fi first while Wi-Fi is up
+    type: bool
+    initial_value: "false"
+  - id: cell_wifi_was_up         # Wi-Fi was up at the last look (Wi-Fi first)
+    type: bool
+    initial_value: "false"
+  - id: cell_wifi_down_ms        # millis() when Wi-Fi went down; 0: not since the start
+    type: uint32_t
+    initial_value: "0"
+
+sensor:
+  - platform: modem
+    rssi:
+      id: cell_signal                  # dBm while cellular is on (AT+CSQ: answered by the module, no data)
+      internal: true
+  # Shown only in the native API configuration (packages/uplink-home-assistant.yaml)
+  - platform: copy
+    source_id: cell_signal
+    name: Cellular RSSI
+    internal: ${ api_entities_internal | default(true) }
+    filters:
+      - or:
+          - throttle: 15min
+          - delta: 4
+  # The cellular data counted on the dongle since its power-on: Home
+  # Assistant's statistics, or a Utility Meter helper, give it per day or month
+  - platform: modem_supervisor
+    data_used:
+      name: Cellular data
+      internal: ${ api_entities_internal | default(true) }
+      filters:
+        - or:
+            - throttle: 15min
+            - delta: 10
+
+binary_sensor:
+  - platform: template
+    name: Cellular connected
+    internal: ${ api_entities_internal | default(true) }
+    device_class: connectivity
+    lambda: return id(cell).is_connected();
+
+button:
+  # The answer appears in the device log (native API configuration only)
+  - platform: template
+    name: "Modem: serving cell (AT+CPSI?)"
+    internal: ${ api_entities_internal | default(true) }
+    entity_category: diagnostic
+    on_press:
+      - modem.send_at: "AT+CPSI?"
+
+# The signal rides along with trip starts, stops and heartbeats.
+trip_tracker:
+  signal: cell_signal

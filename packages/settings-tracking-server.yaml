@@ -1,0 +1,37 @@
+# Optional: the tracking server uplink's settings as entities on the ESPHome
+# device, for Home Assistant through the native API (while the dongle is on
+# Wi-Fi): a "Tracking device ID" text entity shows the identifier in use and
+# changes it without building the firmware again, keeping it through restarts
+# and sleep; cleared, the device goes back to tracking_device_id (or the
+# dongle's own ID). Adds about 3.5 KB of flash and 176 bytes of RAM; without
+# it, tracking_device_id sets the identifier.
+#
+# Needs uplink-tracking-server.yaml.
+
+text:
+  - platform: template
+    id: tracking_device_id_entity
+    name: Tracking device ID
+    icon: mdi:identifier
+    entity_category: config
+    mode: text                        # shown, like a hostname (the log has it only at VERBOSE)
+    max_length: 32
+    pattern: "[ -~]{0,32}"            # printable ASCII; empty: tracking_device_id or the dongle's own
+    optimistic: true
+    restore_value: true               # kept in flash, written only when it changes
+    initial_value: ""
+    on_value:
+      # Cleared, or not a valid identifier: show the one in use instead.
+      - lambda: |-
+          id(tracking).set_device_id(x);
+          if (x != id(tracking).device_id())
+            id(tracking_device_id_entity).publish_state(id(tracking).device_id());
+
+esphome:
+  on_boot:
+    # Nothing set from Home Assistant (or cleared): show the configured one.
+    - priority: -100
+      then:
+        - lambda: |-
+            if (id(tracking_device_id_entity).state.empty())
+              id(tracking_device_id_entity).publish_state(id(tracking).device_id());

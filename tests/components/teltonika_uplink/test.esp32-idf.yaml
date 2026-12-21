@@ -1,0 +1,55 @@
+# ESPHome-style component test: every option and automation of
+# teltonika_uplink (and the tracker_uplink core it loads), compiled for an
+# ESP32 with ESP-IDF. CI builds it alongside the examples.
+esphome:
+  name: test-teltonika-uplink
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+wifi:
+  ssid: MySSID
+  password: password1
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [trip_tracker, tracker_uplink, teltonika_uplink]
+
+trip_tracker:
+  id: trips
+
+teltonika_uplink:
+  - id: tracking
+    host: traccar.example.com
+    port: 5027
+    device_id: test-device
+    server_name: Traccar
+    send_interval: 30s
+    ack_timeout: 10s
+    max_queue: 100
+    batch_max: 20
+    moving_interval: 5s
+    turn_angle: 45
+    min_turn_interval: 2s
+    heartbeat_interval: 30min
+    altitude: false
+
+  - id: tracking_codec8
+    trip_tracker_id: trips
+    codec: codec8
+    host: traccar.example.com
+    device_id: test-device
+
+interval:
+  - interval: 2s
+    then:
+      - tracker_uplink.flush: tracking
+      - lambda: |-
+          ESP_LOGD("test", "queued %u, sent %" PRIu32 " records in %" PRIu32 " bytes", (unsigned) id(tracking).queued(),
+                   id(tracking_codec8).records_sent(), id(tracking_codec8).bytes_sent());
