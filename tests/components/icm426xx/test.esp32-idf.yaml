@@ -1,0 +1,63 @@
+# ESPHome-style component test: every option and action of icm426xx,
+# compiled for an ESP32 with ESP-IDF. CI builds it alongside the examples.
+esphome:
+  name: test-icm426xx
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [icm426xx]
+
+i2c:
+  id: bus
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 400kHz
+
+motion:
+  - platform: icm426xx
+    id: imu
+    address: 0x68
+    motion_threshold: 80mg
+    motion_hold: 15s
+    update_interval: 1s
+    axis_map:
+      x: -y
+      y: x
+      z: z
+
+binary_sensor:
+  - platform: icm426xx
+    motion:
+      name: Motion
+  - platform: motion
+    type: moving
+    name: Moving
+
+sensor:
+  - platform: icm426xx
+    name: Temperature
+  - platform: motion
+    type: acceleration_x
+    name: Acceleration X
+  - platform: motion
+    type: gyroscope_z
+    name: Gyroscope Z
+
+interval:
+  - interval: 60s
+    then:
+      - icm426xx.arm_wake:
+          id: imu
+          threshold: 150mg
+      - icm426xx.arm_wake:
+          id: imu
+          threshold: !lambda "return id(imu).woke_by_motion() ? 0.0f : 0.15f;"

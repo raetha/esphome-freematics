@@ -1,0 +1,147 @@
+# Developing ESPHome Freematics
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `packages/freematics-oneplus-b.yaml` | The board package every device config pulls in; its `esphome: project: version` is the release version |
+| `packages/uplink-*.yaml` | One uplink package per configuration ([configurations.md](configurations.md)) |
+| `components/freematics_link/` | The co-processor link component (GNSS, battery voltage, version, a time source); `link_parse.h` is plain C++, tested on the host |
+| `components/modem_supervisor/` | When to restart the cellular module and when to leave it searching (a SIM's first registration), and the settings it's sent, around ESPHome's `modem` component; `supervisor.h` is plain C++, tested on the host |
+| `components/trip_tracker/` | One car's trips, decided once for every uplink; `trip.h` is plain C++, tested on the host |
+| `components/tracker_uplink/` | The core every uplink shares, with no configuration of its own: one server's sampling (`tracker.h`), its records (`record.h`) and queue (`backlog.h`), and the interface a transport implements (`transport.h`); a transport component extends its `UPLINK_SCHEMA` and calls `new_uplink()` |
+| `components/teltonika_uplink/` | An uplink to a tracking server (Traccar, say) in Teltonika's formats over UDP; `teltonika.h` is the codec |
+| `components/compact_gps_uplink/` | An uplink to Home Assistant's Compact GPS Tracker integration: compact batches to its webhook (ESP-IDF's HTTP client in a task of its own), and its requests (log upload and clear, restart, firmware updates); `compact.h` is the format |
+
+`record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
+| `components/icm426xx/` | The motion sensor, a platform of ESPHome's `motion` (`motion: - platform: icm426xx`: acceleration and rotation through `motion`'s sensors, axis map and calibration), with the chip's temperature, a movement binary sensor, every sample to listeners in `motion`'s axes, and wake-on-motion before deep sleep; `movement.h` is plain C++, tested on the host |
+| `components/crash_detection/` | Crashes (8 km/h within 150 ms) and rollovers from the motion sensor's samples, armed during trips; `crash.h` is plain C++, tested on the host |
+| `components/sd_card/`, `components/file_queue/`, `components/file_logger/` | Generic: the microSD card, a fixed-record file queue that survives resets, the log written to a file (read by an uploader) |
+| `examples/` | A complete device config per configuration, pasteable on its own: packages and components come from GitHub (`url:`, `github://`), never `!include`. CI builds each from the checkout instead (`scripts/localize.py`) with `examples/secrets.example.yaml` |
+| `docs/plan.md` | Status, decisions, phases and open questions: keep it current |
+| `docs/hardware.md`, `docs/networking.md` | Hardware facts and sources; Wi-Fi/LTE/WireGuard and data use |
+| `docs/backlog.md`, `docs/audits.md` | Ideas set aside; review records |
+| `scripts/release.py`, `scripts/markdown.py`, `scripts/localize.py`, `scripts/example_settings.py` | CI's changelog, version, test build and release-notes helpers; the Markdown line check; an example rewritten to use this checkout; the examples' list of optional settings |
+| `tests/` | Tests for the scripts and workflows, `test_freematics_link.py`, which checks the co-processor reply parsing, and `test_tracker_uplink.py`, which builds `tests/cpp/codec_cli.cpp` with the host's C++ compiler and checks the encoders against a mirror of Traccar's decoder and a copy of the Home Assistant integration's (`tests/compact.py`), the tracking filter and the record queue, and `test_icm426xx.py`, which checks the motion analysis (`tests/cpp/motion_cli.cpp`); `tests/components/` holds ESPHome-style component test configs |
+| `.clang-format`, `.clang-tidy` | ESPHome's C++ rules, copied from esphome/esphome |
+
+## Setup and testing
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest tests/
+ruff check scripts/ tests/ components/ && ruff format --check scripts/ tests/ components/
+clang-format --dry-run --Werror $(git ls-files 'components/*.h' 'components/*.cpp' 'tests/cpp/*.cpp')
+clang-tidy --quiet tests/cpp/tidy.cpp --header-filter='components/.*' -- -std=gnu++20 $(printf -- '-I %s ' components/*/)
+python3 scripts/markdown.py --check $(git ls-files '*.md')
+python3 scripts/release.py check
+python3 scripts/example_settings.py --check   # the examples list every package substitution (run without --check to rewrite them)
+python3 scripts/localize.py examples/tracking-server-and-ha.yaml build/local   # an example, using this checkout
+cp examples/secrets.example.yaml build/local/secrets.yaml   # build/ is git-ignored
+esphome config build/local/tracking-server-and-ha.yaml
+esphome compile build/local/tracking-server-and-ha.yaml              # first run downloads ESP-IDF (~1 GB)
+```
+
+Claude sessions can compile too: the owner let Espressif's and PlatformIO's download hosts through the session proxy. Lambdas are C++, so YAML with lambdas isn't done until a compile passes.
+
+Against a real Traccar server: download Traccar's platform-independent release (`traccar-other-<version>.zip` from its GitHub releases; it needs Java 17 or later), set `protocols.enable` to `teltonika` in `conf/traccar.xml`, start it with `java -jar tracker-server.jar conf/traccar.xml`, create a user while there is none (`POST /api/users` on port 8082; Traccar wants an email as its login, so a first try with another name turns registration off) and a device with the identifier `test` (`POST /api/devices`), then run `TRACCAR_UDP=127.0.0.1:5027 TRACCAR_API=http://<email, its @ as %40>:<password>@127.0.0.1:8082 pytest tests/test_traccar_server.py` (`TRACCAR_API` adds the check of the names Traccar gives codec 8's values; it sets the `test` device's model to FMB003).
+
+Testing on hardware follows [bench-tests.md](bench-tests.md), one thing per test: on the bench first (12 V into the OBD plug, a USB cable for logs), then in one car, then the other. Keep a backup of each dongle's stock flash.
+
+## Component checklist
+
+ESPHome has no quality scale like Home Assistant's. What it has are the [rules for components](https://developers.esphome.io/contributing/code/) in its developer docs, enforced by its CI, and a [layout for component tests](https://developers.esphome.io/architecture/ci/component_tests/). Every component here meets them, checked before it's merged:
+
+- [ ] **Style:** ESPHome's `.clang-format` and `.clang-tidy` (copied to the repository root; CI runs both, clang-tidy on the plain C++ headers through `tests/cpp/tidy.cpp`), and ruff for the Python. An `if`, `for` or `else` whose body is only a log call gets braces: below the build's log level the call compiles to nothing, and GCC warns of an empty body (the examples log at INFO, so `ESP_LOGD`, `ESP_LOGV` and `ESP_LOGCONFIG` all vanish).
+- [ ] **Python:** `DOMAIN` matching the folder name; `CONF_` constants for keys; optional settings optional, with defaults that match the docs; actions that take a bare ID where that's natural (`tracker_uplink.flush: traccar`).
+- [ ] **No blocking:** nothing in `setup()` or `loop()` waits longer than a few milliseconds; network lookups are asynchronous.
+- [ ] **No heap allocation after `setup()`:** queues and buffers are sized from the configuration and allocated once.
+- [ ] **Timing** from `App.get_loop_component_start_time()`, not `millis()`.
+- [ ] **Classes** `final` unless something derives from them; members `protected`, ending in `_`, used as `this->member_`.
+- [ ] **`dump_config()`** prints the configuration, nothing that changes at run time.
+- [ ] **Host tests** for the logic that doesn't need ESPHome (encoders, filters, queues), kept in plain headers with no ESPHome dependencies, built with g++ by `pytest` (`tests/cpp/`).
+- [ ] **A component test config,** `tests/components/<component>/test.esp32-idf.yaml`, using every option and automation; CI compiles it. A component that touches the network builds with Wi-Fi alone (the other component tests have no cellular) and without Wi-Fi, on cellular alone: `tests/components/compact_gps_uplink/test.cellular.esp32-idf.yaml` has no `wifi:` (code that needs Wi-Fi sits behind `USE_WIFI`; a network header that didn't went unnoticed until 2026-12-19, since every other configuration has Wi-Fi).
+- [ ] **Docs:** its options and behavior in the docs here, and a changelog line.
+- [ ] **Generic where it can be:** a component meant for other boards (see [plan.md](plan.md) → "Generic components") names no Freematics hardware or setting in its code, schema, defaults, log lines or test config; what this dongle needs goes in the board package. Comments may say what it's been tested on.
+- [ ] **For this project:** its data use weighed and written down, and nothing sent to the vehicle bus.
+
+## Vehicle safety
+
+The stock firmware triggered warnings on both cars, most likely through its OBD requests (detecting the protocol on the live bus, and asking every second). So by default nothing is sent to the vehicle bus: only commands the co-processor answers itself (`ATI`, `ATRV`, the GNSS commands; [hardware.md](hardware.md) lists them). The one exception is opt-in: `obd-read.yaml` asks for standard values with read-only requests (services 01, 03, 07 and 09), the bus found with one `0100` on each 500 kbit/s format, a few requests a second apart a minute into each trip and every 5 minutes, never on USB power ([vehicle-data.md](vehicle-data.md)). Never writes, clearing codes or manufacturer requests.
+
+## Changelog
+
+`CHANGELOG.md`'s `[Unreleased]` section is release notes for people using the package, not a development log.
+
+- **One line per paragraph or list item**, in every Markdown file: the renderer wraps it. CI checks it (`scripts/markdown.py --check`; without `--check` it joins the lines).
+- **Open with a summary**: a few sentences under the version heading saying why the release matters, before the first `###` section.
+- **Never edit an already-released section**; CI compares them with `main`'s.
+- **Describe the net difference for a user, not the journey**: something broken and fixed within one unreleased cycle gets no `Fixed` entry.
+- **Changes with no user-facing effect** (dependencies, tooling, CI) go under `### Internal`.
+- Sections are headed `## [X.Y.Z] - YYYY-MM-DD` ([Keep a Changelog](https://keepachangelog.com/)). Each released section is also its GitHub release's notes, and `[Unreleased]` is the current test build's.
+
+## Versioning
+
+Semantic versioning. Before 1.0.0, a change that makes existing device configs need editing (a renamed substitution, entity or id) is a minor bump; anything else a patch.
+
+**`dev` holds the expected next version** in the board package's `esphome: project: version`. When the first change after a release lands on `dev`, the version moves to what that change calls for; a later change that calls for more raises it. Changes users don't get (docs, CI, tooling) don't move it. The changelog stays `[Unreleased]` until the release pull request dates it. `DRAFT` at the root blocks the first release until the owner says it's ready; the release pull request deletes it.
+
+## Branches and releases
+
+| Branch | What goes there | What a push does |
+| --- | --- | --- |
+| `main` | Releases only: one squash-merged pull request per release. Never pushed to directly. | Releases the version if it has no tag yet (and there's no `DRAFT`); deletes test builds; resets `dev` (sync-dev). |
+| `dev` | Adopted work, and Dependabot's updates. `[Unreleased]` is kept current here. | Publishes a test build when `packages/` or `components/` changed. |
+| `try/<topic>` | Experiments that may be dropped. Branched from `dev`. | Nothing by itself: open a pull request into `dev` (never a draft) to run CI. |
+
+Adopted `try/` work is squash-merged into `dev`; ideas dropped for good get a line in [backlog.md](backlog.md).
+
+Day to day:
+
+1. Claude runs `dev`: small, safe changes are committed to it directly; anything else goes on a `try/<topic>` branch with a pull request into `dev`, which Claude squash-merges once CI is green. Either way the `[Unreleased]` line comes with the change and the checks above pass.
+2. The owner builds the test build (the package `ref` pinned to its tag, or `dev`) and tries it on the bench or in a car.
+3. `dev` stays releasable: a change that needs the owner's decision first waits on its `try/` branch until they've seen it.
+4. Each step updates [plan.md](plan.md): status, log, open questions.
+
+Releasing (the owner decides when):
+
+1. On a branch from `dev`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` with a fresh empty `[Unreleased]` above, check the package's version is `X.Y.Z`, update the compare links, and delete `DRAFT` for the first release. For the first release, also point the examples at `main` (`ref: main`, `@main`), which holds the latest release from then on. A review per [audits.md](audits.md) comes first.
+2. Open the release pull request into `main`, titled "ESPHome Freematics X.Y.Z", with the new changelog section as its body.
+3. Squash-merge it. CI tags `X.Y.Z` (no leading "v"), publishes the release with the changelog section as notes, deletes the test builds, and resets `dev` to `main`.
+
+No tags are pushed by hand. CI refuses a pull request into `main` whose version has no dated changelog section (a merge into `main` that releases nothing needs `dev` back on the released version).
+
+### What CI does
+
+`.github/workflows/build.yml`, on every push and pull request (and by hand from the Actions tab):
+
+- `scripts/release.py check`: `CHANGELOG.md` has `[Unreleased]`; into and on `main`, also a dated section for the package's version; released sections match `main`'s.
+- The Markdown line check, ruff, clang-format and clang-tidy, and `pytest tests/` (including the host build of the Traccar uplink's plain C++).
+- `esphome config` and `esphome compile` on every example, rewritten by `scripts/localize.py` to use the checkout rather than GitHub, and on every component test in `tests/components/`, with the ESP-IDF toolchain cached per ESPHome version.
+- `CI passed`: a gate job that passes only when every check above did, the one status check a `main` ruleset would require.
+
+Then, on `main`, the release and sync-dev jobs; on `dev`, the test build. Every checkout uses `persist-credentials: false` except sync-dev's, the one job that pushes. `tests/test_workflows.py` checks permissions on every job, actions pinned to commit SHAs, no `${{ }}` inside `run:` scripts, credentials dropped, and `CI passed` depending on every check job.
+
+The compile takes several minutes per example.
+
+### Test builds
+
+A push to `dev` that changes `packages/` or `components/` since the last test build publishes a GitHub pre-release tagged `<expected next version>-dev.<n>` (right after a release, `<next patch>-dev.<n>`), with the `[Unreleased]` section as notes and no assets: a device config pins it as its package `ref`. `<n>` counts test builds of that version. Older test builds are deleted. To publish one anyway, run the Build workflow by hand on `dev`.
+
+### Repository settings
+
+The owner sets these (sessions can't read most of them):
+
+- **Settings → Rules → Rulesets:** one for `main` (target the default branch), enforcement **Active**: no deletion, no force pushes, a pull request before merging, squash only, no required approvals, **Require status checks:** `CI passed`; **Require code scanning results:** CodeQL, if code scanning is set up.
+- **Settings → Branches:** a classic branch protection rule for `dev`: nothing required, deletions not allowed, **force pushes allowed** (sync-dev resets `dev` after a release).
+- **Settings → General → Pull Requests:** squash merging only; **Automatically delete head branches** on.
+- The default branch stays `main`.
+
+## Dependencies
+
+Dependabot proposes updates weekly into `dev` (`.github/dependabot.yml`): GitHub Actions (pinned to full commit SHAs, version in a comment) and the pins in `requirements-dev.txt`, including the ESPHome version CI builds with. Nothing here ships: device configs build with whatever ESPHome the owner runs, 2026.12.0 or later (the board package's `min_version`; raise it, the README and this pin together).
+
+## Audits
+
+A "full review" follows the checklist at the top of [audits.md](audits.md), and is recorded there.

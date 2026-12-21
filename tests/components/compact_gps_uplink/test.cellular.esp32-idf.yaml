@@ -1,0 +1,60 @@
+# ESPHome-style component test: the network-facing components with cellular
+# and no Wi-Fi at all (no `wifi:`), so code that only builds with Wi-Fi shows
+# up in CI. compact_gps_uplink with firmware updates and the log upload,
+# teltonika_uplink beside it, as a car tracker on a SIM alone would have them.
+esphome:
+  name: test-uplinks-cellular
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+modem:
+  id: cell
+  model: SIM7070
+  apn: internet
+  rx_pin: GPIO16
+  tx_pin: GPIO17
+
+spi:
+  id: sd_bus
+  clk_pin: GPIO18
+  miso_pin: GPIO19
+  mosi_pin: GPIO23
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [trip_tracker, tracker_uplink, compact_gps_uplink, teltonika_uplink, sd_card, file_logger]
+
+sd_card:
+  spi_id: sd_bus
+  cs_pin: GPIO5
+
+file_logger:
+  id: card_log
+  path: /sdcard/test.log
+
+trip_tracker:
+  id: trips
+
+ota:
+  - platform: esphome
+
+compact_gps_uplink:
+  - id: ha_uplink
+    transport_id: ha_compact
+    trip_tracker_id: trips
+    url: https://hooks.nabu.casa/test-webhook-id
+    log: card_log
+    firmware_key: "00112233445566778899aabbccddeeff"
+
+teltonika_uplink:
+  - id: tracking
+    trip_tracker_id: trips
+    host: traccar.example.com
+    device_id: test-device
