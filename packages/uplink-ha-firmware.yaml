@@ -28,11 +28,20 @@
 # relay (Home Assistant Link's remote access, or your own domain): the relay
 # can't carry a binary download. The integration finds it.
 #
-# Adds a few KB of flash and nothing to the memory held from boot.
+# The dongle gets the image's link only by proving it has the firmware key
+# the integration shows for it (the device's Configure in Home Assistant):
+# the image holds this build's secrets (Wi-Fi passwords, keys, the webhook
+# URL), so the webhook URL alone mustn't get it. Put the key in Device
+# Builder's Secrets, one per dongle, and name it in ha_firmware_key.
+#
+# Adds a few KB of flash and about 120 bytes of memory held from boot.
+
+substitutions:
+  # ha_firmware_key: !secret car1_firmware_key  # required with uplink-ha-firmware.yaml: the dongle's firmware key from the integration (its Configure), a secret for each dongle
 
 compact_gps_uplink:
   - id: !extend ha_uplink
-    firmware_updates: true
+    firmware_key: ${ha_firmware_key}
 
 globals:
   - id: firmware_tried_ms        # loop time of the last download that failed; 0: none

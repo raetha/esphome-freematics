@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "esphome/core/defines.h"
 
 #include <atomic>
@@ -190,6 +192,10 @@ class CompactGpsTransport final : public Transport {
   UpdateWanted update_wanted() const { return this->update_wanted_; }
   bool firmware_wanted() const { return this->update_wanted_ != UpdateWanted::NONE; }
   bool firmware_wifi_only() const { return this->update_wanted_ == UpdateWanted::WIFI_ONLY; }
+  /// The integration's firmware key for this device: the request for the
+  /// image's link proves it (HMAC-SHA256 of "?F <time>"), so the webhook URL
+  /// alone doesn't get the image, which holds this build's secrets.
+  void set_firmware_key(const std::array<uint8_t, 16> &key) { this->firmware_key_ = key; }
   bool fetch_offer();
   const FirmwareOffer *firmware_offer() const { return this->offer_.get(); }
   void drop_offer() { this->offer_.reset(); }
@@ -254,6 +260,10 @@ class CompactGpsTransport final : public Transport {
   std::unique_ptr<FirmwareOffer> offer_;
   UpdateWanted update_wanted_{UpdateWanted::NONE};
   bool offer_in_flight_{false};
+  std::array<uint8_t, 16> firmware_key_{};
+  uint32_t offer_refused_ms_{0};  // millis() when Home Assistant last refused the request; 0: never
+  // "?F <Unix time> <proof>": kept while it's posted (the poster sends from it)
+  char offer_request_[96]{};
   // The running image's ID, sent with the identity: the first 8 hex digits of
   // its ELF SHA-256, as many as ESP-IDF keeps by default
   char image_[9]{};

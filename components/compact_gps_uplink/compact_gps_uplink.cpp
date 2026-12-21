@@ -7,6 +7,10 @@
 #include <cstring>
 
 #include <esp_app_desc.h>
+#ifdef USE_COMPACT_GPS_FIRMWARE
+#include <ctime>
+#include "esphome/components/hmac_sha256/hmac_sha256.h"
+#endif
 
 #include "compact.h"
 #include "esphome/components/tracker_uplink/tracker.h"
@@ -207,8 +211,10 @@ void CompactGpsTransport::take_update_wanted_(uint8_t requests) {
   this->update_wanted_ = wanted;
 }
 
-// The request for the image's link: "?F", base64-encoded like every body.
-static constexpr uint8_t OFFER_REQUEST[] = {'?', 'F'};
+// Before this the clock isn't set (2025-01-01): the request's time would be refused
+static constexpr time_t CLOCK_SET = 1735689600;
+// A refused request (the key or the clock wrong) isn't repeated for this long
+static constexpr uint32_t OFFER_REFUSED_WAIT_MS = 30 * 60 * 1000;
 
 bool CompactGpsTransport::fetch_offer() {
   if (this->offer_in_flight_ || this->in_flight_ > 0 || this->update_wanted_ == UpdateWanted::NONE)
@@ -218,8 +224,24 @@ bool CompactGpsTransport::fetch_offer() {
   if (this->log_wanted_ || this->upload_.active || this->upload_.in_flight)
     return false;
 #endif
+  // The request for the image's link, base64-encoded like every body:
+  // "?F <Unix time> <proof>", the proof HMAC-SHA256 of "?F <time>" with the
+  // firmware key, so the key never travels and each request works once
+  if (this->offer_refused_ms_ != 0 && millis() - this->offer_refused_ms_ < OFFER_REFUSED_WAIT_MS)
+    return false;
+  time_t now = ::time(nullptr);
+  if (now < CLOCK_SET)
+    return false;
+  int len = snprintf(this->offer_request_, sizeof(this->offer_request_), "?F %lld", static_cast<long long>(now));
+  hmac_sha256::HmacSHA256 hmac;
+  hmac.init(this->firmware_key_.data(), this->firmware_key_.size());
+  hmac.add(this->offer_request_, len);
+  hmac.calculate();
+  this->offer_request_[len++] = ' ';
+  hmac.get_hex(this->offer_request_ + len);  // 64 hex digits and a terminator: fits
+  len += 64;
   bool local = this->use_local_();
-  if (!this->poster_.post(OFFER_REQUEST, sizeof(OFFER_REQUEST), local))
+  if (!this->poster_.post(reinterpret_cast<const uint8_t *>(this->offer_request_), len, local))
     return false;
   this->offer_in_flight_ = true;
   this->in_flight_local_ = local;
@@ -242,6 +264,11 @@ void CompactGpsTransport::poll_offer_() {
   if (status == 404) {
     // No image to offer any more (removed, or already installed)
     this->take_update_wanted_(0);
+  } else if (status == 403) {
+    ESP_LOGW(TAG, "Home Assistant refused the request for the firmware image: check that ha_firmware_key is "
+                  "the firmware key the integration shows (the device's Configure), and the clock; "
+                  "asking again in 30 minutes");
+    this->offer_refused_ms_ = millis() | 1;
   } else if (status < 200 || status >= 300) {
     ESP_LOGW(TAG, "Couldn't get the firmware image's link (%s)",
              status < 0 ? esp_err_to_name(this->poster_.last_error()) : LOG_STR_LITERAL("an HTTP error"));

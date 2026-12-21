@@ -6,6 +6,8 @@ a firmware update), which this component carries out.
 An uplink (tracker_uplink) with a Compact GPS transport.
 """
 
+import re
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import esp32, socket
@@ -23,11 +25,12 @@ from esphome.types import ConfigType
 DOMAIN = "compact_gps_uplink"
 CODEOWNERS = ["@raetha"]
 DEPENDENCIES = ["network", "trip_tracker"]
-AUTO_LOAD = ["tracker_uplink", "socket", "watchdog"]
+AUTO_LOAD = ["tracker_uplink", "socket", "watchdog", "hmac_sha256"]
 MULTI_CONF = True
 
 CONF_LOG = "log"
 CONF_FIRMWARE_UPDATES = "firmware_updates"
+CONF_FIRMWARE_KEY = "firmware_key"
 
 compact_gps_uplink_ns = cg.esphome_ns.namespace("compact_gps_uplink")
 CompactGpsTransport = compact_gps_uplink_ns.class_("CompactGpsTransport", Transport)
@@ -41,6 +44,17 @@ def _url(value: str) -> str:
     return value
 
 
+def _firmware_key(value: str) -> bytes:
+    """The integration's firmware key for this device: 32 hex digits."""
+    value = cv.string_strict(value).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{32}", value):
+        raise cv.Invalid(
+            "the firmware key is 32 hex digits, as the integration shows it "
+            "(the device's Configure)"
+        )
+    return bytes.fromhex(value)
+
+
 def _validate(config: ConfigType) -> ConfigType:
     if not CORE.is_esp32:
         raise cv.Invalid("compact_gps_uplink needs an ESP32")
@@ -50,8 +64,8 @@ def _validate(config: ConfigType) -> ConfigType:
 
 def _final_validate(config: ConfigType) -> ConfigType:
     # The installer uses ESPHome's native OTA inflater, compiled only with it
-    if config[CONF_FIRMWARE_UPDATES] and "ota/esphome" not in CORE.loaded_platforms:
-        raise cv.Invalid(f"'{CONF_FIRMWARE_UPDATES}' needs 'ota: - platform: esphome'")
+    if CONF_FIRMWARE_KEY in config and "ota/esphome" not in CORE.loaded_platforms:
+        raise cv.Invalid(f"'{CONF_FIRMWARE_KEY}' needs 'ota: - platform: esphome'")
     return config
 
 
@@ -66,8 +80,13 @@ CONFIG_SCHEMA = cv.All(
             # Upload this log (file_logger) when the integration asks, over
             # Wi-Fi only
             cv.Optional(CONF_LOG): cv.use_id(FileLogger),
-            # Install the firmware image the integration offers
-            cv.Optional(CONF_FIRMWARE_UPDATES, default=False): cv.boolean,
+            # Install the firmware image the integration offers, proving this
+            # key (the integration's, per device) to get its link
+            cv.Optional(CONF_FIRMWARE_KEY): _firmware_key,
+            cv.Optional(CONF_FIRMWARE_UPDATES): cv.invalid(
+                "'firmware_updates' is now 'firmware_key': the key the "
+                "integration shows for this device"
+            ),
         }
     ),
     _validate,
@@ -91,10 +110,15 @@ async def to_code(config: ConfigType) -> None:
     cg.add(transport.set_url(config[CONF_URL]))
     if CONF_LOG in config:
         cg.add(transport.set_file_logger(await cg.get_variable(config[CONF_LOG])))
-    if config[CONF_FIRMWARE_UPDATES]:
+    if (key := config.get(CONF_FIRMWARE_KEY)) is not None:
         # Sends the running image's ID and installs the image the integration
         # offers: only when asked for, as it costs flash and memory
         cg.add_define("USE_COMPACT_GPS_FIRMWARE")
+        cg.add(
+            transport.set_firmware_key(
+                cg.RawExpression("{" + ", ".join(f"0x{b:02x}" for b in key) + "}")
+            )
+        )
         # Installs with the native OTA's inflater and the OTA backend
         esphome_ota.enable_deflate()
     uplink = await new_uplink(config, transport)

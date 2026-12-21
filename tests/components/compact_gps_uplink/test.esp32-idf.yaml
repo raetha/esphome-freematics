@@ -39,7 +39,7 @@ file_logger:
 trip_tracker:
   id: trips
 
-# firmware_updates installs with the native OTA's inflater
+# firmware_key installs with the native OTA's inflater
 ota:
   - platform: esphome
 
@@ -49,7 +49,7 @@ compact_gps_uplink:
     trip_tracker_id: trips
     url: https://hooks.nabu.casa/test-webhook-id
     log: card_log
-    firmware_updates: true
+    firmware_key: "00112233445566778899aabbccddeeff"
     send_interval: 2min
     batch_max: 60
     on_keep_awake_request:

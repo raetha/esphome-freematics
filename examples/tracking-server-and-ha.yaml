@@ -104,6 +104,9 @@ substitutions:
   # crash_rollover_angle: "60"    # degrees of tilt from upright that count as a rollover; "0": no rollover detection (and no gyroscope)
   # crash_startup_delay: 15s      # nothing counts this long after power-up: the dongle being plugged in
   # crash_test_armed: "false"     # "true": armed outside trips too, for a bench test; never leave it on in a car
+
+  # uplink-ha-firmware.yaml: to use it, uncomment it under packages: below
+  # ha_firmware_key: !secret car1_firmware_key  # required with uplink-ha-firmware.yaml: the dongle's firmware key from the integration (its Configure), a secret for each dongle
   # End of the settings.
 
 packages:

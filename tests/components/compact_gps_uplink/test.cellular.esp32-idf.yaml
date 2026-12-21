@@ -51,7 +51,7 @@ compact_gps_uplink:
     trip_tracker_id: trips
     url: https://hooks.nabu.casa/test-webhook-id
     log: card_log
-    firmware_updates: true
+    firmware_key: "00112233445566778899aabbccddeeff"
 
 teltonika_uplink:
   - id: tracking
