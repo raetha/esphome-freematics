@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Internal
 
+- Checks on clang-format 23.1.5 and clang-tidy 23.1.7, ESPHome's own; PyYAML stays at ESPHome's exact pin (6.0.4), and Dependabot leaves it to ESPHome's updates.
 - The examples keep a setting they change in its package's section (`tracking-server-and-ha.yaml`'s `ha_moving_interval`), so every package's settings stay together.
 
 ## [0.1.0] - 2026-12-20

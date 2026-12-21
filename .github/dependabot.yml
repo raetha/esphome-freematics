@@ -11,3 +11,6 @@ updates:
     target-branch: "dev"
     schedule:
       interval: "weekly"
+    ignore:
+      # ESPHome pins PyYAML exactly: it moves with ESPHome's own updates
+      - dependency-name: "pyyaml"
