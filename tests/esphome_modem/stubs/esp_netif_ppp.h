@@ -1,0 +1,2 @@
+#pragma once
+constexpr int NETIF_PP_PHASE_OFFSET=0x100, NETIF_PPP_ERRORNONE=0;
