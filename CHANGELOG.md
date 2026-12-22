@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **Motion sensor:** `icm426xx` now has the options, defaults and supported chips of the driver offered to ESPHome, so moving to ESPHome's own will be easy: `accelerometer_range` (4G unless set; it was always 16G), `accelerometer_odr`, `gyroscope_range` and `gyroscope_odr`. The packages set 16G, so a configuration made from the examples needs no change. If yours has its own `motion:` entry for this sensor and uses crash detection, add `accelerometer_range: 16G` to it; ESPHome says so if it's missing.
+- **Motion sensor:** the ICM-42605 and ICM-42688-P are accepted too, untested. A sensor that's missing or not supported now shows as a failed component in the log.
+
+### Fixed
+
+- **Motion sensor:** when it stops answering, its last acceleration and rotation are no longer reported as if they were new.
+- **Motion sensor:** calibrating it in the first moments after a start could save an unusable calibration; it's now refused until there's a reading.
+
 ### Internal
 
 - Five more changes are ready to offer to ESPHome, for its Wi-Fi and modem components (`docs/esphome-requests/10-14-pr.md`), and `packages/esphome-pending.yaml` runs them on a dongle while ESPHome reviews them. It's for testing only.

@@ -1,10 +1,11 @@
-"""TDK ICM-426xx motion sensors (the ICM-42627 so far), on ESPHome's `motion`.
+"""TDK ICM-426xx motion sensors, on ESPHome's `motion`.
 
-`motion: - platform: icm426xx` gives acceleration and rotation to `motion`'s
-sensors through its axis map and calibration. On top of that, from the
-chip's 100 samples a second: a movement binary sensor, every sample to other
-components, and before deep sleep, icm426xx.arm_wake leaves it in low-power
-wake-on-motion.
+The class, options, defaults and supported chips are those of the `icm426xx`
+offered to ESPHome (docs/esphome-requests/07-09-pr.md), so a configuration
+that uses nothing else moves to it unchanged. Added here, from the chip's 100
+samples a second: a movement binary sensor, every sample to other components
+with the gyroscope on request, and before deep sleep, icm426xx.arm_wake
+leaves it in low-power wake-on-motion.
 """
 
 import esphome.codegen as cg
@@ -22,7 +23,9 @@ DOMAIN = "icm426xx"
 CONF_ICM426XX_ID = "icm426xx_id"
 
 icm426xx_ns = cg.esphome_ns.namespace("icm426xx")
-ICM426xx = icm426xx_ns.class_("ICM426xx", MotionComponent, i2c.I2CDevice)
+ICM426xxComponent = icm426xx_ns.class_(
+    "ICM426xxComponent", MotionComponent, i2c.I2CDevice
+)
 ArmWakeAction = icm426xx_ns.class_("ArmWakeAction", automation.Action)
 
 CONF_THRESHOLD = "threshold"
@@ -44,7 +47,7 @@ def g_value(value: object) -> float:
     ArmWakeAction,
     cv.Schema(
         {
-            cv.GenerateID(): cv.use_id(ICM426xx),
+            cv.GenerateID(): cv.use_id(ICM426xxComponent),
             # 0: no wake on motion, the accelerometer off
             cv.Required(CONF_THRESHOLD): cv.templatable(
                 cv.All(g_value, cv.Range(min=0.0, max=1.0))
