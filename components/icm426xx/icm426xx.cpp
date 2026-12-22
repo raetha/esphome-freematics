@@ -11,9 +11,10 @@ namespace esphome::icm426xx {
 
 ESPHOME_LOG_TAG(TAG, "icm426xx");
 
-// Register map (bank 0 unless noted): TDK's ICM-42627 datasheet.
-static constexpr uint8_t REG_TEMP_DATA1 = 0x1D;
+// Register map, bank 0 unless noted
+static constexpr uint8_t REG_DEVICE_CONFIG = 0x11;
 static constexpr uint8_t REG_FIFO_CONFIG = 0x16;
+static constexpr uint8_t REG_TEMP_DATA1 = 0x1D;
 static constexpr uint8_t REG_FIFO_COUNTH = 0x2E;
 static constexpr uint8_t REG_FIFO_DATA = 0x30;
 static constexpr uint8_t REG_INT_STATUS2 = 0x37;  // wake-on-motion flags, cleared by reading
@@ -29,10 +30,13 @@ static constexpr uint8_t REG_WHO_AM_I = 0x75;
 static constexpr uint8_t REG_BANK_SEL = 0x76;
 static constexpr uint8_t REG_ACCEL_WOM_X_THR = 0x4A;  // bank 4, then Y and Z
 
-static constexpr uint8_t WHO_AM_I_ICM42627 = 0x20;
+static constexpr uint8_t DEVICE_CONFIG_SOFT_RESET = 0x01;
+// Bit position of GYRO_FS_SEL and ACCEL_FS_SEL
+static constexpr uint8_t FS_SEL_SHIFT = 5;
+// Datasheet: degrees C = raw / 132.48 + 25
+static constexpr float TEMPERATURE_SENSITIVITY = 132.48f;
+static constexpr float TEMPERATURE_OFFSET = 25.0f;
 
-static constexpr float G_PER_LSB = 16.0f / 32768.0f;  // +-16 g
-static constexpr float DPS_PER_LSB = 1.0f / 16.4f;    // +-2000 degrees a second
 // FIFO packets: 1 (header, accel x/y/z, temperature) while the gyroscope is
 // off, 3 (header, accel, gyro, temperature, timestamp) while it's on.
 static constexpr size_t PACKET_ACCEL = 8;
@@ -48,27 +52,43 @@ static constexpr uint8_t SETTLE_SAMPLES = 25;
 static constexpr uint8_t GYRO_SETTLE_SAMPLES = 5;
 // An accelerometer axis this close to the end of its range has clipped.
 static constexpr int16_t CLIP_LSB = 32700;
+// Samples come every 10 ms; without one for this long, the last is no longer current.
+static constexpr uint32_t SAMPLE_TIMEOUT_MS = 500;
 
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
-bool ICM426xx::put_(uint8_t reg, uint8_t value) { return this->write_byte(reg, value); }
+bool ICM426xxComponent::put_(uint8_t reg, uint8_t value) { return this->write_byte(reg, value); }
 
-bool ICM426xx::detect_() {
-  uint8_t who = 0;
-  if (this->read_register(REG_WHO_AM_I, &who, 1) != i2c::ERROR_OK) {
-    ESP_LOGW(TAG, "No motion sensor at 0x%02X", this->address_);
-    return false;
+const LogString *chip_name_from_who_am_i(uint8_t who_am_i) {
+  switch (who_am_i) {
+    case ICM426XX_WHO_AM_I_ICM42605:
+      return LOG_STR("ICM-42605");
+    case ICM426XX_WHO_AM_I_ICM42627:
+      return LOG_STR("ICM-42627");
+    case ICM426XX_WHO_AM_I_ICM42688P:
+      return LOG_STR("ICM-42688-P");
+    default:
+      return nullptr;
   }
-  if (who != WHO_AM_I_ICM42627) {
-    ESP_LOGW(TAG, "Motion sensor with ID 0x%02X isn't supported yet", who);
+}
+
+bool ICM426xxComponent::detect_() {
+  // The chip stays powered through a restart, so it may still be on another bank
+  uint8_t who_am_i = 0;
+  if (!this->setup_check(this->put_(REG_BANK_SEL, 0) && this->read_byte(REG_WHO_AM_I, &who_am_i)))
+    return false;
+  this->chip_name_ = chip_name_from_who_am_i(who_am_i);
+  if (this->chip_name_ == nullptr) {
+    ESP_LOGE(TAG, "Unsupported WHO_AM_I 0x%02X", who_am_i);
+    this->mark_failed(LOG_STR("Wrong chip ID"));
     return false;
   }
   return true;
 }
 
-bool ICM426xx::woke_by_motion() {
+bool ICM426xxComponent::woke_by_motion() {
   uint8_t who = 0, status = 0;
-  if (this->read_register(REG_WHO_AM_I, &who, 1) != i2c::ERROR_OK || who != WHO_AM_I_ICM42627)
+  if (!this->read_byte(REG_WHO_AM_I, &who) || chip_name_from_who_am_i(who) == nullptr)
     return false;
   if (this->read_register(REG_INT_STATUS2, &status, 1) != i2c::ERROR_OK)
     return false;
@@ -76,7 +96,7 @@ bool ICM426xx::woke_by_motion() {
   return this->woke_moving_;
 }
 
-bool ICM426xx::gyro_wanted_() const {
+bool ICM426xxComponent::gyro_wanted_() const {
 #ifdef USE_MOTION_DATA_PUBLISHER
   // `motion`'s sensors don't say which axes they show: any keeps it on
   if (this->data_publisher_ != nullptr)
@@ -85,15 +105,11 @@ bool ICM426xx::gyro_wanted_() const {
   return this->gyro_requested_;
 }
 
-void ICM426xx::setup() {
+void ICM426xxComponent::setup() {
   motion::MotionComponent::setup();
   this->fifo_ = std::make_unique<uint8_t[]>(FIFO_READ);  // NOLINT(cppcoreguidelines-avoid-c-arrays)
-  this->present_ = this->detect_();
-  if (!this->present_) {
-    // Without it, trips start on GPS alone and USB power never sleeps.
-    this->disable_loop();
+  if (!this->detect_())
     return;
-  }
   this->analyzer_.configure(this->motion_g_);
 #ifdef USE_BINARY_SENSOR
   if (this->motion_sensor_ != nullptr)
@@ -104,12 +120,10 @@ void ICM426xx::setup() {
   // sensor as arm_wake() set it, still watching for motion.
 }
 
-bool ICM426xx::start_() {
+bool ICM426xxComponent::start_() {
   this->started_ = true;
   if (!this->stream_()) {
-    ESP_LOGW(TAG, "Couldn't set the motion sensor up");
-    this->present_ = false;
-    this->disable_loop();
+    this->mark_failed(LOG_STR("Couldn't set the motion sensor up"));
     return false;
   }
   if (this->woke_moving_)
@@ -117,12 +131,12 @@ bool ICM426xx::start_() {
   return true;
 }
 
-bool ICM426xx::stream_() {
+bool ICM426xxComponent::stream_() {
   bool ok = this->put_(REG_BANK_SEL, 0x00);
-  ok &= this->put_(REG_SMD_CONFIG, 0x00);  // wake-on-motion off
-  ok &= this->put_(REG_INT_SOURCE1, 0x00);
-  ok &= this->put_(REG_ACCEL_CONFIG0, 0x08);       // +-16 g, 100 Hz
-  ok &= this->put_(REG_GYRO_CONFIG0, 0x08);        // +-2000 degrees a second, 100 Hz
+  ok &= this->put_(REG_DEVICE_CONFIG, DEVICE_CONFIG_SOFT_RESET);  // wake-on-motion off, everything at its default
+  delay(2);                                                       // NOLINT: the datasheet's 1 ms, once at start
+  ok &= this->put_(REG_GYRO_CONFIG0, (this->gyro_range_ << FS_SEL_SHIFT) | this->gyro_odr_);
+  ok &= this->put_(REG_ACCEL_CONFIG0, (this->accel_range_ << FS_SEL_SHIFT) | this->accel_odr_);
   ok &= this->put_(REG_GYRO_ACCEL_CONFIG0, 0x00);  // filters at ODR/2: short jolts pass
   ok &= this->put_(REG_FIFO_CONFIG, 0x40);         // stream into the FIFO
   this->gyro_on_ = this->gyro_wanted_();
@@ -134,7 +148,7 @@ bool ICM426xx::stream_() {
   return ok;
 }
 
-bool ICM426xx::power_() {
+bool ICM426xxComponent::power_() {
   bool gyro = this->gyro_on_;
   bool ok = this->put_(REG_FIFO_CONFIG1, gyro ? 0x03 : 0x01);  // accelerometer (and gyroscope) samples into the FIFO
   // Low-noise mode for the accelerometer (and gyroscope), temperature on
@@ -146,18 +160,20 @@ bool ICM426xx::power_() {
   return ok;
 }
 
-void ICM426xx::dump_config() {
-  ESP_LOGCONFIG(TAG, "ICM-426xx motion sensor:");
+void ICM426xxComponent::dump_config() {
+  ESP_LOGCONFIG(TAG, "ICM-426xx:");
   LOG_I2C_DEVICE(this);
-  if (!this->present_) {
-    ESP_LOGCONFIG(TAG, "  Not found or not supported: trips start on GPS alone");
+  if (this->is_failed())
     return;
-  }
   ESP_LOGCONFIG(TAG,
-                "  Model: ICM-42627\n"
+                "  Chip: %s\n"
+                "  Accelerometer range: ±%ug\n"
+                "  Gyroscope range: ±%u°/s\n"
+                "  Data rate: 100 Hz\n"
                 "  Movement: %.2f g between samples, on for %" PRIu32 " s after\n"
                 "  Gyroscope: %s",
-                this->motion_g_, this->motion_hold_ms_ / 1000,
+                LOG_STR_ARG(this->chip_name_), 16u >> this->accel_range_, 2000u >> this->gyro_range_, this->motion_g_,
+                this->motion_hold_ms_ / 1000,
                 this->gyro_wanted_() ? LOG_STR_LITERAL("on") : LOG_STR_LITERAL("on while a listener wants it"));
   motion::MotionComponent::dump_config();
 #ifdef USE_BINARY_SENSOR
@@ -169,7 +185,7 @@ void ICM426xx::dump_config() {
 // ORed with 1 to tell it from "never", so it can be 1 ms past a now that is even.
 static uint32_t since(uint32_t now, uint32_t then) { return static_cast<int32_t>(now - then) > 0 ? now - then : 0; }
 
-void ICM426xx::moved_(uint32_t now) {
+void ICM426xxComponent::moved_(uint32_t now) {
   if (this->last_motion_ms_ == 0 || since(now, this->last_motion_ms_) >= 60000) {
     ESP_LOGV(TAG, "Moved");
   }
@@ -180,7 +196,7 @@ void ICM426xx::moved_(uint32_t now) {
 #endif
 }
 
-void ICM426xx::loop() {
+void ICM426xxComponent::loop() {
   if (!this->started_ && !this->start_())
     return;
   uint32_t now = now_ms();
@@ -206,9 +222,9 @@ void ICM426xx::loop() {
 
 static int16_t be16(const uint8_t *p) { return static_cast<int16_t>((p[0] << 8) | p[1]); }
 
-void ICM426xx::read_fifo_() {
+void ICM426xxComponent::read_fifo_() {
   uint8_t count_bytes[2];
-  if (this->read_register(REG_FIFO_COUNTH, count_bytes, 2) != i2c::ERROR_OK)
+  if (!this->status_comm_result(this->read_bytes(REG_FIFO_COUNTH, count_bytes, 2)))
     return;
   size_t count = (static_cast<size_t>(count_bytes[0]) << 8) | count_bytes[1];  // bytes, big-endian
   // Whole packets only; the gyroscope's switch can leave either size in the FIFO
@@ -216,9 +232,11 @@ void ICM426xx::read_fifo_() {
   count = std::min(count - count % packet, FIFO_READ);
   if (count == 0)
     return;
-  if (this->read_register(REG_FIFO_DATA, this->fifo_.get(), count) != i2c::ERROR_OK)
+  if (!this->status_comm_result(this->read_bytes(REG_FIFO_DATA, this->fifo_.get(), count)))
     return;
   uint32_t now = now_ms();
+  const float g_per_lsb = static_cast<float>(16u >> this->accel_range_) / 32768.0f;
+  const float dps_per_lsb = static_cast<float>(2000u >> this->gyro_range_) / 32768.0f;
   for (size_t i = 0; i + PACKET_ACCEL <= count;) {
     const uint8_t *p = this->fifo_.get() + i;
     uint8_t kind = p[0] & (HEADER_EMPTY | HEADER_ACCEL | HEADER_GYRO);
@@ -241,7 +259,8 @@ void ICM426xx::read_fifo_() {
     for (int16_t r : raw)
       clipped |= r >= CLIP_LSB || r <= -CLIP_LSB;
     // last_accel_ and last_gyro_ stay in the chip's axes: update() maps them
-    this->last_accel_ = {raw[0] * G_PER_LSB, raw[1] * G_PER_LSB, raw[2] * G_PER_LSB};
+    this->last_accel_ = {raw[0] * g_per_lsb, raw[1] * g_per_lsb, raw[2] * g_per_lsb};
+    this->last_sample_ms_ = now;
     if (this->analyzer_.add(this->last_accel_))
       this->moved_(now);
     bool has_gyro = false;
@@ -249,7 +268,7 @@ void ICM426xx::read_fifo_() {
       if (this->gyro_settle_ > 0) {
         this->gyro_settle_--;
       } else {
-        this->last_gyro_ = {be16(p + 7) * DPS_PER_LSB, be16(p + 9) * DPS_PER_LSB, be16(p + 11) * DPS_PER_LSB};
+        this->last_gyro_ = {be16(p + 7) * dps_per_lsb, be16(p + 9) * dps_per_lsb, be16(p + 11) * dps_per_lsb};
         has_gyro = true;
       }
     }
@@ -263,15 +282,21 @@ void ICM426xx::read_fifo_() {
   }
 }
 
-void ICM426xx::map_sample_(movement::Sample &out, const movement::Sample &in) const {
+void ICM426xxComponent::map_sample_(movement::Sample &out, const movement::Sample &in) const {
   const float chip[3] = {in.x, in.y, in.z};
   float mapped[3];
   this->map_axes_(mapped, chip);
   out = {mapped[0], mapped[1], mapped[2]};
 }
 
-bool ICM426xx::update_data(motion::MotionData &data) {
-  if (!this->streaming_)
+bool ICM426xxComponent::samples_current_() const {
+  // None yet after a start (of the gyroscope either), or the reads have been failing
+  return this->streaming_ && !std::isnan(this->last_accel_.x) && (!this->gyro_on_ || !std::isnan(this->last_gyro_.x)) &&
+         static_cast<int32_t>(now_ms() - this->last_sample_ms_) < static_cast<int32_t>(SAMPLE_TIMEOUT_MS);
+}
+
+bool ICM426xxComponent::update_data(motion::MotionData &data) {
+  if (!this->samples_current_())
     return false;
   // The latest sample of each, in the chip's axes (`motion` maps them)
   data.acceleration[motion::X_AXIS] = this->last_accel_.x;
@@ -282,14 +307,14 @@ bool ICM426xx::update_data(motion::MotionData &data) {
   data.angular_rate[motion::Z_AXIS] = this->last_gyro_.z;
 #ifdef USE_MOTION_TEMPERATURE_PUBLISHER
   uint8_t raw[2];
-  if (this->temperature_publisher_ != nullptr && this->read_register(REG_TEMP_DATA1, raw, 2) == i2c::ERROR_OK)
-    this->temperature_publisher_(static_cast<float>(be16(raw)) / 132.48f + 25.0f);
+  if (this->temperature_publisher_ != nullptr && this->status_comm_result(this->read_bytes(REG_TEMP_DATA1, raw, 2)))
+    this->temperature_publisher_(be16(raw) / TEMPERATURE_SENSITIVITY + TEMPERATURE_OFFSET);
 #endif
   return true;
 }
 
-void ICM426xx::arm_wake(float threshold_g) {
-  if (!this->present_) {
+void ICM426xxComponent::arm_wake(float threshold_g) {
+  if (!this->is_present()) {
     this->wake_state_ = WakeState::WAKE_STATE_FAILED;
     return;
   }

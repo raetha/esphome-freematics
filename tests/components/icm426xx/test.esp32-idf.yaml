@@ -26,6 +26,10 @@ motion:
   - platform: icm426xx
     id: imu
     address: 0x68
+    accelerometer_range: 8G
+    accelerometer_odr: 100HZ
+    gyroscope_range: 1000DPS
+    gyroscope_odr: 100HZ
     motion_threshold: 80mg
     motion_hold: 15s
     update_interval: 1s

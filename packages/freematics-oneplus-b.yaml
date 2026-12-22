@@ -38,7 +38,7 @@ esphome:
   friendly_name: ${friendly_name}
   project:
     name: raetha.esphome-freematics
-    version: "0.1.0"
+    version: "0.2.0"
   includes:
     - <esp_sntp.h>
   on_boot:
@@ -177,6 +177,7 @@ motion:
   - platform: icm426xx
     id: motion_sensor
     i2c_id: imu_bus
+    accelerometer_range: 16G         # a crash goes past the smaller ranges
     update_interval: 30s             # the chip's temperature; movement comes from every sample
     motion_threshold: ${motion_threshold}
 

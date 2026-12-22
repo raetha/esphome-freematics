@@ -6,13 +6,11 @@ from esphome.components.motion import (
 )
 from esphome.types import ConfigType
 
-from . import CONF_ICM426XX_ID, ICM426xx
+from . import CONF_ICM426XX_ID, ICM426xxComponent
 
 AUTO_LOAD = ["icm426xx"]
 
-CONFIG_SCHEMA = temperature_sensor_schema(
-    CONF_ICM426XX_ID, ICM426xx, accuracy_decimals=1
-)
+CONFIG_SCHEMA = temperature_sensor_schema(CONF_ICM426XX_ID, ICM426xxComponent)
 
 
 async def to_code(config: ConfigType) -> None:

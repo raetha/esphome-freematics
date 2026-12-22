@@ -19,7 +19,7 @@ namespace esphome::crash_detection {
 /// never in the first moments after power-up. The gyroscope is on while armed.
 class CrashDetection final : public Component {
  public:
-  explicit CrashDetection(icm426xx::ICM426xx *imu) : imu_(imu) {}
+  explicit CrashDetection(icm426xx::ICM426xxComponent *imu) : imu_(imu) {}
 
   void setup() override;
   void loop() override;
@@ -54,7 +54,7 @@ class CrashDetection final : public Component {
  protected:
   void on_sample_(const movement::Sample &accel, const movement::Sample *gyro, bool clipped);
 
-  icm426xx::ICM426xx *imu_;
+  icm426xx::ICM426xxComponent *imu_;
   CallbackManager<void(float, float)> crash_callbacks_;
   CallbackManager<void(float)> rollover_callbacks_;
 #ifdef USE_SENSOR

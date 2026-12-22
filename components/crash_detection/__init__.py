@@ -9,8 +9,10 @@ power-up. Not an emergency call system: see docs/crash-detection.md.
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
+import esphome.final_validate as fv
 from esphome import automation
 from esphome.components import icm426xx
+from esphome.components.const import CONF_ACCELEROMETER_RANGE
 from esphome.const import CONF_ID
 from esphome.types import ConfigType
 
@@ -51,7 +53,7 @@ def _degrees(value: object) -> float:
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(CrashDetection),
-        cv.GenerateID(CONF_IMU_ID): cv.use_id(icm426xx.ICM426xx),
+        cv.GenerateID(CONF_IMU_ID): cv.use_id(icm426xx.ICM426xxComponent),
         # The cars' recorders' trigger: 8 km/h within 150 ms
         cv.Optional(CONF_DELTA_V_THRESHOLD, default=8.0): cv.All(
             _speed_kmh, cv.Range(min=1.0, max=50.0)
@@ -72,6 +74,22 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_ON_ROLLOVER): automation.validate_automation({}),
     }
 ).extend(cv.COMPONENT_SCHEMA)
+
+
+def _final_validate(config: ConfigType) -> ConfigType:
+    """A crash goes past the smaller ranges, and would read low."""
+    full = fv.full_config.get()
+    imu = full.get_config_for_path(full.get_path_for_id(config[CONF_IMU_ID])[:-1])
+    if imu[CONF_ACCELEROMETER_RANGE] != "16G":
+        raise cv.Invalid(
+            "Crash detection needs the motion sensor's widest range: "
+            f"set '{CONF_ACCELEROMETER_RANGE}: 16G' on it",
+            path=[CONF_IMU_ID],
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 async def to_code(config: ConfigType) -> None:

@@ -23,6 +23,7 @@ i2c:
 motion:
   - platform: icm426xx
     id: imu
+    accelerometer_range: 16G
 
 crash_detection:
   id: crash
