@@ -1,0 +1,63 @@
+# For testing: this project's changes to ESPHome itself while ESPHome reviews
+# them (docs/esphome-requests/), so the cars run what the maintainers will
+# release, their adjustments included. Not for normal use: a release never
+# needs it, and it goes away as each change ships.
+#
+# The components come from this repository's esphome-pending branch: the newest
+# ESPHome release's own, with the changes listed in esphome-pending.json
+# applied (scripts/esphome_pending.py; CI rebuilds the branch when a change is
+# adjusted, and publishes it only once this configuration compiles).
+#
+# List it last among the packages (a later one's settings win). It needs
+# packages/network-cellular.yaml and packages/network-wifi.yaml, and the ESPHome
+# version the branch was made for (its README says which).
+#
+# What it takes over from this project's own code, to test ESPHome's version:
+# - The power key (01): the modem component presses it, so the board's own
+#   script only waits for Wi-Fi.
+# - Restarting a module that refuses to connect (12), instead of
+#   modem_supervisor's restart_after_syncs and restart_on_boot.
+# - Dialling again after a drop without registering again (13).
+# - Switching the module off before sleep (14): modem_supervisor uses it by
+#   itself when the modem component has it.
+# - Wi-Fi: network names marked as secret in the log (10), and access points
+#   that failed forgotten when Wi-Fi is switched off (11).
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/raetha/esphome-freematics
+      ref: esphome-pending
+    components: [modem, wifi]
+    refresh: 0s
+
+modem:
+  power_key: GPIO27                  # through a transistor: high while the key is held
+
+modem_supervisor:
+  restart_after_syncs: 0
+  restart_on_boot: false
+
+output:
+  - id: !remove modem_pwrkey
+
+script:
+  - id: !extend modem_power_on
+    then: !remove
+  - id: !extend modem_power_on
+    then:
+      - wait_until:
+          condition:
+            lambda: return id(lte_blocked) || freematics_link::on_wifi();
+          timeout: 15s                   # at home on Wi-Fi the module isn't started at all
+      - if:
+          condition:
+            lambda: return freematics_link::on_wifi() && !id(cell_supervisor).waiting_first_registration();
+          then:
+            - globals.set: { id: lte_blocked, value: "true" }
+            - logger.log: { format: "Cellular: Wi-Fi is up; the module stays off", tag: cellular, level: INFO }
+      - if:
+          condition:
+            lambda: return !id(lte_blocked);
+          then:
+            - modem.enable:

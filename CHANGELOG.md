@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Internal
 
+- Five more changes are ready to offer to ESPHome, for its Wi-Fi and modem components (`docs/esphome-requests/10-14-pr.md`), and `packages/esphome-pending.yaml` runs them on a dongle while ESPHome reviews them. It's for testing only.
+- The firmware download and `modem_supervisor` are ready for those changes to ship.
 - The motion sensor and compressed HTTP updates are ready to offer to ESPHome (`docs/esphome-requests/07-09-pr.md`), and the plan says what moving to ESPHome 2027.1's own SD card support takes.
 - README: Release, Build and License badges.
 

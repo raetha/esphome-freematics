@@ -1,0 +1,47 @@
+# Bench test for the two Wi-Fi pull requests (10-14-pr.md), on a Freematics ONE+ Model B
+# or any ESP32 board. Watch the log over USB: it never gets onto the network on purpose.
+substitutions:
+  wrong_password: not-the-password   # so every access point fails
+
+esphome:
+  name: wifi-test
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: VERBOSE
+  logs:
+    wifi: VERBOSE
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/raetha/esphome-freematics
+      ref: esphome-pending
+    components: [wifi]
+    refresh: 0s
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid        # a real network in range, with the wrong password
+      password: ${wrong_password}
+  reboot_timeout: 0s
+  # The hotspot's password is logged when the hotspot starts
+  ap:
+    ssid: wifi-test
+    password: hotspot-password
+    ap_timeout: 30s
+
+# Off and on again every 3 minutes, long enough for the access points to fail first
+interval:
+  - interval: 3min
+    startup_delay: 3min
+    then:
+      - logger.log: "TEST: switching Wi-Fi off and on"
+      - wifi.disable:
+      - delay: 5s
+      - wifi.enable:

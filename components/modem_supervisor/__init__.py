@@ -4,6 +4,7 @@ sends the module the settings it needs at every start."""
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
+from esphome import automation
 from esphome.components import modem
 from esphome.const import CONF_ID
 
@@ -45,7 +46,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(CONF_MODEM_ID): cv.use_id(modem.ModemComponent),
         # 3GPP's "reset the module" (TS 27.007 AT+CFUN, reset before setting)
         cv.Optional(CONF_RESTART_COMMAND, default="AT+CFUN=1,1"): _at_command,
-        # Sent by power_down() before deep sleep (SIM7600: AT+CPOF)
+        # Sent by power_down() before deep sleep (SIM7600: AT+CPOF); not used once
+        # the modem component has power_off(), which knows each model's own
         cv.Optional(CONF_POWER_DOWN_COMMAND, default="AT+CPOWD=1"): _at_command,
         cv.Optional(CONF_RESTART_ON_BOOT, default=True): cv.boolean,
         cv.Optional(CONF_RESTART_AFTER, default="15min"): _off_or_time,
@@ -70,6 +72,10 @@ async def to_code(config):
     await cg.register_component(var, config)
     # The modem component builds send_at() only when something uses it
     cg.add_define("USE_MODEM_SEND_AT")
+    # ESPHome's own way to switch the module off, once the modem component has it
+    # (docs/esphome-requests/10-14-pr.md, 14); until then, power_down_command
+    if "modem.power_off" in automation.ACTION_REGISTRY:
+        cg.add_define("USE_MODEM_POWER_OFF")
     # For packages that work with or without cellular (global_modem_supervisor)
     cg.add_define("USE_MODEM_SUPERVISOR")
     cg.add(var.set_modem(await cg.get_variable(config[CONF_MODEM_ID])))

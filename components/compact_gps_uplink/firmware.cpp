@@ -8,7 +8,12 @@
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
 
+#if __has_include("esphome/components/ota/ota_inflate.h")
+// Where a pull request for ESPHome moves it (docs/esphome-requests/07-09-pr.md, 08)
+#include "esphome/components/ota/ota_inflate.h"
+#else
 #include "esphome/components/esphome/ota/ota_esphome_inflate.h"
+#endif
 #include "esphome/components/ota/ota_backend_factory.h"
 #include "esphome/components/watchdog/watchdog.h"
 #include "esphome/core/application.h"

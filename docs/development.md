@@ -21,7 +21,7 @@
 | `docs/plan.md` | Status, decisions, phases and open questions: keep it current |
 | `docs/hardware.md`, `docs/networking.md` | Hardware facts and sources; Wi-Fi/LTE/WireGuard and data use |
 | `docs/backlog.md`, `docs/audits.md` | Ideas set aside; review records |
-| `scripts/release.py`, `scripts/markdown.py`, `scripts/localize.py`, `scripts/example_settings.py` | CI's changelog, version, test build and release-notes helpers; the Markdown line check; an example rewritten to use this checkout; the examples' list of optional settings |
+| `scripts/release.py`, `scripts/markdown.py`, `scripts/localize.py`, `scripts/example_settings.py`, `scripts/esphome_pending.py` | CI's changelog, version, test build and release-notes helpers; the Markdown line check; an example rewritten to use this checkout; the examples' list of optional settings; ESPHome's components with this project's pending changes |
 | `tests/` | Tests for the scripts and workflows, `test_freematics_link.py`, which checks the co-processor reply parsing, and `test_tracker_uplink.py`, which builds `tests/cpp/codec_cli.cpp` with the host's C++ compiler and checks the encoders against a mirror of Traccar's decoder and a copy of the Home Assistant integration's (`tests/compact.py`), the tracking filter and the record queue, and `test_icm426xx.py`, which checks the motion analysis (`tests/cpp/motion_cli.cpp`); `tests/components/` holds ESPHome-style component test configs |
 | `.clang-format`, `.clang-tidy` | ESPHome's C++ rules, copied from esphome/esphome |
 
@@ -137,6 +137,19 @@ The owner sets these (sessions can't read most of them):
 - **Settings → Branches:** a classic branch protection rule for `dev`: nothing required, deletions not allowed, **force pushes allowed** (sync-dev resets `dev` after a release).
 - **Settings → General → Pull Requests:** squash merging only; **Automatically delete head branches** on.
 - The default branch stays `main`.
+
+## Dev builds on pending changes
+
+While ESPHome reviews this project's pull requests, the cars run their code, so what the maintainers change is tested by normal use before it's released:
+
+1. `esphome-pending.json` lists each change: its branch on `raetha/esphome`, the component it changes and its pull request's number once it's open. The maintainers push their adjustments to that same branch.
+2. `scripts/esphome_pending.py` takes the newest released ESPHome's own copy of each component and applies the branches' changes to it, in the list's order. So a device needs nothing but the released ESPHome.
+3. The **ESPHome pending changes** workflow does that every day, on a push to `dev` that changes the list, and by hand. When something changed, it compiles the owner's configuration with it, then replaces the `esphome-pending` branch. If a change no longer applies or compile fails, the branch stays as it was and the run fails: rebase the branch on `raetha/esphome`. GitHub runs the schedule and the button only once the workflow is on `main`.
+4. `packages/esphome-pending.yaml`, last in a device's list of packages, uses that branch and hands over to ESPHome what this project does itself today. It's for testing: it's in no example, and a release never needs it.
+
+When a change ships, take it out of the list, raise the minimum ESPHome version, and move what the package does for it into the package it belongs to. An empty list removes the package, the workflow and the branch.
+
+Only what builds on the released ESPHome goes in. The motion sensor (07) isn't in it, since this project's own version does more than the one offered, and neither are 08 and 09: the dongles' own installer doesn't use `http_request`, and it already finds the decoder in its new place.
 
 ## Dependencies
 

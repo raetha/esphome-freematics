@@ -22,6 +22,10 @@ writes <example>-wifi-only.yaml and <example>-cellular-only.yaml: the example as
 (without its optional packages, which the optional build covers), with
 packages/network-cellular.yaml left out, and with packages/network-wifi.yaml
 and the device config's wifi: block left out, so CI builds each network alone.
+
+With --pending=<dir> it writes only <example>-pending.yaml: the example with its
+optional packages and packages/esphome-pending.yaml, whose ESPHome components come
+from <dir>/components (scripts/esphome_pending.py), not from the published branch.
 """
 
 from __future__ import annotations
@@ -148,7 +152,32 @@ def without(text: str, package: str) -> str:
     return "\n".join(out) + "\n"
 
 
+PENDING = "packages/esphome-pending.yaml"
+_PENDING_SOURCE = re.compile(r"^      type: git\n(?:      \S.*\n)+", re.MULTILINE)
+
+
+def with_pending(text: str, components: Path, outdir: Path, root: Path = ROOT) -> str:
+    """The config with its optional packages and ESPHome's pending changes."""
+    package = (root / PENDING).read_text(encoding="utf-8")
+    local, found = _PENDING_SOURCE.subn(
+        f"      type: local\n      path: {components}\n", package
+    )
+    if found != 1:
+        raise ValueError(f"{PENDING}: its external_components source has changed")
+    copy = outdir / "esphome-pending-local.yaml"
+    copy.write_text(local, encoding="utf-8")
+    # Last, as the owner lists it: a later package's settings win
+    package_line = re.compile(r"(^packages:\n(?:  \S.*\n)+)", re.MULTILINE)
+    return package_line.sub(
+        lambda m: f"{m.group(1)}  esphome-pending: !include {copy.name}\n",
+        localize(text, root, optional=True),
+        count=1,
+    )
+
+
 def main(argv: list[str]) -> int:
+    pending = next((a[10:] for a in argv if a.startswith("--pending=")), None)
+    argv = [a for a in argv if not a.startswith("--pending=")]
     optional = "--optional" in argv
     networks = "--networks" in argv
     argv = [a for a in argv if a not in ("--optional", "--networks")]
@@ -158,6 +187,12 @@ def main(argv: list[str]) -> int:
     src, outdir = Path(argv[0]), Path(argv[1])
     outdir.mkdir(parents=True, exist_ok=True)
     text = src.read_text(encoding="utf-8")
+    if pending is not None:
+        out = outdir / f"{src.stem}-pending.yaml"
+        components = Path(pending).resolve() / "components"
+        out.write_text(with_pending(text, components, outdir), encoding="utf-8")
+        print(out)
+        return 0
     (outdir / src.name).write_text(localize(text), encoding="utf-8")
     print(outdir / src.name)
     if optional and has_optional(text):

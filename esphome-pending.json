@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {"request": "01", "branch": "modem-power-key", "component": "modem", "pr": 23697},
+    {"request": "12", "branch": "modem-restart-refused-ppp", "component": "modem", "pr": null},
+    {"request": "13", "branch": "modem-redial", "component": "modem", "pr": null},
+    {"request": "14", "branch": "modem-power-off", "component": "modem", "pr": null},
+    {"request": "10", "branch": "wifi-log-secrets", "component": "wifi", "pr": null},
+    {"request": "11", "branch": "wifi-clear-penalties", "component": "wifi", "pr": null}
+  ]
+}
