@@ -1,0 +1,107 @@
+name: ESPHome pending changes
+
+# Rebuilds the esphome-pending branch, which packages/esphome-pending.yaml uses: the
+# newest ESPHome release's components with this project's changes that ESPHome is still
+# reviewing (esphome-pending.json, scripts/esphome_pending.py). Maintainers push their
+# adjustments to the same branches of raetha/esphome, so a daily run picks them up. It
+# publishes only when something changed and the owner's configuration compiles with it.
+#
+# GitHub runs the schedule from main's copy of this file; a push to dev that changes the
+# list or the script runs it at once.
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - esphome-pending.json
+      - scripts/esphome_pending.py
+      - packages/esphome-pending.yaml
+      - .github/workflows/esphome-pending.yml
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esphome-pending
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Patch and compile
+    runs-on: ubuntu-24.04
+    # Compiles code from another repository, so it can't write to this one
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+      digest: ${{ steps.compare.outputs.digest }}
+    steps:
+      # The list and the script from dev, whatever started the run
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Apply the pending changes to the newest ESPHome release
+        run: python3 scripts/esphome_pending.py build/pending
+
+      - name: Compare with what is published
+        id: compare
+        run: |
+          mkdir -p build/published
+          if git fetch -q --depth 1 origin esphome-pending; then
+            git archive FETCH_HEAD | tar -x -C build/published
+          fi
+          echo "digest=$(cd build/pending && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+          if diff -r build/published build/pending > /dev/null; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing changed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            cat build/pending/README.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Compile the owner's configuration with it
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          pip install -q "esphome==$(python3 scripts/esphome_pending.py --release build/pending)"
+          python3 scripts/localize.py --pending=build/pending examples/tracking-server-and-ha.yaml build/local
+          cp examples/secrets.example.yaml build/local/secrets.yaml
+          esphome compile build/local/tracking-server-and-ha-pending.yaml
+
+  publish:
+    name: Publish the branch
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+
+      # Made again rather than handed over; the same files as the ones that compiled, or it stops.
+      # One commit with no history: the branch is replaced whole each time.
+      - name: Make it again and push it
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          python3 scripts/esphome_pending.py build/pending
+          cd build/pending
+          [ "$(find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-64)" = "$DIGEST" ]
+          git init -q -b esphome-pending
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "ESPHome components with pending changes"
+          cd ../..
+          git fetch -q build/pending esphome-pending
+          git push --force origin FETCH_HEAD:refs/heads/esphome-pending

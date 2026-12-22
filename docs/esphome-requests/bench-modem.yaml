@@ -1,0 +1,65 @@
+# Bench test for the modem.power_off pull request (10-14-pr.md, 14), on a Freematics ONE+
+# Model B with its SIM in. No coverage needed: the module only has to answer.
+esphome:
+  name: modem-test
+  on_boot:
+    - priority: -100
+      then:
+        - delay: 60s
+        - logger.log: "TEST: power_off while searching or connected"
+        - script.execute: switch_off
+        - delay: 60s
+        - logger.log: "TEST: enable (the power key should switch it on again)"
+        - modem.enable:
+        - delay: 60s
+        - logger.log: "TEST: disable, then power_off"
+        - modem.disable:
+        - delay: 20s
+        - script.execute: switch_off
+        - delay: 30s
+        - logger.log: "TEST: power_off again, with the module already off"
+        - script.execute: switch_off
+        - delay: 30s
+        - logger.log: "TEST: done"
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/raetha/esphome-freematics
+      ref: esphome-pending
+    components: [modem]
+    refresh: 0s
+
+modem:
+  model: SIM7070
+  apn: hologram
+  rx_pin: GPIO35
+  tx_pin: GPIO2
+  power_key: GPIO27
+  reboot_timeout: 0s
+
+script:
+  - id: switch_off
+    then:
+      - modem.power_off:
+      - wait_until:
+          condition:
+            not:
+              modem.enabled:
+          timeout: 30s
+      - if:
+          condition:
+            modem.enabled:
+          then:
+            - logger.log: { format: "TEST: still enabled after 30 s", level: ERROR }
+          else:
+            - logger.log: "TEST: modem.enabled is false; ready for deep sleep"

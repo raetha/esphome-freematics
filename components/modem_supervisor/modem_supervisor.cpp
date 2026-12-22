@@ -183,11 +183,16 @@ void ModemSupervisor::dump_config() {
 void ModemSupervisor::power_down() {
   if (!this->logic_.answered())
     return;
+#ifdef USE_MODEM_POWER_OFF
+  this->modem_->power_off();
+  carry_module_on(false);
+#else
   this->modem_->disable();
   this->set_timeout(POWER_DOWN_ID, 5000, [this]() {
     this->modem_->send_at(this->power_down_command_);
     carry_module_on(false);
   });
+#endif
 }
 
 void ModemSupervisor::loop() {
