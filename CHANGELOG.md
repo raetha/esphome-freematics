@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Internal
+
+- README: Release, Build and License badges.
+
 ## [0.1.0] - 2026-12-21
 
 First release of ESPHome for Freematics: open firmware for the [Freematics ONE+ Model B](https://freematics.com/pages/products/freematics-one-plus) OBD-II dongle, built with [ESPHome](https://esphome.io), in place of Freematics' stock firmware. Plugged into a car, it tracks each trip by GPS and reports it over cellular (LTE-M) or Wi-Fi to a tracking server such as [Traccar](https://www.traccar.org), to Home Assistant through the [Compact GPS Tracker integration](https://github.com/raetha/ha-compact-gps-tracker), or to both, using as little cellular data as it can for a pay-as-you-go SIM.
