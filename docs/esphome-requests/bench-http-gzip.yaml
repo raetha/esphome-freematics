@@ -1,0 +1,55 @@
+# Bench test for the two update pull requests, on a Freematics ONE+ Model B.
+# Needs ESPHome from the branch itself (07-09-pr.md), not the released one.
+substitutions:
+  server: http://192.168.1.10:8000   # the computer that serves the two files
+  build: "1"                         # raise it for the second build, to tell the images apart
+
+esphome:
+  name: gzip-update-test
+  project:
+    name: raetha.gzip-update-test
+    version: ${build}
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+api:
+
+http_request:
+  verify_ssl: false
+
+ota:
+  - platform: esphome
+  - platform: http_request
+    id: http_ota
+
+button:
+  - platform: template
+    name: Update plain
+    on_press:
+      - ota.http_request.flash:
+          url: ${server}/firmware.ota.bin
+          md5_url: ${server}/firmware.ota.bin.md5
+  - platform: template
+    name: Update gzip
+    on_press:
+      - ota.http_request.flash:
+          url: ${server}/firmware.ota.bin.gz
+          md5_url: ${server}/firmware.ota.bin.gz.md5
+  - platform: template
+    name: Update gzip with the wrong MD5
+    on_press:
+      - ota.http_request.flash:
+          url: ${server}/firmware.ota.bin.gz
+          md5_url: ${server}/firmware.ota.bin.md5
