@@ -4,7 +4,7 @@ ESPHome wants the results of a hardware test as a comment on the open pull reque
 
 ## 07: icm426xx
 
-Filled in from the owner's runs of 2026-12-23; ready to post as it is, once the pull request is open.
+Filled in from the owner's runs of 2026-12-23; ready to post on [esphome/esphome#24698](https://github.com/esphome/esphome/pull/24698).
 
 > **Hardware test**
 >
