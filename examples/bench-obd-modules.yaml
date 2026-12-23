@@ -3,14 +3,18 @@
 # standard questions three times, each time with the co-processor passing on a
 # different set of CAN IDs, and logs every answer with its module's address.
 #
+# Then it asks once for values we may add (docs/backlog.md): outside
+# temperature, hybrid system data, run time and fuel rate.
+#
 # This one does ask the car: "0101" (check engine light and fault count) and
 # "03" (stored fault codes), the requests the normal configuration sends with
-# obd-read.yaml and any scan tool sends. Six requests, once per power-up, 3 s
-# apart, then nothing more. Nothing is written and no code is cleared.
+# obd-read.yaml and any scan tool sends, and "0146", "019A", "011F" and "015E" (current values).
+# Ten requests, once per power-up, 3 s apart, then nothing more. Nothing is written and no code is cleared.
 #
 #   Round 1: as the normal configuration asks (the co-processor's own filter)
 #   Round 2: ATCF 18DAF100, ATCM 1FFFFF00 (every module's answer to a tester)
 #   Round 3: ATCF 0, ATCM 0 (everything)
+#   Values: after ATZ again, so on the co-processor's own filter
 #
 # The filters are settings in the co-processor: nothing about them reaches the
 # car. Whether they apply to requests at all is what this finds out.
@@ -20,7 +24,6 @@
 # and wait 5 minutes. It waits 3 minutes first, so the car's modules are all up
 # (docs/vehicle-data.md). Then unplug it, switch the car off, put the normal
 # configuration back and send the card's log (/sdcard/obd-modules.log).
-# Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
 
 substitutions:
   name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs)
@@ -59,20 +62,6 @@ file_logger:
   level: DEBUG
   max_size: 1MB
 
-wifi:
-  networks:
-    - ssid: !secret wifi_ssid
-      password: !secret wifi_password
-  reboot_timeout: 0s
-
-api:
-  encryption:
-    key: !secret freematics_api_key
-  reboot_timeout: 0s
-
-ota:
-  - platform: esphome
-
 output:
   - platform: gpio
     id: coproc_reset              # held low to reset the co-processor
@@ -101,6 +90,8 @@ interval:
               {"0101\r", 3000}, {"03\r", 3000},
               {"ATCF 18DAF100\r", 1000}, {"ATCM 1FFFFF00\r", 1000}, {"0101\r", 3000}, {"03\r", 3000},
               {"ATCF 0\r", 1000}, {"ATCM 0\r", 1000}, {"0101\r", 3000}, {"03\r", 3000},
+              {"ATZ\r", 2000}, {"ATE0\r", 1000}, {"ATH1\r", 1000}, {"ATSP${can_format}\r", 1000},
+              {"0146\r", 3000}, {"019A\r", 3000}, {"011F\r", 3000}, {"015E\r", 3000},
           };
           static constexpr int STEP_COUNT = sizeof(STEPS) / sizeof(STEPS[0]);
           static constexpr uint32_t SETTLE_MS = 180000;
@@ -128,7 +119,7 @@ interval:
           if ((int32_t) (now - next) < 0 || step > STEP_COUNT)
             return;
           if (step == -2) {
-            ESP_LOGI("obd", "Waiting 3 minutes for the car's modules, then six requests");
+            ESP_LOGI("obd", "Waiting 3 minutes for the car's modules, then ten requests");
             id(coproc_reset).turn_off();
             next = now + 1000;
             step = -1;
@@ -156,6 +147,8 @@ interval:
             ESP_LOGI("obd", "Round 2: every module's answers (18DAF1xx)");
           if (step == 12)
             ESP_LOGI("obd", "Round 3: every ID");
+          if (step == 16)
+            ESP_LOGI("obd", "Values: outside temperature, hybrid system, run time, fuel rate");
           ESP_LOGI("obd", ">>> %.*s", (int) strlen(STEPS[step].command) - 1, STEPS[step].command);
           id(coproc).write_str(STEPS[step].command);
           next = now + STEPS[step].wait_ms;

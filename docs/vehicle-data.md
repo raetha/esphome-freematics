@@ -76,7 +76,7 @@ So the U0100 needs no manufacturer request: a plain `03` reads it, and our dongl
 | --- | --- | --- |
 | `1FFF0300` | The VIN, in three parts (first byte 1 to 3) | Certain: matches the `0902` answer |
 | `1FFF0155` | UTC time: byte 3 hours, 4 minutes, 6 seconds | Certain: in step with the log for the whole capture |
-| `1FFF0120` | Odometer in km: the low 17 bits or more of bytes 0 to 2 | Very likely: 102,044 km, against 101,091 km read by `01A6` on 12-07 |
+| `1FFF0120` | Odometer in km: the low 17 bits or more of bytes 0 to 2 | Certain: 102,044 km is the 63,407 miles on the dash that day (the owner) |
 | `1FFF014B` | Bytes 0 to 3: a count of tenths of a second, 3.7 years' worth | Certain that it counts; that it's since the car was built is a guess |
 | `1FFF0154` | Probably the position: nearly constant while parked, beside the time | A guess |
 | `1FFF0144`, `0200`, `0205`, `0148`, `0075`, `0220` | Change while parked; speed, movement or levels may be among them | Unknown: needs a drive |

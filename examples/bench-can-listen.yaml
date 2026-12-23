@@ -29,21 +29,19 @@
 # Keep the log private: the Volvo broadcasts its VIN (1FFF0300) and odometer,
 # and probably its position (1FFF0154).
 #
-# How to run it: install this on a dongle by USB (or over the air on Wi-Fi),
+# How to run it: install this on a dongle by USB,
 # plug the splitter into the car, this dongle and the scan tool into the
 # splitter, switch the car on and use the scan tool as usual. The log goes to
-# the SD card (/sdcard/can-listen.log), and to Device Builder if Wi-Fi reaches
-# the car. Unplug it afterwards: it doesn't sleep, so it would drain the
-# car's battery if left in. Then put the normal config back.
+# the SD card only (/sdcard/can-listen.log): no Wi-Fi is set up. Unplug it
+# afterwards: it doesn't sleep, so it would drain the car's battery if left in. Then put the normal config back.
 #
 # Two bus formats: the Volvo's standard requests and answers are on 29-bit IDs
 # (the default, "7"; heard on 2026-12-23). A scan that shows nothing here may
 # use 11-bit IDs: run it again with "6". Whether the co-processor hears both
 # formats on one setting isn't known.
-# Secrets it uses: wifi_ssid, wifi_password, freematics_api_key.
 
 substitutions:
-  name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs; install by USB, or over the air from an entry with this name)
+  name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs)
   can_format: "7"                 # ATSP: 7 29-bit IDs, 6 11-bit IDs (both 500 kbit/s; never another bit rate)
   broadcast_seconds: "5"          # a broadcast whose data changes is logged at most this often
 
@@ -180,21 +178,6 @@ file_logger:
   path: /sdcard/can-listen.log
   level: DEBUG
   max_size: 8MB
-
-wifi:
-  networks:
-    - ssid: !secret wifi_ssid
-      password: !secret wifi_password
-  power_save_mode: none           # keeps the log connection steady
-  reboot_timeout: 0s
-
-api:
-  encryption:
-    key: !secret freematics_api_key
-  reboot_timeout: 0s
-
-ota:
-  - platform: esphome
 
 output:
   - platform: gpio
