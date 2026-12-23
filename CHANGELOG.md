@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **`obd-read.yaml` now carries a warning: don't use it on a Volvo plug-in hybrid from model year 2022, and take it out of any car that shows a warning.** On a 2023 XC60 Recharge an ESC warning came on three times while it was asking the car for its values, twice with the car leaving Pure mode by itself. The cause isn't known yet. The package is off unless you added it.
+
 ### Internal
 
 - Two test configurations for reading a car: `bench-can-listen.yaml` now understands and keeps up with what the co-processor hears, and the new `bench-obd-modules.yaml` finds out why only two of the Volvo's modules are heard. The documentation says what the Volvo sends by itself.
