@@ -1,6 +1,6 @@
 ## Description
 
-Documents the new `icm426xx` motion platform (TDK ICM-42605, ICM-42627 and ICM-42688-P) and its temperature sensor. The page lists each supported chip with its `WHO_AM_I` value and whether it has been tested on hardware. Both index entries use a generated badge.
+Documents the new `icm426xx` motion platform (TDK ICM-42605, ICM-42627 and ICM-42688-P) and its temperature sensor. The page lists each supported chip with its `WHO_AM_I` value and whether it has been tested on hardware. Both index entries use the image the other motion sensors use.
 
 **Related issue (if applicable):** n/a
 
