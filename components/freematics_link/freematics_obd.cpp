@@ -306,10 +306,16 @@ void FreematicsLink::obd_send_next_() {
         this->send_(Command::OBD_HYBRID);
         return;
       case ObdStep::OBD_STEP_ODOMETER:
-        this->obd_pass_ = ObdStep::OBD_STEP_DONE;
+        this->obd_pass_ = ObdStep::OBD_STEP_OUTSIDE;
         if (this->odometer_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0xA6))
           continue;
         this->send_(Command::OBD_ODOMETER);
+        return;
+      case ObdStep::OBD_STEP_OUTSIDE:
+        this->obd_pass_ = ObdStep::OBD_STEP_DONE;
+        if (this->outside_temperature_ == nullptr || !::freematics::obd_pid_supported(lists, count, 0x46))
+          continue;
+        this->send_(Command::OBD_OUTSIDE);
         return;
       case ObdStep::OBD_STEP_COPROC_VOLTAGE:
         // First, as a car switched off answers 0 V and then 0 for its other
@@ -599,6 +605,17 @@ void FreematicsLink::obd_answer_(Command cmd, const char *reply) {
       float km = encode_uint32(d[0], d[1], d[2], d[3]) / 10.0f;
       ESP_LOGI(TAG, "OBD: odometer %.1f km", km);
       this->odometer_->publish_state(km);
+      break;
+    }
+    case Command::OBD_OUTSIDE: {
+      uint8_t len = 0;
+      const uint8_t *d = none ? nullptr : ::freematics::obd_pid_data(msgs, 0x46, &len);
+      // 0 (-40 degrees) is what a car just switched off answers: not a reading
+      if (d == nullptr || len < 1 || d[0] == 0)
+        break;
+      float celsius = d[0] - 40.0f;
+      ESP_LOGI(TAG, "OBD: outside temperature %.0f °C", celsius);
+      this->outside_temperature_->publish_state(celsius);
       break;
     }
     default:

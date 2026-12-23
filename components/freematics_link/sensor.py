@@ -15,9 +15,11 @@ from esphome.const import (
     DEVICE_CLASS_BATTERY,
     DEVICE_CLASS_DISTANCE,
     DEVICE_CLASS_SPEED,
+    DEVICE_CLASS_TEMPERATURE,
     DEVICE_CLASS_VOLTAGE,
     STATE_CLASS_MEASUREMENT,
     STATE_CLASS_TOTAL_INCREASING,
+    UNIT_CELSIUS,
     UNIT_DEGREES,
     UNIT_KILOMETER,
     UNIT_KILOMETER_PER_HOUR,
@@ -33,9 +35,16 @@ DEPENDENCIES = ["freematics_link"]
 CONF_HDOP = "hdop"
 CONF_FUEL_LEVEL = "fuel_level"
 CONF_HYBRID_EV_BATTERY = "hybrid_ev_battery"
+CONF_OUTSIDE_TEMPERATURE = "outside_temperature"
 CONF_ODOMETER = "odometer"
 CONF_FAULT_COUNT = "fault_count"
-OBD_KEYS = (CONF_FUEL_LEVEL, CONF_HYBRID_EV_BATTERY, CONF_ODOMETER, CONF_FAULT_COUNT)
+OBD_KEYS = (
+    CONF_FUEL_LEVEL,
+    CONF_HYBRID_EV_BATTERY,
+    CONF_ODOMETER,
+    CONF_FAULT_COUNT,
+    CONF_OUTSIDE_TEMPERATURE,
+)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -91,6 +100,12 @@ CONFIG_SCHEMA = cv.Schema(
             device_class=DEVICE_CLASS_DISTANCE,
             state_class=STATE_CLASS_TOTAL_INCREASING,
         ),
+        cv.Optional(CONF_OUTSIDE_TEMPERATURE): sensor.sensor_schema(
+            unit_of_measurement=UNIT_CELSIUS,
+            accuracy_decimals=0,
+            device_class=DEVICE_CLASS_TEMPERATURE,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
         cv.Optional(CONF_FAULT_COUNT): sensor.sensor_schema(
             icon="mdi:engine-outline",
             accuracy_decimals=0,
@@ -117,6 +132,7 @@ async def to_code(config):
         (CONF_HYBRID_EV_BATTERY, "set_hybrid_ev_battery_sensor"),
         (CONF_ODOMETER, "set_odometer_sensor"),
         (CONF_FAULT_COUNT, "set_fault_count_sensor"),
+        (CONF_OUTSIDE_TEMPERATURE, "set_outside_temperature_sensor"),
     ):
         if conf := config.get(key):
             cg.add(getattr(parent, setter)(await sensor.new_sensor(conf)))

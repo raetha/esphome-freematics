@@ -31,7 +31,7 @@
 //             battery (uint8, %), 12 odometer (uint32, metres), 13 check
 //             engine light (uint8, 0 or 1), 14 stored fault codes (uint8, a
 //             count) and 16 the codes themselves (text, space-separated, with
-//             a count above 0); 15 the VIN (text, with the model and firmware
+//             a count above 0), 24 outside temperature (int8, deg C); 15 the VIN (text, with the model and firmware
 //             version, again whenever it changes)
 //   flags:  bits 0-1 the kind (fix, trip start, trip stop, heartbeat),
 //           0x04 POSITION, 0x08 ALTITUDE, 0x10 BATTERY, 0x20 EXTRAS; the rest 0
@@ -103,6 +103,7 @@ static constexpr uint8_t EXTRA_PERMANENT_CODES = 0xD6;  // text (id 22); empty: 
 static constexpr uint8_t EXTRA_IMAGE = 0xD2;            // text (id 18): the running image's ID
 static constexpr uint8_t EXTRA_CRASH_SPEED = 0x13;      // 1 byte (id 19)
 static constexpr uint8_t EXTRA_ROLLOVER = 0x14;         // 1 byte (id 20)
+static constexpr uint8_t EXTRA_OUTSIDE = 0x18;          // 1 byte (id 24; 23 is set aside for a maker's own fault codes)
 static constexpr uint8_t EXTRA_CELLULAR_DATA = 0x95;    // 4 bytes (id 21): cellular bytes since power-on, once a batch
 static constexpr size_t EXTRA_TEXT_MAX = 32;            // longer text is cut
 
@@ -293,6 +294,11 @@ class CompactEncoder {
     if (r.check_engine >= 0) {
       tmp[n++] = EXTRA_CHECK_ENGINE;
       tmp[n++] = r.check_engine ? 1 : 0;
+      extras++;
+    }
+    if (r.outside_c != OUTSIDE_NONE) {
+      tmp[n++] = EXTRA_OUTSIDE;
+      tmp[n++] = static_cast<uint8_t>(r.outside_c);
       extras++;
     }
     if (r.odometer_m != 0) {

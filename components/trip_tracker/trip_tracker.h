@@ -44,6 +44,8 @@ struct Fix {
 
 /// A vehicle value not read (a byte).
 static constexpr uint8_t VEHICLE_NONE = 0xFF;
+/// An outside temperature not read (deg C).
+static constexpr int8_t OUTSIDE_NONE = -128;
 
 /// What rides along with trip starts, stops, heartbeats and notes.
 struct Extras {
@@ -56,6 +58,7 @@ struct Extras {
   uint8_t ev_battery_pct{VEHICLE_NONE};
   uint8_t fault_count{VEHICLE_NONE};
   int8_t check_engine{-1};
+  int8_t outside_c{OUTSIDE_NONE};
   uint32_t odometer_m{0};
 };
 
@@ -113,6 +116,7 @@ class TripTracker : public Component {
   /// The cellular signal in dBm; NAN without a signal sensor or a reading.
   float signal_dbm() const { return this->signal_ != nullptr ? this->signal_->state : NAN; }
   void set_fuel_level(sensor::Sensor *s) { this->fuel_level_ = s; }
+  void set_outside_temperature(sensor::Sensor *s) { this->outside_temperature_ = s; }
   void set_ev_battery(sensor::Sensor *s) { this->ev_battery_ = s; }
   void set_odometer(sensor::Sensor *s) { this->odometer_ = s; }
   void set_fault_count(sensor::Sensor *s) { this->fault_count_ = s; }
@@ -232,6 +236,7 @@ class TripTracker : public Component {
   sensor::Sensor *signal_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};
   sensor::Sensor *ev_battery_{nullptr};
+  sensor::Sensor *outside_temperature_{nullptr};
   sensor::Sensor *odometer_{nullptr};
   sensor::Sensor *fault_count_{nullptr};
 #endif
@@ -256,6 +261,10 @@ class TripTracker : public Component {
     float longitude;
     uint8_t satellites;
     bool on;
+    // In what was padding, so a trip saved by an older version still loads
+    // (its padding was 0: no temperature)
+    bool has_outside;
+    int8_t outside_c;  // deg C
     float distance_m;  // the totals so far
     float max_speed_kmh;
     // The vehicle's latest values (vehicle:), so a stop reported after a

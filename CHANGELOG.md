@@ -4,8 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- With `obd-read.yaml`, the outside temperature, in cars that report it: sent with each trip's stop, to Home Assistant (Compact GPS Tracker 0.2.0 or later) and to a tracking server (Traccar shows it as `temp2`; `temp1` is still the dongle's own). It's one more standard, read-only request per reading.
+
 ### Changed
 
+- Reports still waiting on the SD card when this version is installed are dropped, as their format changed. Update while the dongle has been connected for a few minutes and none are waiting.
 - `obd-read.yaml` now warns about Volvo plug-in hybrids from model year 2022: reading the car's values can bring up a brief ESC warning and take the car out of Pure mode. It has happened three times on a 2023 XC60 Recharge; most drives bring nothing. The cause isn't known yet. The package is off unless you added it.
 
 ### Internal

@@ -118,6 +118,7 @@ NAMED_FMB = {
     30: "faultCount",
     57: "hybridBatteryLevel",
     72: "temp1",
+    73: "temp2",
     87: "obdOdometer",
     89: "fuelLevel",
     200: "sleepMode",
@@ -162,7 +163,7 @@ def decode_codec8(packet: bytes, model: str | None = None) -> dict:
             for _ in range(uint(ext)):
                 io, value = uint(ext), uint(size)
                 name = NAMED_ANY.get(io) or (NAMED_FMB.get(io) if fmb else None)
-                if io == 72 and fmb:
+                if io in (72, 73) and fmb:
                     signed = value - (1 << 32) if value & (1 << 31) else value
                     value = signed / 10
                 elif io == 66:
@@ -268,6 +269,23 @@ def test_vehicle_values_go_in_codec8_with_traccars_names(cli):
     assert (rec["faultCount"], rec["obdOdometer"]) == (2, 101_070_200)
 
 
+@pytest.mark.parametrize("celsius", [-7, 0, 31])
+def test_outside_temperature(cli, celsius):
+    """Codec 8 (Traccar's temp2, beside the device's own temp1) and compact."""
+    from compact import decode as decode_compact
+
+    t = 1_767_225_600
+    record = "1 40 -74 0 0 9 12600 0"
+    outside = f"extras 1 41 0 0 0\noutside {celsius}"
+    lines = f"codec 0\n{outside}\npacket 1 1 car1 1\n{t} {record}\n"
+    got = decode_codec8(bytes.fromhex(cli(lines)[0]), model="FMB003")
+    (rec,) = got["records"]
+    assert (rec["temp1"], rec["temp2"]) == (41, celsius)
+    lines = f"outside {celsius}\ncompact 1024 7 {t} 1\n2 {t} 1 43.8 -72.3 0 0 9 9 0\n"
+    _, (stop,) = decode_compact(bytes.fromhex(cli(lines)[1]))
+    assert stop.outside_temperature == celsius
+
+
 def test_vehicle_values_not_read_are_not_sent(cli):
     t = 1_767_225_600
     packet = f"packet 1 1 car1 1\n{t} 1 40 -74 0 0 9 12600 0"
@@ -275,7 +293,7 @@ def test_vehicle_values_not_read_are_not_sent(cli):
     got = decode_codec8(bytes.fromhex(cli("\n".join(lines) + "\n")[0]), model="FMB003")
     (rec,) = got["records"]
     assert rec["fuelLevel"] == 84
-    assert not {"hybridBatteryLevel", "faultCount", "obdOdometer"} & set(rec)
+    assert not {"hybridBatteryLevel", "faultCount", "obdOdometer", "temp2"} & set(rec)
 
 
 def test_codec8_record_sizes(cli):

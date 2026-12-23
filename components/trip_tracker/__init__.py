@@ -38,6 +38,7 @@ CONF_EV_BATTERY = "ev_battery"
 CONF_ODOMETER = "odometer"
 CONF_FAULT_COUNT = "fault_count"
 CONF_CHECK_ENGINE = "check_engine"
+CONF_OUTSIDE_TEMPERATURE = "outside_temperature"
 CONF_VIN = "vin"
 CONF_FAULT_CODES = "fault_codes"
 CONF_PENDING_FAULT_CODES = "pending_fault_codes"
@@ -51,6 +52,7 @@ VEHICLE_SCHEMA = cv.Schema(
         cv.Optional(CONF_EV_BATTERY): cv.use_id(sensor.Sensor),  # % (hybrid or EV)
         cv.Optional(CONF_ODOMETER): cv.use_id(sensor.Sensor),  # km
         cv.Optional(CONF_FAULT_COUNT): cv.use_id(sensor.Sensor),  # stored fault codes
+        cv.Optional(CONF_OUTSIDE_TEMPERATURE): cv.use_id(sensor.Sensor),  # deg C
         cv.Optional(CONF_CHECK_ENGINE): cv.use_id(binary_sensor.BinarySensor),
         cv.Optional(CONF_VIN): cv.use_id(text_sensor.TextSensor),
         # Space-separated; pending and permanent: empty when none
@@ -152,6 +154,7 @@ async def to_code(config):
         CONF_EV_BATTERY,
         CONF_ODOMETER,
         CONF_FAULT_COUNT,
+        CONF_OUTSIDE_TEMPERATURE,
         CONF_CHECK_ENGINE,
         CONF_VIN,
         CONF_FAULT_CODES,

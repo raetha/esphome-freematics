@@ -111,6 +111,7 @@ enum class Command : uint8_t {
   OBD_FUEL,            // 012F: fuel level
   OBD_HYBRID,          // 015B: hybrid/EV battery remaining
   OBD_ODOMETER,        // 01A6: odometer
+  OBD_OUTSIDE,         // 0146: outside (ambient air) temperature
   OBD_CODES,           // 03: stored fault codes
   OBD_PENDING,         // 07: pending fault codes
   OBD_PERMANENT,       // 0A: permanent fault codes (cleared only by the car, once it has seen the fault gone)
@@ -202,6 +203,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     this->obd_on_voltage_ = on_v;
   }
   void set_fuel_level_sensor(sensor::Sensor *s) { this->fuel_level_ = s; }
+  void set_outside_temperature_sensor(sensor::Sensor *s) { this->outside_temperature_ = s; }
   void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
   void set_odometer_sensor(sensor::Sensor *s) { this->odometer_ = s; }
   void set_fault_count_sensor(sensor::Sensor *s) { this->fault_count_ = s; }
@@ -364,6 +366,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_FUEL,
     OBD_STEP_HYBRID,
     OBD_STEP_ODOMETER,
+    OBD_STEP_OUTSIDE,
     OBD_STEP_DONE,
     OBD_STEP_CHECK_SPEED,
     OBD_STEP_CHECK_ENERGY,
@@ -384,6 +387,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   sensor::Sensor *obd_voltage_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};
   sensor::Sensor *hybrid_ev_battery_{nullptr};
+  sensor::Sensor *outside_temperature_{nullptr};
   sensor::Sensor *odometer_{nullptr};
   sensor::Sensor *fault_count_{nullptr};
 #ifdef USE_BINARY_SENSOR

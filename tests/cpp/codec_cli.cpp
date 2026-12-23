@@ -91,6 +91,7 @@ static void with_extras(Record &r) {
   r.fault_count = g_extras.fault_count;
   r.check_engine = g_extras.check_engine;
   r.odometer_m = g_extras.odometer_m;
+  r.outside_c = g_extras.outside_c;
 }
 
 int main() {
@@ -130,6 +131,12 @@ int main() {
       g_extras.fault_count = static_cast<uint8_t>(faults);
       g_extras.check_engine = static_cast<int8_t>(mil);
       g_extras.odometer_m = odometer;
+      continue;
+    }
+    if (!std::strcmp(cmd, "outside")) {
+      int celsius;
+      std::scanf("%d", &celsius);
+      g_extras.outside_c = static_cast<int8_t>(celsius);
       continue;
     }
     if (!std::strcmp(cmd, "vehicletext")) {

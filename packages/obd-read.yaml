@@ -1,6 +1,6 @@
 # Optional: read the car's values with standard OBD-II requests (fuel level,
-# odometer, a hybrid's or an EV's battery, the check engine light and fault
-# codes, the VIN), as a scan tool does. Unlike everything else in this project,
+# odometer, a hybrid's or an EV's battery, outside temperature, the check
+# engine light and fault codes, the VIN), as a scan tool does. Unlike everything else in this project,
 # these requests reach the car, so it's off unless added; tested on a 2023
 # Volvo XC60 so far. docs/vehicle-data.md says how it's built and why.
 #
@@ -95,6 +95,10 @@ sensor:
       id: obd_odometer
       name: Odometer
       internal: ${ api_entities_internal | default(true) }
+    outside_temperature:
+      id: obd_outside_temperature
+      name: Outside temperature
+      internal: ${ api_entities_internal | default(true) }
     fault_count:
       id: obd_fault_count
       name: OBD fault codes stored
@@ -133,6 +137,7 @@ trip_tracker:
     ev_battery: obd_ev_battery
     odometer: obd_odometer
     fault_count: obd_fault_count
+    outside_temperature: obd_outside_temperature
     check_engine: obd_check_engine
     vin: obd_vin
     fault_codes: obd_fault_codes

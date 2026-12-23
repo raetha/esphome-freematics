@@ -125,6 +125,7 @@ The owner's decision (2026-12-06): start reading vehicle data for real, the Volv
 | Fuel level, % | `012F` | a minute into a trip, then every minute while moving | start, stop, heartbeat | Universal |
 | Odometer, km | `01A6` | a minute into a trip | stop, heartbeat | Only cars that list it (a recent PID); otherwise none |
 | 12 V battery | none: `ATRV` | already | already | The co-processor reads it; no request |
+| Outside temperature, °C | `0146` | with each reading | stop | Built 2026-12-23 (the owner asked), where the car lists it: compact extra 24 to Home Assistant, FMB id 73 (`temp2`) to Traccar. An answer of -40 °C (byte 0) is a car switched off, not a reading |
 | Hybrid/EV battery remaining, % | `015B` | as fuel | start, stop, heartbeat | The standard names it "hybrid/EV battery pack remaining life": a plug-in's or an EV's charge, where the car lists it (the Volvo: to see). Full EVs needn't meet the emissions OBD-II rules, so many answer few standard values or none (their charge is in manufacturer data); those that list `015B` work as they are |
 | Check engine light and fault count | `0101` | a minute into a trip, then every minute while moving | start and stop, at once when it changes | |
 | Fault codes | `03`, `07`, `0A` | permanent (only the car clears them, once it has seen the fault gone) and pending once a trip, at its first reading; stored (confirmed, usually with the check engine light) at each trip's first reading and whenever the count isn't 0, the fault count then at least the codes read; once a start when the car has stored codes, `0101` and `03` also with headers on (`ATH1`), logged with each answering module's CAN ID (from 2026-12-18 only then: every start before) (a module that keeps a code may not answer the status request: the Volvo's U0100, 2026-12-13, was read by BlueDriver's `03` while both modules answering `0101` counted none); pending (seen in the current or last drive cycle, not yet confirmed: an early warning) once a trip, at its first reading, since no count says whether asking is worth it | both on the stop record, to Home Assistant only (Traccar needs codec 8E for text); pending go even when empty, so Home Assistant clears them | Text such as P2404 |
@@ -171,7 +172,6 @@ Standard service 01 PIDs (SAE J1979) and other read-only services worth having, 
 | Inspection | Permanent fault codes | service `0A` | Codes that stay until the car itself confirms a repair, even after clearing | Medium |
 | Faults | Distance and time driven with the light on | `0121`, `014D` | How long a fault has gone unattended | Medium |
 | Faults | Time since codes were cleared | `014E` | As above, in minutes | Low |
-| Environment | Ambient air temperature | `0146` | Outside temperature where the car is, for automations (a cold morning) | Medium |
 | Environment | Barometric pressure | `0133` | Weather or altitude | Low |
 | Engine | Coolant and oil temperature | `0105`, `015C` | A warm or overheating engine; mostly read while driving | Low |
 | Engine | Run time since start, total engine run time | `011F`, `017F` | A hybrid's engine hours (service intervals) | Medium for hybrids |

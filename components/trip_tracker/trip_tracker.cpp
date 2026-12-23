@@ -63,6 +63,7 @@ void TripTracker::setup() {
     this->restored_.ev_battery_pct = this->trip_.ev_battery_pct;
     this->restored_.fault_count = this->trip_.fault_count;
     this->restored_.check_engine = this->trip_.check_engine;
+    this->restored_.outside_c = this->trip_.has_outside ? this->trip_.outside_c : OUTSIDE_NONE;
     this->restored_.odometer_m = this->trip_.odometer_m;
 #ifdef USE_TEXT_SENSOR
     if (this->fault_codes_ != nullptr || this->pending_fault_codes_ != nullptr) {
@@ -222,6 +223,9 @@ Extras TripTracker::extras() const {
   e.fuel_pct = byte_of(this->fuel_level_, 100.0f);
   e.ev_battery_pct = byte_of(this->ev_battery_, 100.0f);
   e.fault_count = byte_of(this->fault_count_, 254.0f);
+  if (this->outside_temperature_ != nullptr && this->outside_temperature_->has_state() &&
+      !std::isnan(this->outside_temperature_->state))
+    e.outside_c = static_cast<int8_t>(std::clamp(std::lround(this->outside_temperature_->state), -127L, 127L));
   if (this->odometer_ != nullptr && this->odometer_->has_state() && !std::isnan(this->odometer_->state))
     e.odometer_m = static_cast<uint32_t>(std::lround(std::clamp(this->odometer_->state * 1000.0, 1.0, 4.0e9)));
 #endif
@@ -239,6 +243,8 @@ Extras TripTracker::extras() const {
     e.fault_count = r.fault_count;
   if (e.check_engine < 0)
     e.check_engine = r.check_engine;
+  if (e.outside_c == OUTSIDE_NONE)
+    e.outside_c = r.outside_c;
   if (e.odometer_m == 0)
     e.odometer_m = r.odometer_m;
   return e;
@@ -339,13 +345,13 @@ void TripTracker::process_fix_(Fix fix) {
   if (trip == Trip::START) {
     ESP_LOGI(TAG, "Trip started %" PRIu32 " s before GPS confirmed it (%s)", fix.time - start.time,
              start.at_first_fix ? "its first fix at moving speed" : "when the motion sensor first felt it");
-    this->trip_ = SavedTrip{fix.time,
-                            fix.latitude,
-                            fix.longitude,
-                            fix.satellites,
-                            true,
-                            this->totals_.distance_m(),
-                            this->totals_.max_speed_kmh()};
+    this->trip_ = SavedTrip{.last_fast = fix.time,
+                            .latitude = fix.latitude,
+                            .longitude = fix.longitude,
+                            .satellites = fix.satellites,
+                            .on = true,
+                            .distance_m = this->totals_.distance_m(),
+                            .max_speed_kmh = this->totals_.max_speed_kmh()};
     this->save_trip_(true);
     this->trip_start_trigger_.trigger();
   } else if (trip == Trip::STOP) {
@@ -357,9 +363,13 @@ void TripTracker::process_fix_(Fix fix) {
   } else if (moving) {
     // Where a restart from now on ends the trip, if the car isn't moving
     // again after it: kept once a minute, at the preferences' own pace
-    this->trip_ = SavedTrip{
-        this->detector_.last_moving(), fix.latitude, fix.longitude, fix.satellites, true, this->totals_.distance_m(),
-        this->totals_.max_speed_kmh()};
+    this->trip_ = SavedTrip{.last_fast = this->detector_.last_moving(),
+                            .latitude = fix.latitude,
+                            .longitude = fix.longitude,
+                            .satellites = fix.satellites,
+                            .on = true,
+                            .distance_m = this->totals_.distance_m(),
+                            .max_speed_kmh = this->totals_.max_speed_kmh()};
     if (now_ms() - this->trip_saved_ms_ >= 60000)
       this->save_trip_(false);
   }
@@ -425,6 +435,8 @@ void TripTracker::save_trip_(bool sync) {
     this->trip_.ev_battery_pct = e.ev_battery_pct;
     this->trip_.fault_count = e.fault_count;
     this->trip_.check_engine = e.check_engine;
+    this->trip_.has_outside = e.outside_c != OUTSIDE_NONE;
+    this->trip_.outside_c = e.outside_c;
   }
   this->pref_.save(&this->trip_);
   this->trip_saved_ms_ = now_ms();

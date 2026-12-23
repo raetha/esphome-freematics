@@ -54,6 +54,8 @@ sensor:
     id: odometer
   - platform: template
     id: fault_count
+  - platform: template
+    id: outside_temperature
 
 binary_sensor:
   - platform: template
@@ -91,6 +93,7 @@ trip_tracker:
     ev_battery: ev_battery
     odometer: odometer
     fault_count: fault_count
+    outside_temperature: outside_temperature
     check_engine: check_engine
     vin: vin
     fault_codes: fault_codes
