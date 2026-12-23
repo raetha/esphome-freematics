@@ -115,6 +115,7 @@ Record TrackerUplink::base_record_(uint32_t time, Decision why) const {
     r.fault_count = e.fault_count;
     r.check_engine = e.check_engine;
     r.odometer_m = e.odometer_m;
+    r.outside_c = e.outside_c;
   }
   return r;
 }

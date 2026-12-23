@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- With `obd-read.yaml`, the outside temperature, in cars that report it: sent with each trip's stop, to Home Assistant (Compact GPS Tracker 0.2.0 or later) and to a tracking server (Traccar shows it as `temp2`; `temp1` is still the dongle's own). It's one more standard, read-only request per reading.
+
+### Changed
+
+- Reports still waiting on the SD card when this version is installed are dropped, as their format changed. Update while the dongle has been connected for a few minutes and none are waiting.
+
 ### Internal
 
 - Two test configurations for reading a car: `bench-can-listen.yaml` now understands and keeps up with what the co-processor hears, and the new `bench-obd-modules.yaml` finds out why only two of the Volvo's modules are heard. The documentation says what the Volvo sends by itself.

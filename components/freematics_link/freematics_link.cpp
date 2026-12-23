@@ -72,6 +72,8 @@ static const char *command_text(Command cmd) {
       return "015B\r";
     case Command::OBD_ODOMETER:
       return "01A6\r";
+    case Command::OBD_OUTSIDE:
+      return "0146\r";
     case Command::OBD_CODES:
       return "03\r";
     case Command::OBD_PENDING:
