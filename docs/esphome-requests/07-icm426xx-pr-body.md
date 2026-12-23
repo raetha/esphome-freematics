@@ -49,7 +49,7 @@ Notes for review:
 ## Test Environment
 
 - [ ] ESP32
-- [ ] ESP32 IDF
+- [x] ESP32 IDF
 - [ ] ESP8266
 - [ ] RP2040/RP2350
 - [ ] BK72xx
@@ -89,7 +89,7 @@ sensor:
 ```
 
 ## Checklist:
-  - [ ] The code change is tested and works locally.
+  - [x] The code change is tested and works locally.
   - [x] Tests have been added to verify that the new code works (under `tests/` folder).
 
 If user exposed functionality or configuration variables are added/changed:

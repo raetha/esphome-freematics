@@ -4,6 +4,14 @@
 # these requests reach the car, so it's off unless added; tested on a 2023
 # Volvo XC60 so far. docs/vehicle-data.md says how it's built and why.
 #
+# WARNING for Volvo plug-in hybrids from model year 2022: these requests can
+# bring up a brief ESC warning and take the car out of Pure mode. On a 2023
+# XC60 Recharge it happened three times in December 2026 (12-18, 12-20,
+# 12-23), once parked, though most drives bring nothing; Pure could be chosen
+# again right after. Volvo tells its dealers the same of third-party devices
+# on the diagnostic port. Why isn't known yet. If another car shows a warning
+# with this package on, take it out and please open an issue.
+#
 # What it asks, and when:
 # - During a trip only (the car moving): a minute after the trip
 #   starts, then every obd_read_interval, and not once the trip has stood

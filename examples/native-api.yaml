@@ -105,6 +105,7 @@ packages:
       # - packages/sd-logs.yaml
       # Optional: the car's own values as entities, read with standard
       # read-only OBD-II requests during trips (docs/vehicle-data.md)
+      # (on a Volvo plug-in hybrid from 2022 it can bring up a brief ESC warning: the file says more)
       # - packages/obd-read.yaml
       # Optional: crash and rollover detection, reported at once during trips.
       # Not an emergency call system: it calls no one and can miss a crash or
