@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- **`obd-read.yaml` now carries a warning: don't use it on a Volvo plug-in hybrid from model year 2022, and take it out of any car that shows a warning.** On a 2023 XC60 Recharge an ESC warning came on three times while it was asking the car for its values, twice with the car leaving Pure mode by itself. The cause isn't known yet. The package is off unless you added it.
+- `obd-read.yaml` now warns about Volvo plug-in hybrids from model year 2022: reading the car's values can bring up a brief ESC warning and take the car out of Pure mode. It has happened three times on a 2023 XC60 Recharge; most drives bring nothing. The cause isn't known yet. The package is off unless you added it.
 
 ### Internal
 

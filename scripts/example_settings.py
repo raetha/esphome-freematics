@@ -53,10 +53,7 @@ TITLES = {
     "sd-logs.yaml": "SD card: log (sd-logs.yaml)",
     "sd-logs-upload.yaml": "SD card: log upload (sd-logs-upload.yaml)",
     "wireguard.yaml": "WireGuard tunnel home (wireguard.yaml)",
-    "obd-read.yaml": (
-        "The car's own values over OBD-II, not on a Volvo plug-in hybrid from 2022"
-        " (obd-read.yaml)"
-    ),
+    "obd-read.yaml": "The car's own values over OBD-II (obd-read.yaml)",
     "crash-detection.yaml": "Crash and rollover detection (crash-detection.yaml)",
     "standby.yaml": "Sleep while parked (standby.yaml)",
 }
