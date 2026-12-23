@@ -1,6 +1,6 @@
 # A question for Freematics: the co-processor's filter
 
-An issue to open on [stanleyhuangyc/Freematics](https://github.com/stanleyhuangyc/Freematics/issues). The tests behind it are done (2026-12-23).
+Posted by the owner on 2026-12-23 as [stanleyhuangyc/Freematics#223](https://github.com/stanleyhuangyc/Freematics/issues/223); waiting for an answer.
 
 **Title:** ONE+ Model B: requests on a 29-bit CAN car bring up an ESC warning, and only modules 0x10 and 0x11 are returned
 
