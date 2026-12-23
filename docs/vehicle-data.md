@@ -75,13 +75,22 @@ So the U0100 needs no manufacturer request: a plain `03` reads it, and our dongl
 | ID | What it carries | How sure |
 | --- | --- | --- |
 | `1FFF0300` | The VIN, in three parts (first byte 1 to 3) | Certain: matches the `0902` answer |
-| `1FFF0155` | UTC time: byte 3 hours, 4 minutes, 6 seconds | Certain: in step with the log for the whole capture |
-| `1FFF0120` | Odometer in km: the low 17 bits or more of bytes 0 to 2 | Certain: 102,044 km is the 63,407 miles on the dash that day (the owner) |
+| `1FFF0155` | UTC time: byte 3 hours, 4 minutes, 6 seconds. Bytes 0 and 1: the heading in hundredths of a degree, 0 when standing still | Certain: the time within half a second for the whole drive; the heading agrees with the position's movement (within 5° most of the time) |
+| `1FFF0120` | Odometer in km: the low 17 bits or more of bytes 0 to 2. Byte 4: speed in mph; bytes 5 and 6 minus `C000`: speed in 1/256 m/s | Certain: 102,044 km is the 63,407 miles on the dash that day (the owner); on the drive home the speed adds up to 24.9 km and the odometer went up 25 |
 | `1FFF014B` | Bytes 0 to 3: a count of tenths of a second, 3.7 years' worth | Certain that it counts; that it's since the car was built is a guess |
-| `1FFF0154` | Probably the position: nearly constant while parked, beside the time | A guess |
-| `1FFF0144`, `0200`, `0205`, `0148`, `0075`, `0220` | Change while parked; speed, movement or levels may be among them | Unknown: needs a drive |
+| `1FFF0154` | The position: longitude in bytes 0 to 3 (the top bit is a flag), latitude in 4 to 7; one unit of latitude is about 0.032 m | Certain: its movement matches the speed (within 6 %) and the heading |
+| `1FFF0148` | The hybrid battery's charge in tenths of a percent: the low 10 bits of bytes 5 and 6 | Very likely: 40.0 % at the start of the drive home, 2.0 % when the engine came on, then up 19 points in the 50 minutes after (about 3.5 kW, if it was charging); the dash is still to compare |
+| `1FFF0090` | Bytes 2 and 3: 0 in electric driving, otherwise something like the engine's speed | Certain that it shows the engine running; the scale is unknown |
+| `1FFF00B0` | Byte 0 went from 0 to 1 at 17:50:29, when the owner locked the car | One time only |
+| `1FFF0144`, `0200`, `0205`, `0075`, `0220`, `0130`, `00A0`, `0140` | Change while driving | Not decoded; `00A0` only comes to life with the engine |
 
-**The broadcasts tell the car is on.** Before the car was started only `1FFF00B0`, `0148` and `014B` came; the others began at 123 s, and the engine's run time (`011F`) puts the start at about the same moment. That's the signal "Ignition from OBD" below was missing, with nothing asked. Still to learn: how soon they stop once the car is off, and whether listening all the time is acceptable (the co-processor has no silent mode, and Volvo's TJ 36559 warns about devices on the port).
+**The broadcasts tell the car is on, and off.** Fifteen of the eighteen IDs only come while the car is on. On the drive home of 2026-12-23 (`bench-can-listen.yaml`, nothing asked) they began at 17:20:01, 39 s before the car moved, and stopped at 17:49:41, 37 s after it last did. The other three (`1FFF00B0`, `0148`, `014B`) came before the start and went on at full rate for the 52 minutes until the dongle was unplugged, so they say nothing about on or off. Whether the car stays awake that long only because it was charging, or because something on the port listens and acknowledges, isn't known: it has to be before a parked dongle listens for long.
+
+**No warning on that drive,** 30 minutes with the co-processor listening all along and no request sent. That fits requests being the trigger but doesn't show it: most drives with requests are quiet too.
+
+**Why this heard what earlier builds didn't** (the same hardware). The normal build never listens (`ATM1`): it asks, and then the co-processor hands over only the answers to its own request, and of those only modules `10` and `11`. Listening, it hands over everything on the port, the answers of all eight modules to the BlueDriver included. The listens of 12-06 to 12-08 did use `ATM1`, but on 11-bit IDs at first, and with a parser that threw away every `$MON` line. So all eight modules' answers reach the co-processor; what's untried is sending a request while it's listening, which might get module `CB`'s U0100 through.
+
+**No line was damaged.** The 2,044 lines counted so on the drive are whole frames joined in one line, as the co-processor prints them when the bus is busy (some cut by our own 127-character buffer). The bench file splits them since. Part of the BlueDriver capture's "damaged" lines may be the same.
 
 A log of these carries the VIN and probably the position: never publish one.
 

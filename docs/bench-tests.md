@@ -10,8 +10,7 @@ Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save 
 
 **Reading the cars (after 0.1.0):** the Volvo may show a brief ESC warning and leave Pure mode ([vehicle-data.md](vehicle-data.md) → "Volvo's own warning"); note the time to the minute if it does, in any test or drive.
 
-2. **The Volvo's broadcasts on a drive** (when convenient). Install `examples/bench-can-listen.yaml`, plug the dongle in alone with the car off, wait a minute, drive for 10 minutes or more, switch off, and leave it in 15 minutes more. Send back `/sdcard/can-listen.log`, the odometer at the end and roughly when the car went on and off. Look for: which IDs follow speed, whether `1FFF0120` follows the odometer, and how soon the broadcasts stop once the car is off. It sends no requests, so an ESC warning here would say that asking isn't what brings it up. The log holds the VIN and probably the position: keep it private.
-3. **Listening beside the BlueDriver on the Subaru.** The same file with `can_format: "6"` first, through the splitter; run the BlueDriver's scans and save its report. If the log shows none of its requests (`7DF`), run it again with `"7"`. The Subaru's P2404 makes it a good comparison.
+2. **Listening beside the BlueDriver on the Subaru.** The same file with `can_format: "6"` first, through the splitter; run the BlueDriver's scans and save its report. If the log shows none of its requests (`7DF`), run it again with `"7"`. The Subaru's P2404 makes it a good comparison.
 
 ## Done
 

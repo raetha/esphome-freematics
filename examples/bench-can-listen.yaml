@@ -62,7 +62,7 @@ esphome:
         static int heard_n = 0;
         static uint32_t damaged = 0;
         static uint32_t summary_at = 0;
-        static char line[128];
+        static char line[512];
         static size_t n = 0;
         const uint32_t now = millis();
         uint8_t chunk[256];
@@ -87,49 +87,58 @@ esphome:
               ESP_LOGI("can", "<<< %s", line);
               continue;
             }
-            // A frame: "<dollar>MON,18,DA,F1,10,08,03,41,...": the ID's bytes (4, or 2 on
-            // 11-bit IDs), the data length, the data. Anything else is damaged.
-            uint8_t b[16];
-            int count = 0;
-            bool ok = line[0] == 0x24 && strncmp(line + 1, "MON", 3) == 0 && (len - 4) % 3 == 0;
-            for (size_t i = 4; ok && i < len; i += 3) {
-              ok = count < 16 && line[i] == ',' && isxdigit(line[i + 1]) && isxdigit(line[i + 2]);
-              if (ok)
-                b[count++] = strtoul(line + i + 1, nullptr, 16);
-            }
-            int id_bytes = ${can_format} == 7 ? 4 : 2;
-            if (!ok || count <= id_bytes || b[id_bytes] > 8 || count != id_bytes + 1 + b[id_bytes]) {
-              damaged++;
-              ESP_LOGD("can", "damaged: %s", line);
-              continue;
-            }
-            uint32_t can_id = 0;
-            for (int i = 0; i < id_bytes; i++)
-              can_id = can_id << 8 | b[i];
-            const uint8_t *data = b + id_bytes + 1;
-            const uint8_t dlc = b[id_bytes];
-            int i = 0;
-            while (i < heard_n && heard[i].id != can_id)
-              i++;
-            const bool is_new = i == heard_n;
-            if (is_new && heard_n < 64)
-              heard[heard_n++] = {can_id, 0, 0, {}, 0};
-            bool diagnostic = can_id >> 16 == 0x18DA || can_id >> 16 == 0x18DB || can_id >> 8 == 0x7;
-            bool log = is_new || diagnostic;
-            if (i < 64) {
-              Heard &h = heard[i];
-              h.count++;
-              bool changed = h.len != dlc || memcmp(h.data, data, dlc) != 0;
-              log = log || (changed && now - h.logged_at >= ${broadcast_seconds} * 1000);
+            // "<dollar>MON,18,DA,F1,10,08,03,41,...": the ID's bytes (4, or 2 on
+            // 11-bit IDs), the data length, the data. On a busy bus several frames
+            // come joined in one line, each ID right after the last frame's data.
+            const int id_bytes = ${can_format} == 7 ? 4 : 2;
+            bool intact = line[0] == 0x24 && strncmp(line + 1, "MON", 3) == 0;
+            size_t at = 4;
+            while (intact && at < len) {
+              uint8_t b[16];
+              int count = 0;
+              int want = id_bytes + 1;
+              while (count < want && at + 2 < len && line[at] == ',' && isxdigit(line[at + 1]) && isxdigit(line[at + 2])) {
+                b[count++] = strtoul(line + at + 1, nullptr, 16);
+                at += 3;
+                if (count == id_bytes + 1)
+                  want += std::min<int>(b[id_bytes], 9);
+              }
+              if (count != want || b[id_bytes] > 8) {
+                intact = false;
+                break;
+              }
+              uint32_t can_id = 0;
+              for (int i = 0; i < id_bytes; i++)
+                can_id = can_id << 8 | b[i];
+              const uint8_t *data = b + id_bytes + 1;
+              const uint8_t dlc = b[id_bytes];
+              int i = 0;
+              while (i < heard_n && heard[i].id != can_id)
+                i++;
+              const bool is_new = i == heard_n;
+              if (is_new && heard_n < 64)
+                heard[heard_n++] = {can_id, 0, 0, {}, 0};
+              bool diagnostic = can_id >> 16 == 0x18DA || can_id >> 16 == 0x18DB || can_id >> 8 == 0x7;
+              bool log = is_new || diagnostic;
+              if (i < 64) {
+                Heard &h = heard[i];
+                h.count++;
+                bool changed = h.len != dlc || memcmp(h.data, data, dlc) != 0;
+                log = log || (changed && now - h.logged_at >= ${broadcast_seconds} * 1000);
+                if (log) {
+                  h.logged_at = now;
+                  h.len = dlc;
+                  memcpy(h.data, data, dlc);
+                }
+              }
               if (log) {
-                h.logged_at = now;
-                h.len = dlc;
-                memcpy(h.data, data, dlc);
+                ESP_LOGI("can", "%" PRIu32 " %" PRIX32 ": %s%s", now, can_id, format_hex_pretty(data, dlc, ' ', false).c_str(),
+                         is_new ? "  (new ID)" : "");
               }
             }
-            if (log) {
-              ESP_LOGI("can", "%" PRIu32 " %" PRIX32 ": %s%s", now, can_id, format_hex_pretty(data, dlc, ' ', false).c_str(),
-                       is_new ? "  (new ID)" : "");
+            if (!intact) {
+              damaged++;
+              ESP_LOGD("can", "damaged: %s", line);
             }
           }
         }
