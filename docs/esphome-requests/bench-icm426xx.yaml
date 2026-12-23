@@ -9,7 +9,11 @@ esp32:
     type: esp-idf
 
 logger:
-  level: DEBUG
+  level: VERBOSE        # the readings are logged at this level only
+  logs:                 # nothing else needs it
+    component: INFO
+    i2c: DEBUG
+    i2c.idf: DEBUG
 
 external_components:
   - source: github://raetha/esphome@icm426xx
