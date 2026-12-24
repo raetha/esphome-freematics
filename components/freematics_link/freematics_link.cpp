@@ -122,6 +122,33 @@ void FreematicsLink::enter_standby() {
   this->state_ = State::STANDBY_GNSS_OFF;
 }
 
+void FreematicsLink::reset_() {
+  this->reset_skipped_ = false;
+  // Asked who it is again before the GNSS is switched on: a second after a reset it isn't always ready
+  this->identified_ = false;
+  this->identify_tries_ = 0;
+  if (this->reset_pin_ != nullptr)
+    this->reset_pin_->digital_write(false);
+  this->state_ = State::RESETTING;
+  this->state_since_ = now_ms();
+}
+
+bool FreematicsLink::borrow() {
+  if (this->state_ != State::RUNNING || this->pending_ != Command::NONE)
+    return false;
+#ifdef USE_FREEMATICS_OBD
+  if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
+    return false;
+#endif
+  this->state_ = State::BORROWED;
+  return true;
+}
+
+void FreematicsLink::give_back() {
+  if (this->borrowed())
+    this->reset_();
+}
+
 const char *FreematicsLink::device_id() {
   if (this->device_id_[0] == '\0') {
     uint8_t mac[6]{};
@@ -304,6 +331,8 @@ void FreematicsLink::send_(Command cmd) {
 }
 
 void FreematicsLink::loop() {
+  if (this->borrowed())
+    return;
   uint32_t now = now_ms();
 
   // Collect what the co-processor sent, up to the "\r>" that ends a reply.
@@ -420,6 +449,8 @@ void FreematicsLink::loop() {
       return;
     case State::RUNNING:
       break;
+    case State::BORROWED:
+      return;
     case State::STANDBY_GNSS_OFF:
       this->send_(Command::GNSS_OFF);
       this->state_ = State::STANDBY_LOW_POWER;

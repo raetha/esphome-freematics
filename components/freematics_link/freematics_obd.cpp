@@ -124,13 +124,7 @@ void FreematicsLink::obd_release_bus() {
       this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->pending_ != Command::NONE)
     return;  // nothing set up, or busy: tried again at the next call
   ESP_LOGI(TAG, "OBD: trip over; resetting the co-processor so it leaves the car's bus");
-  this->reset_skipped_ = false;
-  // Asked who it is again before the GNSS is switched on: a second after a reset it isn't always ready
-  this->identified_ = false;
-  this->identify_tries_ = 0;
-  this->reset_pin_->digital_write(false);
-  this->state_ = State::RESETTING;
-  this->state_since_ = now_ms();
+  this->reset_();
 }
 
 bool FreematicsLink::obd_check() {

@@ -16,6 +16,7 @@
 `record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
 | `components/icm426xx/` | The motion sensor, a platform of ESPHome's `motion` (`motion: - platform: icm426xx`: acceleration and rotation through `motion`'s sensors, axis map and calibration), with the chip's temperature, a movement binary sensor, every sample to listeners in `motion`'s axes, and wake-on-motion before deep sleep; `movement.h` is plain C++, tested on the host |
 | `components/crash_detection/` | Crashes (8 km/h within 150 ms) and rollovers from the motion sensor's samples, armed during trips; `crash.h` is plain C++, tested on the host |
+| `components/obd_bench/` | Testing only (`packages/bench-obd.yaml`): borrows the co-processor from `freematics_link` for an OBD bench test inside a normal configuration; `bench.h` is plain C++, tested on the host |
 | `components/sd_card/`, `components/file_queue/`, `components/file_logger/` | Generic: the microSD card, a fixed-record file queue that survives resets, the log written to a file (read by an uploader) |
 | `examples/` | A complete device config per configuration, pasteable on its own: packages and components come from GitHub (`url:`, `github://`), never `!include`. CI builds each from the checkout instead (`scripts/localize.py`) with `examples/secrets.example.yaml` |
 | `docs/plan.md` | Status, decisions, phases and open questions: keep it current |

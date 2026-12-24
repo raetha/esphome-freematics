@@ -16,3 +16,4 @@
 #include "log_line.h"
 #include "supervisor.h"
 #include "traffic.h"
+#include "bench.h"

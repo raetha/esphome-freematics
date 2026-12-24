@@ -175,6 +175,20 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// True once both commands have been sent (answered or not).
   bool in_standby() const { return this->state_ == State::STANDBY; }
 
+  /// For a bench test (obd_bench): hands the co-processor and this UART over, and
+  /// this component leaves both alone, GNSS included. False when it's busy, not
+  /// started yet or in standby: try again.
+  bool borrow();
+  /// False once given back, or once the device goes to sleep.
+  bool borrowed() const { return this->state_ == State::BORROWED; }
+  /// Reset the co-processor and carry on as after a power-on.
+  void give_back();
+  /// While borrowed: hold the co-processor in reset, or let it start.
+  void hold_reset(bool held) {
+    if (this->reset_pin_ != nullptr)
+      this->reset_pin_->digital_write(!held);
+  }
+
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
 
   /// Volts to add to the dongle's own battery reading (its ADC), kept in
@@ -253,6 +267,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 
  protected:
   void send_(Command cmd);
+  void reset_();
   void log_no_reply_();
   void handle_reply_(Command cmd, const char *reply);
   void handle_fix_(const char *reply);
@@ -299,6 +314,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     IDENTIFYING,
     GNSS_STARTING,
     RUNNING,
+    BORROWED,  // by a bench test: nothing sent or read here
     GNSS_RESTARTING,
     STANDBY_GNSS_OFF,
     STANDBY_LOW_POWER,

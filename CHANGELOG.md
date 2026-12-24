@@ -21,7 +21,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Internal
 
-- Two test configurations for reading a car: `bench-can-listen.yaml` now understands and keeps up with what the co-processor hears (frames joined in one line included, and with real times in its log), and the new `bench-obd-modules.yaml` finds out why only two of the Volvo's modules are heard. A third, `bench-listen-and-ask.yaml`, tests whether the co-processor can listen and do its other work at once, and what stops the requests it sends by itself. The documentation says what the Volvo sends by itself.
+- `packages/bench-obd.yaml`, for testing only: runs an OBD bench test (listening, or listening and asking in turns) inside a normal configuration, over the air and into the normal log. It replaces the stand-alone test configurations.
 - Five more changes are ready to offer to ESPHome, for its Wi-Fi and modem components (`docs/esphome-requests/10-14-pr.md`), and `packages/esphome-pending.yaml` runs them on a dongle while ESPHome reviews them. It's for testing only.
 - The firmware download and `modem_supervisor` are ready for those changes to ship.
 - The motion sensor and compressed HTTP updates are ready to offer to ESPHome (`docs/esphome-requests/07-09-pr.md`), and the plan says what moving to ESPHome 2027.1's own SD card support takes.

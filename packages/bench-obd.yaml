@@ -1,0 +1,59 @@
+# For testing only: runs an OBD bench test inside your normal configuration, so
+# it's installed over the air like any update, and its results go to the normal log
+# (sd-logs.yaml, fetched with sd-logs-upload.yaml's "Request log upload"). Add
+# this one line under packages: and take it out again when the test is done.
+# docs/bench-tests.md says which tests are wanted and what they look for.
+#
+# bench_mode:
+# - listen: from when the car comes on until two minutes after it goes off, logs what
+#   the OBD port carries, and sends no request. For a second dongle, on a splitter beside
+#   the one being tested, or for hearing what a car broadcasts on a drive.
+# - listen_and_ask: once, with the car on for 3 minutes, in P and still: about
+#   2.5 minutes of listening and standard read-only requests (7 of ours; the
+#   co-processor repeats "0100" by itself in between). Nothing is written and
+#   no code cleared. It stops if the car moves. On a Volvo plug-in hybrid from
+#   2022 requests can bring up a brief ESC warning (obd-read.yaml): stay in P
+#   until the log or the time says it's done, 6 minutes after switching on.
+#
+# While a test runs the co-processor is the test's: no GNSS position, so with
+# "listen" this dongle records no trips, and obd-read.yaml asks nothing. Everything else
+# goes on: Wi-Fi, cellular, reports, updates and sleep once the car is off.
+#
+# The log leaves out the Volvo's VIN and position. Another car may broadcast its
+# own: keep a log private until you know.
+#
+# Needs a configuration on the dev branch (source ...@dev, ref: dev) until 0.2.0.
+
+substitutions:
+  bench_mode: listen_and_ask    # or listen
+  bench_bus: can_29bit_500k     # the car's OBD IDs: can_29bit_500k (the Volvo) or can_11bit_500k (the Subaru)
+  bench_run: "1"                # listen_and_ask runs once for each number: change it to run it again
+  bench_broadcast_interval: 5s  # listen: a broadcast whose data changes is logged at most this often (5s: about 1 MB an hour)
+
+external_components:
+  - source: github://raetha/esphome-freematics@dev
+    refresh: 0s
+    components: [obd_bench]
+
+uart:
+  - id: !extend coproc
+    rx_buffer_size: 8192        # a busy bus is 8 kB a second
+
+obd_bench:
+  id: bench_obd
+  freematics_link_id: coproc_link
+  voltage: battery_voltage
+  on_voltage: ${standby_voltage | default("13.2")}
+  motion: car_motion
+  mode: ${bench_mode}
+  bus: ${bench_bus}
+  run: ${bench_run}
+  broadcast_interval: ${bench_broadcast_interval}
+
+interval:
+  - interval: 1s
+    then:
+      # GNSS knows whether it's parked only while the co-processor isn't lent out
+      - lambda: |-
+          if (!id(coproc_link).borrowed())
+            id(bench_obd).set_parked(!id(trips).is_moving() && !(id(trips).last_fix().speed_kmh >= 6));

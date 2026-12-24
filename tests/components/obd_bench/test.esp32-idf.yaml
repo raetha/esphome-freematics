@@ -1,0 +1,55 @@
+# ESPHome-style component test: every option of obd_bench, compiled for an
+# ESP32 with ESP-IDF. CI builds it alongside the examples.
+esphome:
+  name: test-obd-bench
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [freematics_link, obd_bench]
+
+uart:
+  - id: coproc
+    rx_pin: GPIO13
+    tx_pin: GPIO14
+    baud_rate: 115200
+    rx_buffer_size: 8192
+
+freematics_link:
+  id: coproc_link
+  uart_id: coproc
+  reset_pin:
+    number: GPIO15
+    ignore_strapping_warning: true
+
+sensor:
+  - platform: template
+    id: battery_volts
+
+binary_sensor:
+  - platform: template
+    id: car_motion
+
+obd_bench:
+  id: bench
+  freematics_link_id: coproc_link
+  voltage: battery_volts
+  on_voltage: 13.2
+  motion: car_motion
+  mode: listen_and_ask
+  bus: can_29bit_500k
+  run: 1
+  broadcast_interval: 5s
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: id(bench).set_parked(!id(coproc_link).borrowed());
