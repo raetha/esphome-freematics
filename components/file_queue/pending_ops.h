@@ -104,12 +104,14 @@ class PendingOps {
   /// applied, or -1 when the file refused one (it stays waiting).
   /// Serve a read the producer asked for. The consumer checks read_asked()
   /// before apply() and serves after it only if one was asked by then, so the
-  /// changes queued before the read are in the file. False when the file
-  /// refused it.
+  /// changes queued before the read are in the file. A pop queued since can
+  /// have left fewer records than it asks for: the read is stale, and the
+  /// producer, which knows of the pop, asks again. False when the file refused it.
   template<typename File> bool serve_read(File &file) {
     if (this->read_state_.load(std::memory_order_acquire) != READ_ASKED)
       return true;
-    if (!file.read(this->read_index_, this->read_n_, this->read_buffer_.get()))
+    const bool gone = this->read_index_ + this->read_n_ > file.size();
+    if (!gone && !file.read(this->read_index_, this->read_n_, this->read_buffer_.get()))
       return false;
     this->read_state_.store(READ_DONE, std::memory_order_release);
     return true;

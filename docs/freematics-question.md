@@ -19,3 +19,10 @@ Posted by the owner on 2026-12-23 as [stanleyhuangyc/Freematics#223](https://git
 > **3. It stops answering.** After `ATCF 0` and `ATCM 0`, the second request got no reply at all, not even `NO DATA`, until `ATZ`. The same after a two-frame answer (`019A`).
 >
 > Is there a list of the commands it supports and of its firmware versions, and can its firmware be updated, or its source shared?
+
+## A follow-up to post there (2026-12-24)
+
+> I put a second ONE+ on the same port, only listening (`ATM1`), and found something that may matter for the first question. After the first OBD request, the co-processor sends `0100` to the functional address (`18DB33F1`) by itself whenever about 1.5 s pass without a request, and it goes on until I reset it: about 490 of them in 13 minutes, against about 80 of mine. Every module on the bus answers each one.
+>
+> - Is this a keep-alive in the co-processor's firmware? Can it be switched off, or is there a command that ends it without a reset?
+> - A listening co-processor sometimes prints a byte as `27` or `34` in its `$MON` lines (about 130 of 22,000). Is that known?

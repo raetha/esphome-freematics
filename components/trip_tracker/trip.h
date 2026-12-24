@@ -27,6 +27,13 @@ struct TripConfig {
   uint8_t start_fixes = 3;
   float start_distance_m = 50;
   uint32_t reanchor_s = 900;  // while parked, the parked position is taken again this often
+  // GNSS alone is believed over the motion sensor (which may feel nothing on a
+  // smooth road) and over the car having said it stands still: this many fixes
+  // in a row at this speed or more, far above drift, and to start a trip also
+  // this far from where the car was parked.
+  float sure_speed_kmh = 30;
+  uint8_t sure_fixes = 3;
+  float sure_distance_m = 300;
 };
 
 enum class Trip : uint8_t { NONE, START, STOP };
@@ -132,7 +139,8 @@ class TripDetector {
   bool fast(float speed_kmh) const { return speed_kmh >= this->config_.moving_speed_kmh; }
 
   /// Whether a trip may start now: false while the car sits still, so GPS
-  /// drift in a garage or a house never starts one. A trip under way isn't affected.
+  /// drift in a garage or a house never starts one (unless GNSS is sure:
+  /// sure_speed_kmh and sure_distance_m). A trip under way isn't affected.
   void set_can_start(bool can) { this->can_start_ = can; }
   /// Whether the car has been felt moving lately (the motion sensor): a trip
   /// under way then goes on through fixes at creeping speed.
@@ -140,8 +148,8 @@ class TripDetector {
   /// What the car itself says (OBD), on a trip: still (stopped, or switched
   /// off) or moving. While it says still, a fix at moving speed counts only
   /// while the car is felt moving (GNSS drift in a garage doesn't keep the trip
-  /// going); the first fix that counts so, or the car saying it moves, ends
-  /// that. Cleared when a trip starts or stops.
+  /// going); the first fix that counts so, the car saying it moves, or
+  /// sure_fixes at sure_speed_kmh ends that. Cleared when a trip starts or stops.
   void set_vehicle_still(bool still) { this->vehicle_still_ = still; }
   bool vehicle_still() const { return this->vehicle_still_; }
   /// The trip's last fix at moving speed, or creeping speed while felt moving
@@ -173,6 +181,15 @@ class TripDetector {
   /// A valid fix at time now (Unix seconds). Without a position (NaN), only
   /// the speed decides a trip's start.
   Trip on_fix(uint32_t now, float speed_kmh, float latitude = NAN, float longitude = NAN) {
+    if (speed_kmh >= this->config_.sure_speed_kmh) {
+      if (this->sure_run_ < this->config_.sure_fixes)
+        this->sure_run_++;
+    } else {
+      this->sure_run_ = 0;
+    }
+    const bool sure = this->sure_run_ >= this->config_.sure_fixes;
+    if (sure)
+      this->vehicle_still_ = false;  // it said so at a stop it has since driven on from
     // The car says it stands still: only a fix while it's felt moving counts
     bool drift = this->moving_ && this->vehicle_still_ && !this->felt_moving_;
     bool is_fast = this->fast(speed_kmh) && !drift;
@@ -188,9 +205,12 @@ class TripDetector {
     if (!this->moving_) {
       if (!this->has_anchor_ || elapsed(now, this->anchored_at_) >= this->config_.reanchor_s)
         this->anchor_(now, latitude, longitude);
-      this->fast_fixes_ = is_fast && this->can_start_ ? this->fast_fixes_ + 1 : 0;
+      const float from_parked = this->distance_m_(latitude, longitude);
+      const bool may_start =
+          this->can_start_ || (sure && std::isfinite(from_parked) && from_parked >= this->config_.sure_distance_m);
+      this->fast_fixes_ = is_fast && may_start ? this->fast_fixes_ + 1 : 0;
       if (this->fast_fixes_ >= this->config_.start_fixes &&
-          this->distance_m_(latitude, longitude) >= this->config_.start_distance_m) {
+          from_parked >= this->config_.start_distance_m) {
         this->moving_ = true;
         this->fast_fixes_ = 0;
         this->still_since_ = 0;
@@ -237,6 +257,7 @@ class TripDetector {
   bool felt_moving_{false};
   bool going_{false};
   bool vehicle_still_{false};
+  uint8_t sure_run_{0};  // fixes in a row at sure_speed_kmh or more, at most sure_fixes
   uint32_t still_since_{0};  // a trip under way: the first fix since its last moving one; 0: moving
   uint8_t fast_fixes_{0};
   uint32_t last_fast_{0};

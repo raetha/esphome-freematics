@@ -8,16 +8,23 @@
 #   3. If it can't do both at once: how fast can it switch (ATM0, ATGPS, ATM1)?
 #   4. Does a request sent while it listens bring every module's answer (the
 #      Volvo's module CB, which keeps the U0100)?
+#   5. What stops the co-processor's own requests? From its first request on it
+#      sends "0100" by itself whenever 1.5 s pass without one, until it's reset
+#      (heard 2026-12-24). Tried: ATZ, ATSP again, ATPC, and ATM1 then ATM0.
+#
+# Part 5 needs a second dongle to hear it: bench-can-listen.yaml on the same
+# port through the splitter, plugged in first. The other parts don't.
 #
 # Part 4 asks the car: "03" (stored fault codes) and "0101" (check engine light
 # and fault count) while listening, then "03" once more not listening, 5 s
-# apart. Three standard read-only requests, once per power-up, nothing written
-# and no code cleared. On a Volvo plug-in hybrid from 2022 requests can bring up
+# apart. Part 5 sends "0100" (which values it has) four times. All are standard
+# read-only requests, once per power-up, nothing written and no code cleared.
+# On a Volvo plug-in hybrid from 2022 requests can bring up
 # a brief ESC warning (packages/obd-read.yaml): run it parked, never driving.
 #
 # How to run it: install it by USB as freematics-test, switch the car on (ready
-# to drive, in P, outdoors if you can, for the GNSS), plug the dongle in with no other
-# tool on the port, and wait 6 minutes. Then unplug it, switch the car off, put
+# to drive, in P, outdoors if you can, for the GNSS), plug the dongle in with no scan
+# tool on the port, and wait 7 minutes. Then unplug it, switch the car off, put
 # the normal configuration back and send the card's log
 # (/sdcard/listen-and-ask.log). Keep the log private.
 
@@ -121,6 +128,13 @@ interval:
               {"03\r", 5000, "4: 03 while listening"}, {"0101\r", 5000, "4: 0101 while listening"},
               {"ATM0\r", 2000, "4: listening off"}, {"03\r", 5000, "4: 03, not listening"},
               {"ATRV\r", 1000, "Still answering?"},
+              {"ATZ\r", 2000, "5: set-up again"}, {"ATE0\r", 1000, nullptr}, {"ATSP${can_format}\r", 5000, nullptr},
+              {"0100\r", 10000, "5: one 0100, then 10 s without a word from us"},
+              {"ATZ\r", 10000, "5: does ATZ stop its own requests?"}, {"ATSP${can_format}\r", 1000, nullptr},
+              {"0100\r", 5000, "5: 0100 again"}, {"ATSP${can_format}\r", 10000, "5: does ATSP stop them?"},
+              {"0100\r", 5000, "5: 0100 again"}, {"ATPC\r", 10000, "5: does ATPC stop them?"},
+              {"0100\r", 5000, "5: 0100 again"}, {"ATM1\r", 3000, "5: listening on"},
+              {"ATM0\r", 10000, "5: does listening on and off stop them?"},
           };
           static constexpr int STEP_COUNT = sizeof(STEPS) / sizeof(STEPS[0]);
           static constexpr int FIRST_IN_CAR = 7;
@@ -222,6 +236,7 @@ interval:
           frames = 0;
           ids_n = 0;
           if (step == STEP_COUNT) {
+            id(coproc_reset).turn_off();  // held in reset: off the car's bus
             ESP_LOGI("test", "Done: nothing more is sent. Unplug the dongle and send the log");
             step++;
             return;

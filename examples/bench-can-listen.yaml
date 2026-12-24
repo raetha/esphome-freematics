@@ -35,6 +35,9 @@
 # the SD card only (/sdcard/can-listen.log), about 4 MB an hour. Unplug it
 # afterwards: it doesn't sleep, so it would drain the car's battery if left in. Then put the normal config back.
 #
+# If you add api: to it, set its reboot_timeout: 0s: Wi-Fi goes off, and
+# without a client the api restarts the dongle every 15 minutes.
+#
 # Two bus formats: the Volvo's standard requests and answers are on 29-bit IDs
 # (the default, "7"; heard on 2026-12-23). A scan that shows nothing here may
 # use 11-bit IDs: run it again with "6". Whether the co-processor hears both

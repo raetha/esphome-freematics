@@ -33,6 +33,11 @@
 #   longer keeps the trip going unless the car is felt moving, so the stop is
 #   dated when the car stopped. Without this package, GPS and the motion
 #   sensor decide alone.
+# - The co-processor adds requests of its own: from the first one of a trip
+#   until the trip ends (it's reset then), it sends "0100" (which values the
+#   car has) whenever 1.5 s pass without one, about 35 a minute, and every
+#   module answers. Its firmware does that, not this project; heard with a second
+#   dongle on 2026-12-24. Whether it can be stopped is being tested.
 # - One request at a time, 2 s apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
 #   the co-processor's own search); read-only services only (01, 03, 07, 09,
@@ -195,6 +200,8 @@ interval:
           if (check.count != id(obd_checks_seen)) {
             id(obd_checks_seen) = check.count;
             if (gps_driving) {
+              if (check.speed_kmh >= 1)
+                id(trips).set_vehicle_still(false);  // both agree it's moving
               ESP_LOGD("obd", "OBD check ignored: GPS says the car is driving");
             } else if (check.off()) {
               id(obd_car_off) = true;  // not asked again this trip

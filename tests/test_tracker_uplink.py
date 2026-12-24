@@ -844,6 +844,37 @@ def test_the_car_saying_it_moves_clears_still(cli):
     assert stop_times(events, track(cli, events)) == []
 
 
+def test_a_red_light_does_not_end_the_trip_on_a_smooth_road(cli):
+    """The Volvo, 2026-12-24: the car said it stood still at a light, then drove
+    on for minutes without the motion sensor feeling it, and the trip ended at
+    83 km/h."""
+    events = [
+        ("fix", 0, 0, 0),
+        ("fix", 10, 30, 90),
+        ("felt", 11, 0),
+        ("fix", 20, 0, 90),
+        ("still", 30, 1),
+    ]
+    events += [("fix", t, 60, 90) for t in range(40, 900, 20)]
+    assert stop_times(events, track(cli, events)) == []
+
+
+def test_sure_driving_starts_a_trip_the_motion_sensor_missed(cli):
+    lat, lon = PARKED
+    drive = [("at", 2 * i, 60, 0, lat + 0.0003 * i, lon) for i in range(1, 15)]
+    events = [("at", 0, 0, 0, lat, lon), ("car", 1, 0), *drive]
+    out = track(cli, events, start_fixes=3, start_distance=50)
+    assert out.count("START") == 1
+    # Not before 300 m from where it was parked (0.0027 degrees)
+    assert events[out.index("START")][4] >= lat + 0.0027
+    # Drift is slower, or nearer: no trip
+    slow = [(*e[:2], 25, *e[3:]) if e[0] == "at" else e for e in events]
+    near = [(*e[:4], lat + 0.001, lon) if e[0] == "at" else e for e in events]
+    for quiet in (slow, near):
+        got = track(cli, quiet, start_fixes=3, start_distance=50)
+        assert "START" not in got
+
+
 def test_trip_starts_only_while_the_car_is_on(cli):
     """Drift with the car off starts no trip; once it's on, the count starts."""
     lat, lon = PARKED

@@ -110,6 +110,21 @@ def test_a_read_asked_before_a_pop_is_stale(run):
     ]
 
 
+def test_a_pop_after_a_read_was_asked_is_not_a_card_failure(run):
+    """The server took a batch between the read being asked and the writer
+    getting to it: the records it asked for have moved, which isn't an error."""
+    run("push:1", "push:2", "push:3")
+    out = run("qread:2:1", "qpop:2", "serve", "qread:0:1", "serve", "qread:0:1")
+    assert out[1:] == [
+        "qread wait",
+        "qpop ok",
+        "serve 1 asked",  # one record left: index 2 is gone
+        "qread wait",  # stale: asked again
+        "serve 0 asked",
+        "qread 3",
+    ]
+
+
 def test_a_read_of_more_than_eight_is_refused(run):
     assert run("qread:0:9")[1:] == ["qread no"]
 

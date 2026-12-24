@@ -13,9 +13,15 @@ All notable changes to this project are documented here. The format follows [Kee
 - Reports still waiting on the SD card when this version is installed are dropped, as their format changed. Update while the dongle has been connected for a few minutes and none are waiting.
 - `obd-read.yaml` now warns about Volvo plug-in hybrids from model year 2022: reading the car's values can bring up a brief ESC warning and take the car out of Pure mode. It has happened three times on a 2023 XC60 Recharge; most drives bring nothing. The cause isn't known yet. The package is off unless you added it.
 
+### Fixed
+
+- With `obd-read.yaml`, a trip could end while the car was still driving: a stop at a light where the car said it stood still held for the rest of the drive if the motion sensor then felt nothing (a smooth road, or the dongle hanging from a cable). Steady driving at 30 km/h or more now ends that.
+- A trip the motion sensor doesn't feel now starts once GPS shows steady driving at 30 km/h or more, 300 m or more from where the car was parked.
+- With records kept on the SD card, the card's queue could stop with "read failed" when a server took several batches quickly after a drive without signal. Records then stayed in memory only until the next restart, and the oldest were dropped when it filled up.
+
 ### Internal
 
-- Two test configurations for reading a car: `bench-can-listen.yaml` now understands and keeps up with what the co-processor hears (frames joined in one line included, and with real times in its log), and the new `bench-obd-modules.yaml` finds out why only two of the Volvo's modules are heard. A third, `bench-listen-and-ask.yaml`, tests whether the co-processor can listen and do its other work at once. The documentation says what the Volvo sends by itself.
+- Two test configurations for reading a car: `bench-can-listen.yaml` now understands and keeps up with what the co-processor hears (frames joined in one line included, and with real times in its log), and the new `bench-obd-modules.yaml` finds out why only two of the Volvo's modules are heard. A third, `bench-listen-and-ask.yaml`, tests whether the co-processor can listen and do its other work at once, and what stops the requests it sends by itself. The documentation says what the Volvo sends by itself.
 - Five more changes are ready to offer to ESPHome, for its Wi-Fi and modem components (`docs/esphome-requests/10-14-pr.md`), and `packages/esphome-pending.yaml` runs them on a dongle while ESPHome reviews them. It's for testing only.
 - The firmware download and `modem_supervisor` are ready for those changes to ship.
 - The motion sensor and compressed HTTP updates are ready to offer to ESPHome (`docs/esphome-requests/07-09-pr.md`), and the plan says what moving to ESPHome 2027.1's own SD card support takes.
