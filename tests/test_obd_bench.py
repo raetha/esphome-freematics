@@ -74,6 +74,16 @@ def test_asking_runs_every_part(cli):
     assert not any("no answer" in line for line in out)
 
 
+def test_on_a_drive_only_the_first_three_parts_run(cli):
+    out = cli("ask", "driving")
+    assert out[-1].endswith("done")
+    assert int(out[-1].split()[1]) < 130_000  # the package says about 2 minutes
+    sent = [line.split(">>> ")[1] for line in out if ">>> " in line]
+    assert [s for s in sent if not s.startswith("AT")] == ["0101", "03", "012F", "0100"]
+    assert not {"ATZ", "ATPC"} & set(sent)
+    assert sum("Resetting" in line for line in out) == 3
+
+
 def test_a_silent_coprocessor_costs_only_its_part(cli):
     out = cli("ask", "silent")
     assert sum("no answer" in line for line in out) == 1

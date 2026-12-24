@@ -14,6 +14,13 @@
 #   no code cleared. It stops if the car moves. On a Volvo plug-in hybrid from
 #   2022 requests can bring up a brief ESC warning (obd-read.yaml): stay in P
 #   until the log or the time says it's done, 6 minutes after switching on.
+#   With bench_while_driving: "true" it runs on a drive instead, 3 minutes after
+#   the car came on, for about 2 minutes: parts 1 to 3 only, with 4 requests a
+#   normal drive with obd-read.yaml sends too, but also 3 resets of the
+#   co-processor, which a normal drive doesn't do. The trip has no positions
+#   for those 2 minutes. Not on wet, snowy or icy roads: an ESC warning may mean stability
+#   control is off for a moment. If a warning shows, leave the dongle alone
+#   until you've stopped somewhere safe.
 #
 # While a test runs the co-processor is the test's: no GNSS position, so with
 # "listen" this dongle records no trips, and obd-read.yaml asks nothing. Everything else
@@ -27,6 +34,7 @@
 substitutions:
   bench_mode: listen_and_ask    # or listen
   bench_bus: can_29bit_500k     # the car's OBD IDs: can_29bit_500k (the Volvo) or can_11bit_500k (the Subaru)
+  bench_while_driving: "false"  # listen_and_ask: "true" runs parts 1 to 3 on a drive too
   bench_run: "1"                # listen_and_ask runs once for each number: change it to run it again
   bench_broadcast_interval: 5s  # listen: a broadcast whose data changes is logged at most this often (5s: about 1 MB an hour)
 
@@ -47,6 +55,7 @@ obd_bench:
   motion: car_motion
   mode: ${bench_mode}
   bus: ${bench_bus}
+  while_driving: ${bench_while_driving}
   run: ${bench_run}
   broadcast_interval: ${bench_broadcast_interval}
 

@@ -26,6 +26,8 @@ class ObdBench final : public Component, public obdbench::Host {
   void dump_config() override;
 
   void set_bus_29bit(bool on) { this->bus_29bit_ = on; }
+  /// listen_and_ask while driving too, without the parts a normal drive never does.
+  void set_while_driving(bool on) { this->while_driving_ = on; }
   void set_run(uint32_t run) { this->run_ = run; }
   void set_broadcast_interval(uint32_t ms) { this->broadcast_interval_ = ms; }
   void set_motion(binary_sensor::BinarySensor *motion) { this->motion_ = motion; }
@@ -52,6 +54,7 @@ class ObdBench final : public Component, public obdbench::Host {
   uint32_t moved_since_{0};
   Mode mode_;
   bool bus_29bit_{true};
+  bool while_driving_{false};
   bool parked_{false};
   bool running_{false};
   bool finished_{false};

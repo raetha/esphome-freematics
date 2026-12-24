@@ -21,6 +21,7 @@ CONF_BUS = "bus"
 CONF_MOTION = "motion"
 CONF_ON_VOLTAGE = "on_voltage"
 CONF_RUN = "run"
+CONF_WHILE_DRIVING = "while_driving"
 
 obd_bench_ns = cg.esphome_ns.namespace("obd_bench")
 ObdBench = obd_bench_ns.class_("ObdBench", cg.Component)
@@ -44,6 +45,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_MOTION): cv.use_id(binary_sensor.BinarySensor),
         cv.Required(CONF_MODE): cv.enum(MODES, lower=True),
         cv.Optional(CONF_BUS, default="can_29bit_500k"): cv.one_of(*BUSES, lower=True),
+        # listen_and_ask: parts 1 to 3 only, but driving or not
+        cv.Optional(CONF_WHILE_DRIVING, default=False): cv.boolean,
         # listen_and_ask runs once for each number
         cv.Optional(CONF_RUN, default=1): cv.positive_not_null_int,
         # listen: a broadcast whose data changes is logged at most this often
@@ -65,6 +68,7 @@ async def to_code(config: ConfigType) -> None:
     await cg.register_component(var, config)
     cg.add(var.set_bus_29bit(BUSES[config[CONF_BUS]]))
     cg.add(var.set_run(config[CONF_RUN]))
+    cg.add(var.set_while_driving(config[CONF_WHILE_DRIVING]))
     cg.add(var.set_broadcast_interval(config[CONF_BROADCAST_INTERVAL]))
     if (motion := config.get(CONF_MOTION)) is not None:
         cg.add(var.set_motion(await cg.get_variable(motion)))

@@ -22,7 +22,9 @@ void ObdBench::setup() {
     this->bench_ = std::make_unique<obdbench::Listener>(this, this->bus_29bit_, this->broadcast_interval_);
     return;
   }
-  this->bench_ = std::make_unique<obdbench::ListenAndAsk>(this, this->bus_29bit_);
+  this->bench_ = std::make_unique<obdbench::ListenAndAsk>(
+      this, this->bus_29bit_,
+      this->while_driving_ ? obdbench::ListenAndAsk::LAST_PART_DRIVING : obdbench::ListenAndAsk::LAST_PART);
   this->pref_ = global_preferences->make_preference<uint32_t>(fnv1_hash("obd_bench_run"));
   uint32_t done;
   this->finished_ = this->pref_.load(&done) && done == this->run_;
@@ -33,8 +35,10 @@ void ObdBench::dump_config() {
                 "OBD bench test:\n"
                 "  %s, on %s IDs\n"
                 "  Run %" PRIu32 ": %s",
-                this->mode_ == Mode::MODE_LISTEN ? LOG_STR_LITERAL("Listens while the car is on, without GNSS")
-                                                 : LOG_STR_LITERAL("Listens and asks, once, parked with the car on"),
+                this->mode_ == Mode::MODE_LISTEN
+                    ? LOG_STR_LITERAL("Listens while the car is on, without GNSS")
+                    : (this->while_driving_ ? LOG_STR_LITERAL("Listens and asks, once, parts 1 to 3, driving or not")
+                                            : LOG_STR_LITERAL("Listens and asks, once, parked with the car on")),
                 this->bus_29bit_ ? LOG_STR_LITERAL("29-bit") : LOG_STR_LITERAL("11-bit"), this->run_,
                 this->finished_ ? LOG_STR_LITERAL("done (change bench_run to run it again)")
                                 : LOG_STR_LITERAL("waiting for the car"));
@@ -69,7 +73,8 @@ void ObdBench::loop() {
   if (!this->running_) {
     if (this->finished_ || this->on_since_ == 0)
       return;
-    if (this->mode_ == Mode::MODE_LISTEN_AND_ASK && (now - this->on_since_ < SETTLE_MS || !this->parked_))
+    if (this->mode_ == Mode::MODE_LISTEN_AND_ASK &&
+        (now - this->on_since_ < SETTLE_MS || (!this->parked_ && !this->while_driving_)))
       return;
     if (!this->link_->borrow())
       return;  // busy, or not started yet: the next loop
@@ -98,7 +103,7 @@ void ObdBench::loop() {
     this->stop_("the car is off", false);
     return;
   }
-  if (this->mode_ != Mode::MODE_LISTEN_AND_ASK)
+  if (this->mode_ != Mode::MODE_LISTEN_AND_ASK || this->while_driving_)
     return;
   if (this->motion_ == nullptr || !this->motion_->has_state() || !this->motion_->state) {
     this->moved_since_ = 0;

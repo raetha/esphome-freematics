@@ -238,7 +238,12 @@ class Listener final : public Bench {
 /// left for the next.
 class ListenAndAsk final : public Bench {
  public:
-  using Bench::Bench;
+  /// Parts after last_part are left out: LAST_PART_DRIVING keeps to resets and
+  /// the requests a normal drive with obd-read.yaml sends too.
+  static constexpr uint8_t LAST_PART = 6;
+  static constexpr uint8_t LAST_PART_DRIVING = 3;
+  ListenAndAsk(Host *host, bool ids_29bit, uint8_t last_part = LAST_PART)
+      : Bench(host, ids_29bit), last_part_(last_part) {}
 
   void begin(uint32_t now) override {
     this->step_ = 0;
@@ -270,7 +275,7 @@ class ListenAndAsk final : public Bench {
           this->step_++;
       }
     }
-    if (this->step_ >= STEP_COUNT) {
+    if (this->step_ >= STEP_COUNT || STEPS[this->step_].part > this->last_part_) {
       this->log_("Done: the normal firmware takes over again");
       this->done_ = true;
       return;
@@ -402,6 +407,7 @@ class ListenAndAsk final : public Bench {
   bool done_{false};
   bool answered_{true};
   bool resetting_{false};
+  uint8_t last_part_;
 };
 
 }  // namespace obdbench

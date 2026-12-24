@@ -1,9 +1,11 @@
 // Drives components/obd_bench/bench.h for tests/test_obd_bench.py.
 //
 //   obd_bench_cli parse <id bytes>      lines on stdin: each frame as "<id> <data>", then "ok" or "damaged"
-//   obd_bench_cli ask [silent] [moving] a whole listen_and_ask run against a made-up co-processor;
+//   obd_bench_cli ask [silent] [moving] [driving]
+//                                       a whole listen_and_ask run against a made-up co-processor;
 //                                       silent: it stops answering at "03" until its reset;
-//                                       moving: the car broadcasts a speed
+//                                       moving: the car broadcasts a speed;
+//                                       driving: only the parts for a drive
 //   obd_bench_cli listen <seconds>      a listener against the same co-processor
 //
 // Log lines are printed as "<ms> <text>".
@@ -97,11 +99,14 @@ int main(int argc, char **argv) {
   }
   FakeCoprocessor co;
   if (argc >= 2 && strcmp(argv[1], "ask") == 0) {
+    uint8_t last_part = obdbench::ListenAndAsk::LAST_PART;
     for (int i = 2; i < argc; i++) {
+      if (strcmp(argv[i], "driving") == 0)
+        last_part = obdbench::ListenAndAsk::LAST_PART_DRIVING;
       co.goes_silent |= strcmp(argv[i], "silent") == 0;
       co.moving |= strcmp(argv[i], "moving") == 0;
     }
-    obdbench::ListenAndAsk bench(&co, true);
+    obdbench::ListenAndAsk bench(&co, true, last_part);
     drive(co, bench, 600000);
     return 0;
   }

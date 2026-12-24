@@ -46,6 +46,7 @@ obd_bench:
   motion: car_motion
   mode: listen_and_ask
   bus: can_29bit_500k
+  while_driving: true
   run: 1
   broadcast_interval: 5s
 
