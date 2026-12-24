@@ -209,8 +209,7 @@ class TripDetector {
       const bool may_start =
           this->can_start_ || (sure && std::isfinite(from_parked) && from_parked >= this->config_.sure_distance_m);
       this->fast_fixes_ = is_fast && may_start ? this->fast_fixes_ + 1 : 0;
-      if (this->fast_fixes_ >= this->config_.start_fixes &&
-          from_parked >= this->config_.start_distance_m) {
+      if (this->fast_fixes_ >= this->config_.start_fixes && from_parked >= this->config_.start_distance_m) {
         this->moving_ = true;
         this->fast_fixes_ = 0;
         this->still_since_ = 0;
@@ -257,7 +256,7 @@ class TripDetector {
   bool felt_moving_{false};
   bool going_{false};
   bool vehicle_still_{false};
-  uint8_t sure_run_{0};  // fixes in a row at sure_speed_kmh or more, at most sure_fixes
+  uint8_t sure_run_{0};      // fixes in a row at sure_speed_kmh or more, at most sure_fixes
   uint32_t still_since_{0};  // a trip under way: the first fix since its last moving one; 0: moving
   uint8_t fast_fixes_{0};
   uint32_t last_fast_{0};
