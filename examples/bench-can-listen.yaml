@@ -32,7 +32,7 @@
 # How to run it: install this on a dongle by USB,
 # plug the splitter into the car, this dongle and the scan tool into the
 # splitter, switch the car on and use the scan tool as usual. The log goes to
-# the SD card only (/sdcard/can-listen.log): no Wi-Fi is set up. Unplug it
+# the SD card only (/sdcard/can-listen.log), about 4 MB an hour. Unplug it
 # afterwards: it doesn't sleep, so it would drain the car's battery if left in. Then put the normal config back.
 #
 # Two bus formats: the Volvo's standard requests and answers are on 29-bit IDs
@@ -43,10 +43,13 @@
 substitutions:
   name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs)
   can_format: "7"                 # ATSP: 7 29-bit IDs, 6 11-bit IDs (both 500 kbit/s; never another bit rate)
-  broadcast_seconds: "5"          # a broadcast whose data changes is logged at most this often
+  broadcast_seconds: "1"          # a broadcast whose data changes is logged at most this often
 
 esphome:
   name: ${name}
+  on_boot:
+    - delay: 2min                 # no known Wi-Fi in reach: stop looking
+    - wifi.disable:
   on_loop:
     # Read here rather than with uart's debug option, which takes 50 bytes a
     # loop: too slow for this bus, so many lines came damaged
@@ -116,6 +119,23 @@ esphome:
               while (i < heard_n && heard[i].id != can_id)
                 i++;
               const bool is_new = i == heard_n;
+              if (can_id == 0x1FFF0155 && dlc == 8 && ::time(nullptr) < 1700000000) {
+                // The Volvo's UTC: hours, minutes and seconds are certain; the
+                // date's place (month, day - 1, year - 1950) is read off one day
+                struct tm tm {};
+                tm.tm_year = data[7] + 50;
+                tm.tm_mon = (data[2] & 0x0F) - 1;
+                tm.tm_mday = data[5] + 1;
+                tm.tm_hour = data[3];
+                tm.tm_min = data[4];
+                tm.tm_sec = data[6];
+                time_t utc = ::mktime(&tm);  // the timezone is UTC
+                if (data[3] < 24 && data[4] < 60 && data[6] < 60 && utc > 1790000000) {
+                  struct timeval tv {utc, 0};
+                  ::settimeofday(&tv, nullptr);
+                  ESP_LOGI("clock", "Clock set by the car's broadcast, %" PRIu32 " ms after power-up", now);
+                }
+              }
               if (is_new && heard_n < 64)
                 heard[heard_n++] = {can_id, 0, 0, {}, 0};
               bool diagnostic = can_id >> 16 == 0x18DA || can_id >> 16 == 0x18DB || can_id >> 8 == 0x7;
@@ -166,6 +186,23 @@ esp32:
 
 logger:
   level: DEBUG
+
+# The clock, so the log has real times: SNTP over your Wi-Fi if it's in reach at
+# power-up (secrets wifi_ssid and wifi_password), then Wi-Fi goes off. Without
+# it, a Volvo's own UTC broadcast sets it once the car is on; on other cars the
+# log counts seconds since power-up (+123s).
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: UTC
+    on_time_sync:
+      - lambda: ESP_LOGI("clock", "Clock set by SNTP, %" PRIu32 " ms after power-up; Wi-Fi off", millis());
+      - wifi.disable:
 
 external_components:
   - source: github://raetha/esphome-freematics@main
