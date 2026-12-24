@@ -1,37 +1,37 @@
-# Can this co-processor listen to the car and still do its other work? That
-# decides whether listening can replace asking (docs/backlog.md). One run, the
-# car parked and on, answers:
+# Can this co-processor listen to the car and still do its other work, and how
+# is it kept from sending requests of its own? That decides how listening
+# replaces asking (docs/backlog.md). Second version: in the first run
+# (2026-12-24) it fell silent at a "03" sent with the filter wide open, so the
+# rest wasn't tested. Each part now starts by resetting it, and a part in which
+# it stops answering is left for the next one.
 #
-#   1. While it listens (ATM1), does it still give the voltage (ATRV) and the
-#      GNSS position (ATGPS), and do the car's frames go on?
-#   2. Do ATCF and ATCM narrow what it hears down to one ID?
-#   3. If it can't do both at once: how fast can it switch (ATM0, ATGPS, ATM1)?
-#   4. Does a request sent while it listens bring every module's answer (the
-#      Volvo's module CB, which keeps the U0100)?
-#   5. What stops the co-processor's own requests? From its first request on it
-#      sends "0100" by itself whenever 1.5 s pass without one, until it's reset
-#      (heard 2026-12-24). Tried: ATZ, ATSP again, ATPC, and ATM1 then ATM0.
+#   1. While it listens and frames come in, does it still give the GNSS position
+#      (ATGPS) and the voltage (ATRV)?
+#   2. Listen, stop, set the filter to answers only, ask, open it again and
+#      listen: three times over. Does it keep answering, and does it send no
+#      requests of its own while it listens?
+#   3. Its own requests under way (one "0100", then left alone: it repeats
+#      "0100" every 1.5 s): does listening stop them, and do they come back after?
+#   4, 5, 6. Does ATZ, ATSP or ATPC stop them?
 #
-# Part 5 needs a second dongle to hear it: bench-can-listen.yaml on the same
-# port through the splitter, plugged in first. The other parts don't.
+# It asks the car seven times ("0101", "03", "012F" and four "0100"), and its
+# firmware adds its own "0100"s in parts 3 to 6: standard read-only requests,
+# nothing written and no code cleared. On a Volvo plug-in hybrid from 2022
+# requests can bring up a brief ESC warning (packages/obd-read.yaml): run it
+# parked, never driving.
 #
-# Part 4 asks the car: "03" (stored fault codes) and "0101" (check engine light
-# and fault count) while listening, then "03" once more not listening, 5 s
-# apart. Part 5 sends "0100" (which values it has) four times. All are standard
-# read-only requests, once per power-up, nothing written and no code cleared.
-# On a Volvo plug-in hybrid from 2022 requests can bring up
-# a brief ESC warning (packages/obd-read.yaml): run it parked, never driving.
+# Parts 2 to 6 need a second dongle to hear the bus: bench-can-listen.yaml on
+# the same port through the splitter, plugged in first.
 #
 # How to run it: install it by USB as freematics-test, switch the car on (ready
-# to drive, in P, outdoors if you can, for the GNSS), plug the dongle in with no scan
-# tool on the port, and wait 7 minutes. Then unplug it, switch the car off, put
-# the normal configuration back and send the card's log
+# to drive, in P, outdoors if you can, for the GNSS), plug the dongle in with no
+# scan tool on the port, and wait 6 minutes. Then unplug it, switch the car off,
+# put the normal configuration back and send the card's log
 # (/sdcard/listen-and-ask.log). Keep the log private.
 
 substitutions:
   name: freematics-test           # the name this install goes by in ESPHome (a test name keeps it apart from the car configs)
   can_format: "7"                 # ATSP: 7 29-bit IDs, 6 11-bit IDs (both 500 kbit/s; never another bit rate)
-  one_id: "1FFF0120"              # part 2: an ID this car broadcasts (the Volvo's speed and odometer)
 
 esphome:
   name: ${name}
@@ -47,10 +47,14 @@ esp32:
 
 logger:
   level: DEBUG
+  logs:
+    wifi: ERROR
+    wifi_esp32: ERROR
 
 # The clock, so the log has real times: SNTP over your Wi-Fi if it's in reach at
 # power-up (secrets wifi_ssid and wifi_password), then Wi-Fi goes off. Without
-# it, the log counts seconds since power-up (+123s).
+# it, a Volvo's own UTC broadcast sets it; on other cars the log counts seconds
+# since power-up (+123s).
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
@@ -104,47 +108,55 @@ interval:
     then:
       - lambda: |-
           struct Step {
-            const char *command;  // empty: only wait
+            int part;
+            const char *command;  // empty: only wait; "reset": the co-processor's reset pin
             uint32_t wait_ms;     // before the next one
             const char *title;
           };
+          // The filter for answers only (asking), and wide open (listening)
+          static constexpr const char *ASK_ID = ${can_format} == 7 ? "ATCF 18DAF100\r" : "ATCF 7E8\r";
+          static constexpr const char *ASK_MASK = ${can_format} == 7 ? "ATCM 1FFFFF00\r" : "ATCM 7F8\r";
+          static constexpr const char *BUS = "ATSP${can_format}\r";
           static const Step STEPS[] = {
-              {"ATZ\r", 2000, "Set-up"}, {"ATE0\r", 1000, nullptr}, {"ATH1\r", 1000, nullptr},
-              {"ATSP${can_format}\r", 1000, nullptr}, {"ATGPSON\r", 3000, nullptr},
-              {"ATRV\r", 1000, nullptr}, {"ATGPS\r", 1000, nullptr},
+              {0, "reset", 4000, "0: set-up"}, {0, "ATE0\r", 300, nullptr}, {0, "ATH1\r", 300, nullptr},
+              {0, BUS, 300, nullptr}, {0, "ATGPSON\r", 3000, nullptr}, {0, "ATGPS\r", 500, nullptr},
+              {0, "ATRV\r", 500, nullptr},
               // From here on only once the dongle is known to be in a car
-              {"ATM1\r", 10000, "1: listening alone"},
-              {"ATRV\r", 3000, "1: voltage while listening"}, {"ATGPS\r", 3000, "1: GNSS while listening"},
-              {"", 5000, "1: do frames still come?"},
-              {"ATM0\r", 2000, "1: listening off"}, {"ATRV\r", 1000, nullptr},
-              {"ATCF ${one_id}\r", 1000, "2: one ID only"}, {"ATCM 1FFFFFFF\r", 1000, nullptr},
-              {"ATM1\r", 5000, "2: listening to one ID"}, {"ATM0\r", 1000, nullptr},
-              {"ATCF 0\r", 1000, nullptr}, {"ATCM 0\r", 1000, nullptr},
-              {"ATM1\r", 1000, "3: switching, 1 s of listening"}, {"ATM0\r", 200, nullptr}, {"ATGPS\r", 300, nullptr},
-              {"ATM1\r", 1000, "3: again"}, {"ATM0\r", 200, nullptr}, {"ATGPS\r", 300, nullptr},
-              {"ATM1\r", 1000, "3: again"}, {"ATM0\r", 200, nullptr}, {"ATGPS\r", 300, nullptr},
-              // Part 4: the car is asked
-              {"ATM1\r", 3000, "4: listening again"},
-              {"03\r", 5000, "4: 03 while listening"}, {"0101\r", 5000, "4: 0101 while listening"},
-              {"ATM0\r", 2000, "4: listening off"}, {"03\r", 5000, "4: 03, not listening"},
-              {"ATRV\r", 1000, "Still answering?"},
-              {"ATZ\r", 2000, "5: set-up again"}, {"ATE0\r", 1000, nullptr}, {"ATSP${can_format}\r", 5000, nullptr},
-              {"0100\r", 10000, "5: one 0100, then 10 s without a word from us"},
-              {"ATZ\r", 10000, "5: does ATZ stop its own requests?"}, {"ATSP${can_format}\r", 1000, nullptr},
-              {"0100\r", 5000, "5: 0100 again"}, {"ATSP${can_format}\r", 10000, "5: does ATSP stop them?"},
-              {"0100\r", 5000, "5: 0100 again"}, {"ATPC\r", 10000, "5: does ATPC stop them?"},
-              {"0100\r", 5000, "5: 0100 again"}, {"ATM1\r", 3000, "5: listening on"},
-              {"ATM0\r", 10000, "5: does listening on and off stop them?"},
+              {1, "ATCF 0\r", 200, "1: listening"}, {1, "ATCM 0\r", 200, nullptr}, {1, "ATM1\r", 5000, nullptr},
+              {1, "ATGPS\r", 2000, "1: GNSS while frames come in"}, {1, "ATRV\r", 2000, "1: voltage while frames come in"},
+              {1, "ATGPS\r", 2000, "1: GNSS again"}, {1, "", 3000, "1: do frames still come?"},
+              {1, "ATM0\r", 500, "1: listening off"}, {1, "ATGPS\r", 500, nullptr},
+              // The car is asked from here on
+              {2, "reset", 4000, "2: asking between listening"}, {2, "ATE0\r", 300, nullptr}, {2, "ATH1\r", 300, nullptr},
+              {2, BUS, 300, nullptr},
+              {2, "ATCF 0\r", 100, nullptr}, {2, "ATCM 0\r", 100, nullptr}, {2, "ATM1\r", 5000, "2: listening"},
+              {2, "ATM0\r", 100, "2: 0101"}, {2, ASK_ID, 100, nullptr}, {2, ASK_MASK, 100, nullptr}, {2, "0101\r", 600, nullptr},
+              {2, "ATCF 0\r", 100, nullptr}, {2, "ATCM 0\r", 100, nullptr}, {2, "ATM1\r", 10000, "2: listening"},
+              {2, "ATM0\r", 100, "2: 03"}, {2, ASK_ID, 100, nullptr}, {2, ASK_MASK, 100, nullptr}, {2, "03\r", 600, nullptr},
+              {2, "ATCF 0\r", 100, nullptr}, {2, "ATCM 0\r", 100, nullptr}, {2, "ATM1\r", 10000, "2: listening"},
+              {2, "ATM0\r", 100, "2: 012F"}, {2, ASK_ID, 100, nullptr}, {2, ASK_MASK, 100, nullptr}, {2, "012F\r", 600, nullptr},
+              {2, "ATCF 0\r", 100, nullptr}, {2, "ATCM 0\r", 100, nullptr}, {2, "ATM1\r", 10000, "2: listening"},
+              {2, "ATM0\r", 500, nullptr},
+              {3, "reset", 4000, "3: its own requests, then listening"}, {3, "ATE0\r", 300, nullptr}, {3, "ATH1\r", 300, nullptr},
+              {3, BUS, 300, nullptr}, {3, "0100\r", 8000, "3: one 0100, then 8 s without a word from us"},
+              {3, "ATCF 0\r", 100, nullptr}, {3, "ATCM 0\r", 100, nullptr}, {3, "ATM1\r", 10000, "3: listening: do they stop?"},
+              {3, "ATM0\r", 100, nullptr}, {3, ASK_ID, 100, nullptr}, {3, ASK_MASK, 8000, "3: listening off: do they come back?"},
+              {4, "reset", 4000, "4: ATZ"}, {4, "ATE0\r", 300, nullptr}, {4, BUS, 300, nullptr}, {4, "0100\r", 5000, nullptr},
+              {4, "ATZ\r", 8000, "4: do they stop?"},
+              {5, "reset", 4000, "5: ATSP"}, {5, "ATE0\r", 300, nullptr}, {5, BUS, 300, nullptr}, {5, "0100\r", 5000, nullptr},
+              {5, BUS, 8000, "5: do they stop?"},
+              {6, "reset", 4000, "6: ATPC"}, {6, "ATE0\r", 300, nullptr}, {6, BUS, 300, nullptr}, {6, "0100\r", 5000, nullptr},
+              {6, "ATPC\r", 8000, "6: do they stop?"},
           };
           static constexpr int STEP_COUNT = sizeof(STEPS) / sizeof(STEPS[0]);
-          static constexpr int FIRST_IN_CAR = 7;
-          static constexpr int FIRST_REQUEST = 29;
           static constexpr uint32_t SETTLE_MS = 180000;  // the car's modules all up (docs/vehicle-data.md)
-          static int step = -2;   // -2: reset low, -1: reset high, then STEPS
+          static int step = 0;      // the next one
+          static bool done = false;
+          static bool resetting = false;
+          static bool answered = true;
           static uint32_t next = 0;
           static float volts = 0;
           static uint32_t frames = 0;
-          static uint32_t first_frame = 0;
           static uint32_t last_frame = 0;
           static uint32_t sent_at = 0;
           static uint32_t ids[64];
@@ -165,12 +177,13 @@ interval:
             if (len == 0)
               continue;
             if (line[0] != 0x24 || strncmp(line + 1, "MON", 3) != 0) {
+              answered = true;
               if (strstr(line, "GNIFO") != nullptr) {
                 ESP_LOGI("test", "<<< a GNSS answer, %u characters, %" PRIu32 " ms after the command", (unsigned) len,
                          now - sent_at);
               } else {
                 ESP_LOGI("test", "<<< %s  (%" PRIu32 " ms)", line, now - sent_at);
-                if (step >= 0 && step <= FIRST_IN_CAR && line[len - 1] == 'V')
+                if (line[len - 1] == 'V')
                   volts = strtof(line, nullptr);
               }
               continue;
@@ -189,68 +202,88 @@ interval:
                   want += std::min<int>(b[id_bytes], 9);
               }
               if (count != want || b[id_bytes] > 8) {
-                ESP_LOGI("test", "<<< not only frames: %s", line);
+                answered = true;  // an answer in the middle of a frame's line
+                ESP_LOGI("test", "<<< not only frames: %u characters%s", (unsigned) len,
+                         strstr(line, "GNIFO") != nullptr ? ", a GNSS answer among them" : "");
                 break;
               }
               uint32_t can_id = 0;
               for (int i = 0; i < id_bytes; i++)
                 can_id = can_id << 8 | b[i];
-              if (frames++ == 0)
-                first_frame = now;
+              const uint8_t *data = b + id_bytes + 1;
+              frames++;
               last_frame = now;
               int i = 0;
               while (i < ids_n && ids[i] != can_id)
                 i++;
               if (i == ids_n && ids_n < 64)
                 ids[ids_n++] = can_id;
+              if (can_id == 0x1FFF0155 && b[id_bytes] == 8 && ::time(nullptr) < 1700000000) {
+                // The Volvo's UTC (docs/vehicle-data.md)
+                struct tm tm {};
+                tm.tm_year = data[7] + 50;
+                tm.tm_mon = (data[2] & 0x0F) - 1;
+                tm.tm_mday = data[5] + 1;
+                tm.tm_hour = data[3];
+                tm.tm_min = data[4];
+                tm.tm_sec = data[6];
+                time_t utc = ::mktime(&tm);  // the timezone is UTC
+                if (data[3] < 24 && data[4] < 60 && data[6] < 60 && utc > 1790000000) {
+                  struct timeval tv {utc, 0};
+                  ::settimeofday(&tv, nullptr);
+                  ESP_LOGI("clock", "Clock set by the car's broadcast, %" PRIu32 " ms after power-up", now);
+                }
+              }
               if (can_id >> 16 == 0x18DA || can_id >> 16 == 0x18DB || can_id >> 8 == 0x7)
                 ESP_LOGI("test", "%" PRIu32 " %" PRIX32 ": %s", now, can_id,
-                         format_hex_pretty(b + id_bytes + 1, b[id_bytes], ' ', false).c_str());
+                         format_hex_pretty(data, b[id_bytes], ' ', false).c_str());
             }
           }
-          if ((int32_t) (now - next) < 0 || step > STEP_COUNT)
-            return;
-          if (step == -2) {
-            ESP_LOGI("test", "Part 4 asks the car three questions, at least 3 minutes after power-up");
-            id(coproc_reset).turn_off();
-            next = now + 1000;
-            step = -1;
-            return;
-          }
-          if (step == -1) {
+          if (resetting && now - sent_at >= 1000) {
             id(coproc_reset).turn_on();
-            next = now + 3000;
-            step = 0;
-            return;
+            resetting = false;
           }
-          if (step == FIRST_REQUEST && now < SETTLE_MS)
+          if (done || (int32_t) (now - next) < 0)
             return;
           if (step > 0) {
-            if (frames > 0) {
-              ESP_LOGI("test", "    %" PRIu32 " frames, %d IDs, the first %" PRIu32 " ms and the last %" PRIu32
-                       " ms after the command", frames, ids_n, first_frame - sent_at, last_frame - sent_at);
-            } else {
-              ESP_LOGI("test", "    no frames");
+            const Step &last = STEPS[step - 1];
+            if (frames > 0)
+              ESP_LOGI("test", "    %" PRIu32 " frames, %d IDs, the last %" PRIu32 " ms after the command", frames, ids_n,
+                       last_frame - sent_at);
+            if (!answered) {
+              ESP_LOGW("test", "    no answer to %.*s: on to the next part", (int) strcspn(last.command, "\r"), last.command);
+              while (step < STEP_COUNT && STEPS[step].part == last.part)
+                step++;
             }
           }
-          frames = 0;
-          ids_n = 0;
-          if (step == STEP_COUNT) {
+          if (step < STEP_COUNT && STEPS[step].part >= 1 && volts < 9.0f) {
+            ESP_LOGW("test", "%.1f V: not on a car's OBD port (or no answer to ATRV): stopping here", volts);
+            step = STEP_COUNT;
+          }
+          if (step >= STEP_COUNT) {
             id(coproc_reset).turn_off();  // held in reset: off the car's bus
             ESP_LOGI("test", "Done: nothing more is sent. Unplug the dongle and send the log");
-            step++;
-            return;
-          }
-          if (step == FIRST_IN_CAR && volts < 9.0f) {
-            ESP_LOGW("test", "%.1f V: not on a car's OBD port (or no answer to ATRV): stopping here", volts);
-            step = STEP_COUNT + 1;
+            done = true;
             return;
           }
           const Step &s = STEPS[step];
+          if (s.part >= 2 && now < SETTLE_MS) {
+            answered = true;  // said once
+            frames = 0;
+            return;
+          }
+          frames = 0;
+          ids_n = 0;
+          answered = true;
           if (s.title != nullptr)
             ESP_LOGI("test", "== %s", s.title);
-          if (s.command[0] != 0) {
+          if (strcmp(s.command, "reset") == 0) {
+            ESP_LOGI("test", "Resetting the co-processor");
+            id(coproc_reset).turn_off();
+            resetting = true;
+          } else if (s.command[0] != 0) {
             ESP_LOGI("test", ">>> %.*s", (int) strlen(s.command) - 1, s.command);
+            answered = false;
             id(coproc).write_str(s.command);
           }
           sent_at = now;

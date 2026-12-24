@@ -96,7 +96,15 @@ So the U0100 needs no manufacturer request: a plain `03` reads it, and our dongl
 
 **No warning on that drive,** 30 minutes with the co-processor listening all along and no request sent. That fits requests being the trigger but doesn't show it: most drives with requests are quiet too.
 
-**Why this heard what earlier builds didn't** (the same hardware). The normal build never listens (`ATM1`): it asks, and then the co-processor hands over only the answers to its own request, and of those only modules `10` and `11`. Listening, it hands over everything on the port, the answers of all eight modules to the BlueDriver included. The listens of 12-06 to 12-08 did use `ATM1`, but on 11-bit IDs at first, and with a parser that threw away every `$MON` line. So all eight modules' answers reach the co-processor; what's untried is sending a request while it's listening, which might get module `CB`'s U0100 through.
+**Why this heard what earlier builds didn't** (the same hardware). The normal build never listens (`ATM1`): it asks, and then the co-processor hands over only the answers to its own request, and of those only modules `10` and `11`. Listening, it hands over everything on the port, the answers of all eight modules to the BlueDriver included. The listens of 12-06 to 12-08 did use `ATM1`, but never set the filter, and without `ATCF` and `ATCM` this co-processor hands over nothing at all (10 s of silence on a busy port, then 180 frames a second once both were set to 0; 2026-12-24). They also began on 11-bit IDs, with a parser that threw away every `$MON` line.
+
+**Listening and asking on one co-processor** (`bench-listen-and-ask.yaml` beside a listener, parked, 2026-12-24; its first run):
+
+- Set to one ID, the filter hands over that ID alone (71 frames of `1FFF0120` in 5 s), so listening needn't flood the serial line.
+- Switching is quick: `ATM0`, `ATGPS` and `ATM1` are each answered within 20 ms, and frames come again at once. `ATGPS` and `ATRV` are answered with listening on too, though no frames were coming in then.
+- A request sent while listening reaches the car, and all eight modules answered it, but the co-processor says `NO DATA` and hands over none of the answers. So this doesn't bring module `CB`'s U0100 either (`43 01 C1` on the port both times): only Freematics can.
+- **While it listens it sends no `0100` of its own:** none in the 5 and 7 s after the two requests sent that way, where it otherwise starts after 1.5 s.
+- **Asking with the filter wide open silences it.** `03` after `ATCF 0`, `ATCM 0` and `ATM0` got no answer (the modules did answer), nor did anything after it, `ATZ` included. The same `03` did the same on 2026-12-23, when `ATZ` still brought it back. So the filter goes back to answers only before a request, and a co-processor that stops answering needs its reset pin.
 
 **No line was damaged.** The 2,044 lines counted so on the drive are whole frames joined in one line, as the co-processor prints them when the bus is busy (some cut by our own 127-character buffer). The bench file splits them since. Part of the BlueDriver capture's "damaged" lines may be the same.
 
