@@ -90,7 +90,9 @@ substitutions:
   # ha_stored_records: "50000"     # 48 bytes each: 50,000 is 2.4 MB, about 140 hours of driving at a 10 s moving interval
 
   # The car's own values over OBD-II (obd-read.yaml): to use it, uncomment it under packages: below
-  # obd_read_interval: "60"       # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last minute of driving
+  # obd_read_interval: "120"      # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last two minutes of driving
+  # obd_read_interval_heard: "600"  # s: the same while the car's broadcasts are heard, which leave only fuel, temperature and faults to ask
+  # obd_ask: "true"               # "false": send the car nothing, and have only what it broadcasts (needs a car's file)
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
   # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
   # answer first, so one request most times), as a scan tool finds it. Or set

@@ -33,6 +33,10 @@
 #define FREEMATICS_OBD_PROTOCOL 0  // auto
 #endif
 
+#ifndef FREEMATICS_OBD_ASK
+#define FREEMATICS_OBD_ASK true
+#endif
+
 namespace esphome::freematics_link {
 
 /// For the board's packages, which work with Wi-Fi, cellular or both: whether
@@ -98,25 +102,27 @@ enum class Command : uint8_t {
   GNSS_READ,
   GNSS_OFF,
   LOW_POWER,
-#ifdef USE_FREEMATICS_LISTEN
-  // Listening to the car's broadcasts, in this order: all answered by the co-processor, none a request to the car
+#if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
+  // Listening to the car's bus, in this order: all answered by the co-processor, none a request to the car
   LISTEN_ECHO_OFF,  // ATE0
   LISTEN_HEADERS,   // ATH1: with CAN IDs
-  LISTEN_PROTOCOL,  // ATSP<n>: the bus, from the car's file, never searched for
+  LISTEN_PROTOCOL,  // ATSP<n>
   LISTEN_FILTER,    // ATCF 0
   LISTEN_MASK,      // ATCM 0: with both, every ID (without them it hands over nothing)
   LISTEN_ON,        // ATM1
-  LISTEN_OFF,       // ATM0, before sleep
+  LISTEN_OFF,       // ATM0
 #endif
 #ifdef USE_FREEMATICS_OBD
-  OBD_ECHO_OFF,  // ATE0 (every OBD_* command comes after this one)
-  OBD_RESET,     // ATZ: resets the co-processor's OBD side, as Freematics' library does before anything else
-  OBD_PROTOCOL,  // ATSP<n> (obd_protocol, ISO 15765-4): set, or found by asking 0100 on each 500 kbit/s format
+  // The answers of every module, and nothing else, before a request made the new way (obd_all_)
+  ANSWERS_FILTER,  // ATCF 18DAF100, or 7E8
+  ANSWERS_MASK,    // ATCM 1FFFFF00, or 7F8
+  OBD_ECHO_OFF,    // ATE0 (every OBD_* command comes after this one)
+  OBD_RESET,       // ATZ: resets the co-processor's OBD side, as Freematics' library does before anything else
+  OBD_PROTOCOL,    // ATSP<n> (obd_protocol, ISO 15765-4): set, or found by asking 0100 on each 500 kbit/s format
 #endif
 #ifdef USE_FREEMATICS_OBD
   // Standard OBD-II requests, read-only (services 01, 03, 07, 09): these do reach the car
   OBD_HEADERS_OFF,     // ATH0: answers without CAN IDs, long answers as numbered lines
-  OBD_HEADERS_ON,      // ATH1: answers with each module's CAN ID (once a start with stored codes, for the log)
   OBD_SUPPORTED,       // 0100, 0120 ... 01A0: the supported-PID lists (obd_list_ says which)
   OBD_STATUS,          // 0101: check engine light, stored fault count
   OBD_FUEL,            // 012F: fuel level
@@ -129,8 +135,10 @@ enum class Command : uint8_t {
   OBD_VIN,             // 0902: VIN
   OBD_SPEED,           // 010D: vehicle speed (the check during a trip that stands still)
   OBD_MODULE_VOLTAGE,  // 0142: the control module's voltage, the car's own battery reading
-  OBD_STATUS_MODULES,  // 0101 with headers on: which modules answer, logged
-  OBD_CODES_MODULES,   // 03 with headers on: which modules keep stored codes, logged
+  // The same requests for fault codes, each the first after a reset: every module's answer comes, not only two
+  OBD_CODES_ALL,
+  OBD_PENDING_ALL,
+  OBD_PERMANENT_ALL,
 #endif
 };
 
@@ -200,20 +208,29 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
       this->reset_pin_->digital_write(!held);
   }
 
-  /// What the car's broadcasts say (obd-listen.yaml). Both false until it has been
+  /// What the car's broadcasts say (a car's file). Both false until it has been
   /// heard, and always in a configuration that doesn't listen.
   bool car_on() { return this->car_state_() == ::freematics::CarState::CAR_STATE_ON; }
   bool car_off() { return this->car_state_() == ::freematics::CarState::CAR_STATE_OFF; }
+  /// Whether the configuration has a car's file, so knows what the car broadcasts.
+  static constexpr bool listens() {
 #ifdef USE_FREEMATICS_LISTEN
+    return true;
+#else
+    return false;
+#endif
+  }
+  /// Listen from now on, or stop: stopping resets the co-processor, so it isn't a
+  /// working node on the car's bus any more. The GNSS restarts with it.
+  void listen(bool on) { this->listen_wanted_ = on && listens(); }
+  /// The car's own speed in km/h; NaN when it isn't heard.
+  float car_speed_kmh();
+#ifdef USE_FREEMATICS_LISTEN
+  void set_vin_id(uint32_t id) { this->listener_.set_vin_id(id); }
   void set_car_on_id(uint32_t id) { this->listener_.set_car_on_id(id); }
   void set_listen_signal(::freematics::ListenValue value, const ::freematics::ListenSignal &signal) {
     this->listener_.set_signal(value, signal);
   }
-  /// Listen from now on, or stop: stopping resets the co-processor, so it isn't a
-  /// working node on the car's bus any more. The GNSS restarts with it.
-  void listen(bool on) { this->listen_wanted_ = on; }
-  /// The car's own speed in km/h; NaN when it isn't heard.
-  float car_speed_kmh();
 #endif
 
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
@@ -235,6 +252,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
   void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
   void set_odometer_sensor(sensor::Sensor *s) { this->odometer_ = s; }
+#ifdef USE_TEXT_SENSOR
+  void set_vin_text_sensor(text_sensor::TextSensor *s) { this->vin_ = s; }
+#endif
 #endif
 #ifdef USE_FREEMATICS_OBD
   /// The 12 V reading that tells the OBD port's power from USB: below min_v
@@ -254,7 +274,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void set_check_engine_binary_sensor(binary_sensor::BinarySensor *s) { this->check_engine_ = s; }
 #endif
 #ifdef USE_TEXT_SENSOR
-  void set_vin_text_sensor(text_sensor::TextSensor *s) { this->vin_ = s; }
   void set_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->fault_codes_ = s; }
   void set_pending_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->pending_fault_codes_ = s; }
   void set_permanent_fault_codes_text_sensor(text_sensor::TextSensor *s) { this->permanent_fault_codes_ = s; }
@@ -264,16 +283,15 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// values with an entity; pending fault codes only when pending is true (they
   /// have no count to say whether asking is worth it: once a trip is enough); a
   /// pass refused or ended before them leaves them to the next one.
-  /// Refused on USB power, in standby, or after an error answer (until
-  /// obd_allow_again() or the next restart).
-  void obd_read(bool pending = true);
+  /// Then the co-processor is reset: from its first request until then it sends
+  /// "0100" to the car by itself every 1.5 s (docs/vehicle-data.md).
+  /// False when refused: on USB power, in standby, before the car has been on for
+  /// 3 minutes, or after an error answer (until obd_allow_again() or the next restart).
+  bool obd_read(bool pending = true);
   /// Lets the car be asked again after an error answer or a timeout stopped
   /// all requests, and forgets that the car was seen on; obd-read.yaml calls
   /// it while the car is parked, so both last one trip.
   void obd_allow_again();
-  /// Between trips: resets the co-processor if this trip set up its OBD side, so it isn't a working node on the
-  /// car's bus while the car is parked (it sends nothing, but acknowledges what it hears). The GNSS restarts with it.
-  void obd_release_bus();
 
   /// What the last check (obd_check) found.
   struct ObdCheck {
@@ -301,22 +319,31 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void handle_reply_(Command cmd, const char *reply);
   void handle_fix_(const char *reply);
   ::freematics::CarState car_state_();
-#ifdef USE_FREEMATICS_LISTEN
+  /// Whether the car's broadcasts gave this value, so it needn't be asked for.
+  bool heard_(::freematics::ListenValue value) const;
+#if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
   void read_lines_();
   void handle_line_();
-  void publish_heard_();
   void listen_ended_();
+  void listen_next_(uint32_t now);
+  void take_vin_(const char *vin);
+#endif
+#ifdef USE_FREEMATICS_LISTEN
+  void publish_heard_();
 #endif
 #ifdef USE_FREEMATICS_OBD
   bool obd_can_ask_(bool quiet);
   void obd_send_next_();
   void obd_check_done_();
+  bool obd_all_next_(uint32_t now);
+  void obd_all_answer_(Command cmd, const char *reply);
   void compare_voltage_(float car);
   void obd_answer_(Command cmd, const char *reply);
   void obd_stop_(const char *why, const char *reply);
   bool obd_wants_status_() const;
   /// Publishes the codes a reply holds; returns how many.
   uint8_t obd_publish_codes_(text_sensor::TextSensor *sensor, uint8_t service);
+  void obd_take_codes_();
 #endif
 
   GPIOPin *reset_pin_{nullptr};
@@ -374,7 +401,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint32_t fix_lost_at_{0};
   bool fix_loss_logged_{false};
 
-  char rx_[256]{};
+  char rx_[512]{};  // eight modules' answers with their IDs are about 300 characters
   size_t rx_len_{0};
 
   bool has_fix_{false};
@@ -392,22 +419,26 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
   sensor::Sensor *hybrid_ev_battery_{nullptr};
   sensor::Sensor *odometer_{nullptr};
+#ifdef USE_TEXT_SENSOR
+  text_sensor::TextSensor *vin_{nullptr};
 #endif
-#ifdef USE_FREEMATICS_LISTEN
   static constexpr uint8_t LISTEN_STEPS = 6;  // the commands from LISTEN_ECHO_OFF to LISTEN_ON
   static constexpr uint16_t LISTEN_MAX_MISSES = 15;
-  ::freematics::CarListener listener_;
-  ::freematics::CarState car_logged_{::freematics::CarState::CAR_STATE_UNKNOWN};
   uint32_t garbled_{0};     // lines that weren't frames to their end, since boot
   uint8_t listen_step_{0};  // how many of the commands have been sent since the last reset
-  bool listen_wanted_{false};
-  bool lines_{false};  // frames may come at any time: read line by line
+  bool lines_{false};       // frames may come at any time: read line by line
   size_t line_len_{0};
   char line_[512];  // several frames come joined in one line on a busy bus
 #endif
+#ifdef USE_FREEMATICS_LISTEN
+  ::freematics::CarListener listener_;
+  ::freematics::CarState car_logged_{::freematics::CarState::CAR_STATE_UNKNOWN};
+  bool vin_heard_{false};  // taken since boot
+#endif
+  bool listen_wanted_{false};
   bool offset_from_car_{false};  // learned from the car (0142), which the co-processor's doesn't replace
 
-#ifdef USE_FREEMATICS_OBD
+#if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
   // ATSP number in use: the one set, or (auto) the car's last, else 11-bit 500 kbit/s first
   uint8_t obd_protocol_{FREEMATICS_OBD_PROTOCOL != 0 ? FREEMATICS_OBD_PROTOCOL : 6};
 #endif
@@ -424,9 +455,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_STEP_SUPPORTED,
     OBD_STEP_COPROC_VOLTAGE,
     OBD_STEP_MODULE_VOLTAGE,
-    OBD_STEP_MODULES_STATUS,
-    OBD_STEP_MODULES_CODES,
-    OBD_STEP_MODULES_OFF,
     OBD_STEP_STATUS,
     OBD_STEP_CODES,
     OBD_STEP_PENDING,
@@ -460,7 +488,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   binary_sensor::BinarySensor *check_engine_{nullptr};
 #endif
 #ifdef USE_TEXT_SENSOR
-  text_sensor::TextSensor *vin_{nullptr};
   text_sensor::TextSensor *fault_codes_{nullptr};
   text_sensor::TextSensor *pending_fault_codes_{nullptr};
   text_sensor::TextSensor *permanent_fault_codes_{nullptr};
@@ -470,20 +497,33 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   uint32_t obd_next_at_{0};   // loop time the next request may go out
   uint32_t obd_on_since_{0};  // loop time the 12 V last began to say the car is on
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
-  uint8_t obd_list_{0};             // which supported-PID list is being read
-  uint8_t obd_stored_faults_{0};    // this pass's 0101 count
-  bool obd_ready_{false};           // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
-  bool obd_permanent_due_{false};   // as obd_pending_due_, for the permanent codes
-  bool obd_pending_due_{false};     // asked for and not yet read: a refused or cut-short pass keeps it
-  uint8_t obd_codes_read_{0};       // stored codes the last 03 answer held
-  bool obd_modules_logged_{false};  // this start's answers with module addresses are logged (only with stored codes)
+  uint8_t obd_list_{0};            // which supported-PID list is being read
+  uint8_t obd_stored_faults_{0};   // this pass's 0101 count
+  bool obd_ready_{false};          // ATZ, ATE0, ATH0, ATSP<n> sent since the co-processor's last reset
+  bool obd_permanent_due_{false};  // as obd_pending_due_, for the permanent codes
+  bool obd_pending_due_{false};    // asked for and not yet read: a refused or cut-short pass keeps it
+  uint8_t obd_codes_read_{0};      // stored codes the last 03 answer held
+  // Asking every module for its fault codes, one request to a reset
+  enum class ObdAll : uint8_t {
+    OBD_ALL_IDLE,
+    OBD_ALL_RESET,
+    OBD_ALL_LISTEN,
+    OBD_ALL_FILTER,
+    OBD_ALL_MASK,
+    OBD_ALL_ASK
+  };
+  static constexpr uint32_t OBD_ALL_LISTEN_MS = 5000;
+  ObdAll obd_all_{ObdAll::OBD_ALL_IDLE};
+  uint8_t obd_all_due_{0};       // bit 0: stored codes, 1: pending, 2: permanent
+  bool obd_all_works_{true};     // false: no module answered so this trip, so they're asked the usual way
+  uint8_t obd_faults_asked_{0};  // the 0101 count when the stored codes were last asked for
+  uint32_t obd_all_since_{0};
   ::freematics::FuelSmoother fuel_smoother_;
-  bool obd_headers_on_{false};  // ATH1 is in force: replies carry CAN IDs
-  bool obd_vin_check_{false};   // read the VIN on this boot's first pass (a power-on: maybe another car)
-  bool obd_stopped_{false};     // an error answer: no more requests until a restart
-  bool obd_found_{false};       // the car answered 0100 on obd_protocol_ since boot (or it was set)
-  bool obd_probing_{false};     // the 0100 in flight is the probe
-  uint8_t obd_tries_{0};        // formats tried this pass without an answer
+  bool obd_vin_check_{false};  // read the VIN on this boot's first pass (a power-on: maybe another car)
+  bool obd_stopped_{false};    // an error answer: no more requests until a restart
+  bool obd_found_{false};      // the car answered 0100 on obd_protocol_ since boot (or it was set)
+  bool obd_probing_{false};    // the 0100 in flight is the probe
+  uint8_t obd_tries_{0};       // formats tried this pass without an answer
   bool obd_usb_logged_{false};
   bool obd_seen_on_{false};     // the 12 V has reached obd_on_voltage_ since the last obd_allow_again()
   bool obd_off_logged_{false};  // "not seen on" logged since then

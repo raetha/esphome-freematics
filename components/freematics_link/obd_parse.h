@@ -12,9 +12,10 @@
 namespace freematics {
 
 struct ObdMessages {
-  static constexpr uint8_t MAX = 4;
+  static constexpr uint8_t MAX = 10;
   static constexpr uint8_t SIZE = 48;
   uint8_t count;
+  uint32_t id[MAX];  // the module that answered (parse_obd_modules only)
   uint8_t len[MAX];
   uint8_t data[MAX][SIZE];
 };
@@ -143,6 +144,64 @@ inline ObdReply parse_obd_reply(const char *reply, ObdMessages *out) {
   if (out->count > 0)
     return ObdReply::OBD_REPLY_DATA;
   return error ? ObdReply::OBD_REPLY_ERROR : ObdReply::OBD_REPLY_NO_DATA;
+}
+
+/// The same with headers on (ATH1): each line a frame, its CAN ID first
+/// ("18DAF1CB 04 43 01 C1 00", "7E8 04 43 01 24 04"), then ISO 15765-2's own byte:
+/// a whole answer, the first of a long one ("10 08 ..."), or its next ("21 ...").
+/// False when no module answered.
+inline bool parse_obd_modules(const char *reply, ObdMessages *out) {
+  using namespace obd_detail;
+  out->count = 0;
+  uint16_t want[ObdMessages::MAX]{};
+  for (const char *p = reply; *p != '\0';) {
+    const char *begin = p;
+    while (*p != '\0' && *p != '\r' && *p != '\n')
+      p++;
+    const char *end = p;
+    if (*p != '\0')
+      p++;
+    while (begin < end && *begin == ' ')
+      begin++;
+    uint32_t id = 0;
+    const char *at = begin;
+    for (; at < end && hex_digit(*at) >= 0; at++)
+      id = id << 4 | static_cast<uint32_t>(hex_digit(*at));
+    int digits;
+    if ((at - begin != 3 && at - begin != 8) || !hex_only(at, end, &digits) || digits < 4 || digits > 16)
+      continue;
+    uint8_t bytes[8];
+    uint8_t n = 0;
+    int high = -1;
+    for (const char *c = at; c < end; c++) {
+      const int d = hex_digit(*c);
+      if (d < 0)
+        continue;
+      if (high >= 0)
+        bytes[n++] = static_cast<uint8_t>(high << 4 | d);
+      high = high < 0 ? d : -1;
+    }
+    uint8_t msg = 0;
+    uint8_t from;
+    if (bytes[0] >> 4 == 2) {
+      while (msg < out->count && out->id[msg] != id)
+        msg++;
+      if (msg == out->count)
+        continue;
+      from = 1;
+    } else {
+      if (bytes[0] >> 4 > 1 || out->count == ObdMessages::MAX)
+        continue;
+      msg = out->count++;
+      out->id[msg] = id;
+      out->len[msg] = 0;
+      from = bytes[0] >> 4 == 1 ? 2 : 1;
+      want[msg] = from == 2 ? static_cast<uint16_t>((bytes[0] & 0xF) << 8 | bytes[1]) : bytes[0];
+    }
+    for (uint8_t i = from; i < n && out->len[msg] < want[msg] && out->len[msg] < ObdMessages::SIZE; i++)
+      out->data[msg][out->len[msg]++] = bytes[i];
+  }
+  return out->count != 0;
 }
 
 /// The data bytes after "4x pid" in the first message that answers a service

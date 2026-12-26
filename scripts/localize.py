@@ -24,7 +24,7 @@ packages/network-cellular.yaml left out, and with packages/network-wifi.yaml
 and the device config's wifi: block left out, so CI builds each network alone.
 
 With --listen it also writes <example>-listen.yaml: with its optional packages, but
-packages/obd-listen.yaml and a car's file in place of packages/obd-read.yaml.
+a car's file (packages/cars/) after packages/obd-read.yaml.
 
 With --pending=<dir> it writes only <example>-pending.yaml: the example with its
 optional packages and packages/esphome-pending.yaml, whose ESPHome components come
@@ -179,11 +179,11 @@ def with_pending(text: str, components: Path, outdir: Path, root: Path = ROOT) -
 
 
 def with_listening(text: str, root: Path = ROOT) -> str:
-    """The config with its optional packages, listening to the car (the Volvo's
-    file) instead of asking it."""
+    """The config with its optional packages, listening to the car too (the
+    Volvo's file)."""
     line = re.compile(r"^(\s+)\S+: !include (\S+)/obd-read\.yaml$", re.MULTILINE)
     out, found = line.subn(
-        r"\1obd-listen: !include \2/obd-listen.yaml\n"
+        r"\g<0>\n"
         r"\1car: !include \2/cars/volvo-xc60-recharge-2023.yaml",
         localize(text, root, optional=True),
     )

@@ -6,8 +6,7 @@
 #
 # WARNING for Volvo plug-in hybrids from model year 2022: these requests can
 # bring up a brief ESC warning and take the car out of Pure mode. On a 2023
-# XC60 Recharge it happened three times in December 2026 (12-18, 12-20,
-# 12-23), once parked, though most drives bring nothing; Pure could be chosen
+# XC60 Recharge it happened four times in December 2026, once parked, though most drives bring nothing; Pure could be chosen
 # again right after. Volvo tells its dealers the same of third-party devices
 # on the diagnostic port. Why isn't known yet. If another car shows a warning
 # with this package on, take it out and please open an issue.
@@ -33,18 +32,20 @@
 #   longer keeps the trip going unless the car is felt moving, so the stop is
 #   dated when the car stopped. Without this package, GPS and the motion
 #   sensor decide alone.
-# - The co-processor adds requests of its own: from the first one of a trip
-#   until the trip ends (it's reset then), it sends "0100" (which values the
-#   car has) whenever 1.5 s pass without one, about 35 a minute, and every
-#   module answers. Its firmware does that, not this project; heard with a second
-#   dongle on 2026-12-24. Whether it can be stopped is being tested.
+# - The co-processor adds requests of its own: from our first one until its
+#   reset it sends "0100" (which values the car has) every 1.5 s, and every
+#   module answers. Its firmware does that, not this project (heard with a second
+#   dongle, 2026-12-24). So it's reset after every reading and check; the GPS
+#   misses a few seconds each time.
 # - One request at a time, 2 s apart; the bus from obd_protocol (auto: one
 #   0100 on each 500 kbit/s format until the car answers, once per boot; never
 #   the co-processor's own search); read-only services only (01, 03, 07, 09,
 #   0A).
-#   Stored fault codes at a trip's first reading and whenever the car
-#   counts some; pending and permanent ones (no count to go by) once a trip,
-#   at its first reading. Any error answer, or none
+#   Stored fault codes at a trip's first reading and whenever the car's
+#   count changes; pending and permanent ones (no count to go by) once a trip,
+#   after its first reading. Each of these is asked as the first request after a
+#   reset, which should bring every module's answer rather than two (being
+#   tested); if none answers so, the next reading asks the usual way. Any error answer, or none
 #   from the co-processor, stops all requests for the rest of that trip; a
 #   car that doesn't answer at all ("NO DATA") ends that reading only.
 # - On USB power (below the board's usb_voltage) nothing is ever asked: the log says so
@@ -61,11 +62,24 @@
 #   unplugging it), and the list of values the car has once per car, kept in
 #   flash: nothing it doesn't list is asked.
 #
+# With a car's file as well (packages/cars/, listed after this package): the
+# dongle listens to what the car broadcasts by itself, and asks only for the
+# rest, every obd_read_interval_heard. For the 2023 Volvo XC60 Recharge that's
+# the odometer, the battery, the VIN, the car's own speed (to tell a stop from GPS
+# drift) and whether it's on, with no checks sent at a stop; and the dongle
+# sleeps once the car is off even while it charges. It listens from when the car
+# is felt moving (a door is enough) until 5 minutes after the last movement with
+# the car off. obd_ask: "false" sends the car nothing at all: then there's no fuel
+# level, outside temperature, check engine light or fault codes. Many cars
+# broadcast nothing on this port, and most have no file yet.
+#
 # Each trip's stop carries the newest values to the tracking server and the
 # Home Assistant integration (trip_tracker's vehicle: below).
 
 substitutions:
-  obd_read_interval: "60"       # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last minute of driving
+  obd_read_interval: "120"      # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last two minutes of driving
+  obd_read_interval_heard: "600"  # s: the same while the car's broadcasts are heard, which leave only fuel, temperature and faults to ask
+  obd_ask: "true"               # "false": send the car nothing, and have only what it broadcasts (needs a car's file)
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
   # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
   # answer first, so one request most times), as a scan tool finds it. Or set
@@ -79,6 +93,7 @@ freematics_link:
     voltage: battery_voltage
     min_voltage: ${usb_voltage}
     on_voltage: ${ standby_voltage | default(13.2) }
+    ask: ${obd_ask}
 
 # The values go to the servers with each trip's stop (trip_tracker's vehicle:
 # the Home Assistant integration's sensors, Traccar's attributes), not as
@@ -170,12 +185,29 @@ globals:
     initial_value: "0"
 
 interval:
+  # With a car's file: listen while the car is on or something was felt in the
+  # last 5 minutes (a door is enough), and take its own word on standing still
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto *car = id(coproc_link);
+          if (!car->listens())
+            return;
+          const uint32_t felt = id(trips).last_motion_ms();
+          const bool moved = !id(trips).has_motion_sensor() || (felt != 0 && millis() - felt < 5 * 60 * 1000u);
+          const float v = id(battery_voltage).state;  // below usb_voltage: on USB, no car
+          car->listen(!std::isnan(v) && v >= ${usb_voltage} && (car->car_on() || id(trips).is_moving() || moved));
+          if (car->car_off()) {
+            id(trips).set_vehicle_still(true);
+          } else if (const float speed = car->car_speed_kmh(); !std::isnan(speed)) {
+            id(trips).set_vehicle_still(speed < 1);
+          }
   - interval: 10s
     then:
       - lambda: |-
           uint32_t now = millis();
+          const bool heard = id(coproc_link).car_on() || id(coproc_link).car_off();
           if (!id(trips).is_moving()) {
-            id(coproc_link).obd_release_bus();  // off the car's bus until the next trip
             id(coproc_link).obd_allow_again();  // an error stops requests for one trip only
             id(obd_trip_since) = 0;
             id(obd_last_read) = 0;
@@ -185,6 +217,8 @@ interval:
             id(obd_checks_seen) = id(coproc_link).obd_check_result().count;
             return;
           }
+          if (id(coproc_link).car_off())
+            return;  // its own word: no check needed
           // GPS clearly on the move (well above drift): no check asked, and a
           // check's "stopped" or "off" isn't taken (a glitch while driving)
           uint32_t fix_ms = id(trips).last_fix_ms();
@@ -219,16 +253,14 @@ interval:
           uint32_t felt = id(trips).last_motion_ms();
           bool unfelt = id(trips).has_motion_sensor() && (felt == 0 || now - felt >= 60 * 1000u) &&
                         (id(obd_said_moving) == 0 || now - id(obd_said_moving) >= 5 * 60 * 1000u);
-          if (!id(obd_car_off) && !gps_driving && (id(trips).still_s() >= 60 || unfelt) &&
+          if (!heard && !id(obd_car_off) && !gps_driving && (id(trips).still_s() >= 60 || unfelt) &&
               (id(obd_last_check) == 0 || now - id(obd_last_check) >= 60 * 1000u)) {
             if (id(coproc_link).obd_check())
               id(obd_last_check) = now | 1;
             return;
           }
-          if (id(obd_car_off)) {
-            id(coproc_link).obd_release_bus();  // the co-processor goes on asking by itself otherwise
+          if (id(obd_car_off))
             return;  // no reading from a car that's off
-          }
           // Standing still a minute or more: likely parked, the stop not yet
           // decided. The Volvo still answers then, with 0 for its fuel level
           // and battery: the trip keeps the values read on the move.
@@ -238,8 +270,11 @@ interval:
             id(obd_trip_since) = now | 1;
           if (now - id(obd_trip_since) < 60 * 1000u)  // a minute into the trip
             return;
-          if (id(obd_last_read) != 0 && now - id(obd_last_read) < ${obd_read_interval} * 1000u)
+          const uint32_t every = (heard ? ${obd_read_interval_heard} : ${obd_read_interval}) * 1000u;
+          if (id(obd_last_read) != 0 && now - id(obd_last_read) < every)
             return;
           bool first = id(obd_last_read) == 0;  // pending codes once a trip
           id(obd_last_read) = now | 1;
-          id(coproc_link).obd_read(first);
+          // Refused (the car on for less than 3 minutes): again in 30 s
+          if (!id(coproc_link).obd_read(first))
+            id(obd_last_read) = (now - every + 30 * 1000u) | 1;

@@ -81,7 +81,7 @@ jobs:
         run: pip install "$(grep -E '^clang-format==' requirements-dev.txt | cut -d' ' -f1)" "$(grep -E '^clang-tidy==' requirements-dev.txt | cut -d' ' -f1)"
 
       - name: clang-format check
-        run: clang-format --dry-run --Werror $(git ls-files 'components/*.h' 'components/*.cpp' 'tests/cpp/*.cpp')
+        run: clang-format --dry-run --Werror $(git ls-files 'components/*.h' 'components/*.cpp' 'tests/cpp/*.cpp' 'tests/cpp/*.h')
 
       # The ESPHome-facing files are checked by the firmware compile; the plain C++ headers here.
       - name: clang-tidy on the plain C++ headers
@@ -155,7 +155,7 @@ jobs:
         env:
           # Compiled: the owner's configuration with every optional package, the native API's (the
           # only one with the API and WireGuard), and the owner's configuration without its optional
-          # packages on each network alone, and it listening to the car instead of asking. The other examples are subsets of these and the bench
+          # packages on each network alone, and it listening to the car too. The other examples are subsets of these and the bench
           # configs are small and stand alone, so they're validated (every option and id() checked),
           # not compiled: each example build is about a minute, a validation under a second, and the
           # component tests reuse their cached builds.

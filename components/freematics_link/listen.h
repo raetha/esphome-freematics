@@ -75,6 +75,8 @@ class CarListener {
   static constexpr uint32_t STALE_MS = 5000;
 
   void set_car_on_id(uint32_t id) { this->on_id_ = id; }
+  /// The VIN's broadcast: the part first, 1 to 3, then 7, 7 and 3 characters.
+  void set_vin_id(uint32_t id) { this->vin_id_ = id; }
   void set_signal(ListenValue value, const ListenSignal &signal) { this->slot_(value).signal = signal; }
 
   /// Listening begins or ends. What was heard stays: a car heard going off is
@@ -91,6 +93,8 @@ class CarListener {
       this->since_ = now;
       this->off_ = false;
     }
+    if (id == this->vin_id_ && length == 8)
+      this->vin_part_(data);
     for (Slot &slot : this->slots_) {
       const ListenSignal &s = slot.signal;
       if (s.id == 0 || s.id != id || s.byte + s.length > length)
@@ -121,6 +125,8 @@ class CarListener {
 
   /// The last confirmed value, NaN when there's none (yet).
   float value(ListenValue value) const { return this->slots_[static_cast<uint8_t>(value)].value; }
+  /// The VIN, or nullptr until every part has been heard twice the same.
+  const char *vin() const { return this->vin_parts_ == 7 ? this->vin_ : nullptr; }
   /// The car's own speed in km/h, forwards or back; NaN when it isn't heard now.
   float speed_kmh(uint32_t now) const {
     const Slot &slot = this->slots_[static_cast<uint8_t>(ListenValue::LISTEN_VALUE_SPEED)];
@@ -134,11 +140,31 @@ class CarListener {
     float value{NAN};
     uint32_t at{0};
   };
+  void vin_part_(const uint8_t *data) {
+    const uint8_t part = static_cast<uint8_t>(data[0] - 1);
+    if (part > 2)
+      return;
+    const uint8_t n = part == 2 ? 3 : 7;
+    char *text = this->vin_ + 7 * part;
+    for (uint8_t i = 0; i < n; i++) {
+      if (std::isdigit(data[1 + i]) == 0 && std::isupper(data[1 + i]) == 0)
+        return;  // garbled
+    }
+    if (std::memcmp(text, data + 1, n) == 0) {
+      this->vin_parts_ |= 1 << part;
+    } else {
+      std::memcpy(text, data + 1, n);
+      this->vin_parts_ &= ~(1 << part);
+    }
+  }
   Slot &slot_(ListenValue value) { return this->slots_[static_cast<uint8_t>(value)]; }
 
   Slot slots_[static_cast<uint8_t>(ListenValue::LISTEN_VALUE_COUNT)];
   uint32_t on_id_{0};
-  uint32_t since_{0};  // when the car was last heard on, or listening began
+  uint32_t vin_id_{0};
+  char vin_[18]{};
+  uint8_t vin_parts_{0};  // a bit for each part heard twice the same
+  uint32_t since_{0};     // when the car was last heard on, or listening began
   bool listening_{false};
   bool heard_{false};
   bool off_{false};

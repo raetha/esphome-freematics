@@ -1,0 +1,105 @@
+"""freematics_link itself, run on the host against a co-processor and a car that
+behave as the logs showed (tests/cpp/link_sim.cpp): what goes out to the car, and
+what comes of it."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+LISTENING = ("-DUSE_FREEMATICS_LISTEN", "-DFREEMATICS_OBD_PROTOCOL=7")
+
+
+@pytest.fixture(scope="module")
+def sim(tmp_path_factory):
+    work = tmp_path_factory.mktemp("link_sim")
+    (work / "esphome").mkdir()
+    (work / "esphome" / "components").symlink_to(ROOT / "components")
+    built: dict[tuple[str, ...], Path] = {}
+
+    def run(*args: str, defines: tuple[str, ...] = ()) -> dict[str, str]:
+        if defines not in built:
+            exe = work / f"sim{len(built)}"
+            subprocess.run(
+                [
+                    "g++",
+                    "-std=gnu++20",
+                    "-DUSE_SENSOR",
+                    "-DUSE_BINARY_SENSOR",
+                    "-DUSE_TEXT_SENSOR",
+                    "-DUSE_FREEMATICS_OBD",
+                    *defines,
+                    f"-I{ROOT / 'tests/cpp/host'}",
+                    f"-I{work}",
+                    ROOT / "tests/cpp/link_sim.cpp",
+                    ROOT / "components/freematics_link/freematics_link.cpp",
+                    ROOT / "components/freematics_link/freematics_obd.cpp",
+                    "-o",
+                    exe,
+                ],
+                check=True,
+            )
+            built[defines] = exe
+        out = subprocess.run(
+            [built[defines], *args, "quiet"], capture_output=True, text=True, check=True
+        )
+        summary: dict[str, str] = {}
+        for line in out.stdout.splitlines():
+            key, _, value = (
+                line.rpartition(" ") if line[0] == "w" else line.partition(" ")
+            )
+            summary[key] = value
+        return summary
+
+    return run
+
+
+def test_a_car_with_a_file_is_heard_and_asked_for_the_rest(sim):
+    got = sim("volvo", "420", defines=LISTENING)
+    asked = got["asked"].split()
+    # The odometer, the battery and the VIN are heard, so never asked for
+    assert not {"01A6", "015B", "0902"} & set(asked)
+    assert asked[-7:] == ["03", "07", "0A", "0142", "0101", "012F", "0146"]
+    assert (got["vin"], got["odometer"], got["battery"]) == (
+        "YV4TEST0000012345",
+        "102114",
+        "91",
+    )
+    assert (got["fuel"], got["outside"]) == ("33", "13")
+    # From a module whose answer never came before
+    assert (got["stored"], got["faults"]) == ("U0100", "1")
+    # A request in the middle of the frames loses its answer
+    assert got["while listening"] == "0"
+    # Listening again at the end
+    assert (got["on"], got["speed"]) == ("1", "29")
+
+
+def test_a_car_without_a_file_is_asked_for_everything(sim):
+    got = sim("subaru", "420")
+    assert (got["stored"], got["pending"], got["permanent"]) == ("P2404",) * 3
+    assert (got["light"], got["faults"], got["odometer"]) == ("1", "1", "38386")
+    assert got["vin"] == "YV4TEST0000012345"
+
+
+@pytest.mark.parametrize("car", ["volvo", "subaru"])
+def test_the_co_processors_own_requests_end_with_each_reading(sim, car):
+    """They went on every 1.5 s until the trip's end before."""
+    defines = LISTENING if car == "volvo" else ()
+    short = sim(car, "420", defines=defines)
+    assert int(short["own"]) < 30
+    assert sim(car, "900", defines=defines)["own"] == short["own"]
+
+
+def test_the_usual_way_when_no_module_answers_the_first_request(sim):
+    got = sim("subaru", "420", "stubborn")
+    assert got["asked"].split().count("03") == 2  # once each way
+    assert (got["stored"], got["pending"], got["permanent"]) == ("P2404",) * 3
+
+
+def test_nothing_is_sent_when_told_not_to_ask(sim):
+    got = sim("volvo", "420", defines=(*LISTENING, "-DFREEMATICS_OBD_ASK=false"))
+    assert (got["asked"], got["own"]) == ("", "0")
+    assert (got["odometer"], got["vin"]) == ("102114", "YV4TEST0000012345")

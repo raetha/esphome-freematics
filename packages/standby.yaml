@@ -233,7 +233,7 @@ interval:
           else if (v < ${usb_voltage})
             still = ${standby_on_usb} && id(car_motion).has_state() && !id(car_motion).state;
           else if (id(coproc_link).car_on() || id(coproc_link).car_off())
-            still = id(coproc_link).car_off();  // the car's own word (obd-listen.yaml), charging or not
+            still = id(coproc_link).car_off();  // the car's own word (heard, with a car's file), charging or not
           else
             still = v < ${standby_voltage};
           // A fresh fix at moving speed: the car is driving, even before a

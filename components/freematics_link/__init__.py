@@ -8,8 +8,8 @@ freematics_link.obd_read action add standard OBD-II requests (read-only
 services 01, 03, 07 and 09), which do reach the car: see
 docs/vehicle-data.md. obd_protocol picks the bus they use (ATSP<n>); "auto"
 finds it with one 0100 request on each of the two 500 kbit/s formats, never
-ELM327's own search. Its listen: block instead hears what the car broadcasts,
-and sends the car nothing.
+ELM327's own search. Its listen: block hears what the car broadcasts, and sends
+the car nothing.
 """
 
 import subprocess
@@ -48,6 +48,7 @@ CONF_MIN_VOLTAGE = "min_voltage"
 CONF_ON_VOLTAGE = "on_voltage"
 CONF_OBD_PROTOCOL = "obd_protocol"
 CONF_LISTEN = "listen"
+CONF_ASK = "ask"
 CONF_BUS = "bus"
 CONF_BYTE = "byte"
 CONF_CAR_ON_ID = "car_on_id"
@@ -55,6 +56,8 @@ CONF_HYBRID_EV_BATTERY = "hybrid_ev_battery"
 CONF_MASK = "mask"
 CONF_MAX_STEP = "max_step"
 CONF_ODOMETER = "odometer"
+CONF_VIN = "vin"
+CONF_VIN_ID = "vin_id"
 
 # ELM327 protocol numbers (ATSP<n>) for the OBD-II CAN buses (ISO 15765-4); 0:
 # found by asking 0100 on 11-bit, then 29-bit IDs at 500 kbit/s. 250 kbit/s only
@@ -119,18 +122,11 @@ LISTEN_SCHEMA = cv.Schema(
         ),
         # A broadcast that comes only while the car is on
         cv.Required(CONF_CAR_ON_ID): CAN_ID,
+        # The VIN: the part first, 1 to 3, then 7, 7 and 3 characters
+        cv.Optional(CONF_VIN_ID): CAN_ID,
         **{cv.Optional(key): LISTEN_SIGNAL_SCHEMA for key in LISTEN_VALUES},
     }
 )
-
-
-def _listen_or_ask(config: ConfigType) -> ConfigType:
-    if CONF_LISTEN in config and CONF_OBD in config:
-        raise cv.Invalid(
-            "listen: and obd: can't be used together: take out obd-read.yaml, "
-            "or obd-listen.yaml and the car's file"
-        )
-    return config
 
 
 def _interval_or_off(value):
@@ -142,7 +138,7 @@ def _interval_or_off(value):
     )(value)
 
 
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(FreematicsLink),
@@ -170,6 +166,8 @@ CONFIG_SCHEMA = cv.All(
                     # At or above: the car is on (its 12 V system charging);
                     # a trip that never reaches it (a tow) isn't asked
                     cv.Optional(CONF_ON_VOLTAGE, default=13.2): cv.float_,
+                    # false: no request is ever sent, only what's heard is read
+                    cv.Optional(CONF_ASK, default=True): cv.boolean,
                 }
             ),
             # The car's broadcasts, without a request: a car's file (packages/cars/)
@@ -177,8 +175,7 @@ CONFIG_SCHEMA = cv.All(
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
-    .extend(uart.UART_DEVICE_SCHEMA),
-    _listen_or_ask,
+    .extend(uart.UART_DEVICE_SCHEMA)
 )
 
 FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
@@ -230,17 +227,21 @@ async def to_code(config):
     cg.add(var.set_battery_interval(config[CONF_BATTERY_INTERVAL].total_milliseconds))
     if corrected := config.get(CONF_CORRECTED_VOLTAGE):
         cg.add(var.set_corrected_voltage(await cg.get_variable(corrected)))
-    # 0: found by asking (auto)
-    cg.add_define("FREEMATICS_OBD_PROTOCOL", config[CONF_OBD_PROTOCOL])
+    # 0: found by asking (auto); a car's file says which
+    listen = config.get(CONF_LISTEN)
+    protocol = listen[CONF_BUS] if listen else config[CONF_OBD_PROTOCOL]
+    cg.add_define("FREEMATICS_OBD_PROTOCOL", OBD_PROTOCOLS[protocol])
     if obd := config.get(CONF_OBD):
         cg.add_define("USE_FREEMATICS_OBD")
+        cg.add_define("FREEMATICS_OBD_ASK", obd[CONF_ASK])
         voltage = await cg.get_variable(obd[CONF_VOLTAGE])
         cg.add(
             var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE], obd[CONF_ON_VOLTAGE])
         )
-    if listen := config.get(CONF_LISTEN):
+    if listen:
         cg.add_define("USE_FREEMATICS_LISTEN")
-        cg.add_define("FREEMATICS_LISTEN_PROTOCOL", OBD_PROTOCOLS[listen[CONF_BUS]])
+        if (vin_id := listen.get(CONF_VIN_ID)) is not None:
+            cg.add(var.set_vin_id(vin_id))
         cg.add(var.set_car_on_id(listen[CONF_CAR_ON_ID]))
         for key, value in LISTEN_VALUES.items():
             if (signal := listen.get(key)) is None:
@@ -275,9 +276,9 @@ def require_obd(keys: tuple[str, ...]):
         if not any(key in config for key in keys):
             return config
         link = fv.full_config.get().get(DOMAIN, {})
-        missing = [
-            k for k in keys if k in config and k not in link.get(CONF_LISTEN, {})
-        ]
+        listen = link.get(CONF_LISTEN, {})
+        heard = {*listen, *((CONF_VIN,) if CONF_VIN_ID in listen else ())}
+        missing = [k for k in keys if k in config and k not in heard]
         if CONF_OBD not in link and missing:
             raise cv.Invalid(
                 f"{', '.join(missing)} needs an obd: block in freematics_link, which "

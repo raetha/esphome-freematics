@@ -1,12 +1,18 @@
 # What a 2023 Volvo XC60 Recharge (plug-in hybrid) broadcasts on its OBD port,
-# for packages/obd-listen.yaml. Heard and checked on one car in December 2026
+# for packages/obd-read.yaml, which then listens for these values and asks only for
+# the rest. Heard and checked on one car in December 2026
 # (docs/vehicle-data.md, "The car's own broadcasts"); other Volvos of its
 # generation may be the same, but none has been tried.
+
+uart:
+  - id: !extend coproc
+    rx_buffer_size: 8192        # its broadcasts are about 8 kB a second
 
 freematics_link:
   listen:
     bus: can_29bit_500k
     car_on_id: 0x1FFF0120
+    vin_id: 0x1FFF0300
     speed:                # km/h, from 1/256 m/s around 0xC000
       id: 0x1FFF0120
       byte: 5
@@ -27,20 +33,3 @@ freematics_link:
       mask: 0x03FF
       multiply: 0.1
       max_step: 1
-
-sensor:
-  - platform: freematics_link
-    odometer:
-      id: obd_odometer
-      name: Odometer
-      internal: ${ api_entities_internal | default(true) }
-    hybrid_ev_battery:
-      id: obd_ev_battery
-      name: Hybrid or EV battery
-      internal: ${ api_entities_internal | default(true) }
-
-trip_tracker:
-  id: trips
-  vehicle:
-    odometer: obd_odometer
-    ev_battery: obd_ev_battery

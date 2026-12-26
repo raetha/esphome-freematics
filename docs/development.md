@@ -5,6 +5,7 @@
 | Path | What |
 | --- | --- |
 | `packages/freematics-oneplus-b.yaml` | The board package every device config pulls in; its `esphome: project: version` is the release version |
+| `packages/cars/*.yaml` | What one car broadcasts on its OBD port, for `obd-read.yaml` ([vehicle-data.md](vehicle-data.md)) |
 | `packages/uplink-*.yaml` | One uplink package per configuration ([configurations.md](configurations.md)) |
 | `components/freematics_link/` | The co-processor link component (GNSS, battery voltage, version, a time source); `link_parse.h` is plain C++, tested on the host |
 | `components/modem_supervisor/` | When to restart the cellular module and when to leave it searching (a SIM's first registration), and the settings it's sent, around ESPHome's `modem` component; `supervisor.h` is plain C++, tested on the host |

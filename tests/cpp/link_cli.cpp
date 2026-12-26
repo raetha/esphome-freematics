@@ -6,6 +6,9 @@
 //   end <reply>      -> length before "\r>", or -1
 //   devid <mac>      -> the Freematics device ID for a MAC address (aa:bb:cc:dd:ee:ff)
 //   obd <reply>      -> "data", "no data" or "error", then each message in hex after a "|"
+//   modules <reply>  -> each module's answer with headers on, "<id>=<hex>", or "none"
+//   heardvin         -> the VIN heard, or "none"
+//   vinid <id>       -> nothing
 //   pid <hex> <reply>      -> the PID's data bytes in hex, or "none"
 //   supported <hex> <reply> -> the list's bits in hex, or "none"
 //   status <reply>   -> "<mil 0/1> <count>", or "none"
@@ -68,6 +71,27 @@ int main() {
                           : what == "odometer" ? ListenValue::LISTEN_VALUE_ODOMETER
                                                : ListenValue::LISTEN_VALUE_BATTERY,
                           s);
+    } else if (cmd == "vinid") {
+      listener.set_vin_id(static_cast<uint32_t>(std::stoul(arg)));
+    } else if (cmd == "heardvin") {
+      std::printf("%s\n", listener.vin() != nullptr ? listener.vin() : "none");
+    } else if (cmd == "modules") {
+      ObdMessages msgs{};
+      if (!parse_obd_modules(arg.c_str(), &msgs))
+        std::printf("none");
+      for (uint8_t i = 0; i < msgs.count; i++) {
+        std::printf("%s%X=", i == 0 ? "" : " ", static_cast<unsigned>(msgs.id[i]));
+        for (uint8_t k = 0; k < msgs.len[i]; k++)
+          std::printf("%02X", msgs.data[i][k]);
+      }
+      uint16_t codes[8];
+      const uint8_t n = obd_fault_codes(msgs, 0x03, codes, 8);
+      for (uint8_t k = 0; k < n; k++) {
+        char text[6];
+        obd_code_text(codes[k], text);
+        std::printf(" %s", text);
+      }
+      std::printf("\n");
     } else if (cmd == "caron") {
       listener.set_car_on_id(static_cast<uint32_t>(std::stoul(arg)));
     } else if (cmd == "listen") {

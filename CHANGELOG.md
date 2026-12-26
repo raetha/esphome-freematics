@@ -7,19 +7,20 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - With `obd-read.yaml`, the outside temperature, in cars that report it: sent with each trip's stop, to Home Assistant (Compact GPS Tracker 0.2.0 or later) and to a tracking server (Traccar shows it as `temp2`; `temp1` is still the dongle's own). It's one more standard, read-only request per reading.
-- **Listening to the car instead of asking it (being tested):** `packages/obd-listen.yaml` hears what a car broadcasts on its OBD port and sends it no request at all. It needs a file that says what that car broadcasts; the first is for the 2023 Volvo XC60 Recharge (`packages/cars/`). There it gives the odometer, the hybrid battery's charge, the car's own speed, and whether the car is on, so the dongle can also sleep while the car charges. It doesn't give the fuel level, outside temperature, check engine light, fault codes or VIN; for those, `obd-read.yaml` still asks. Use one or the other. Many cars broadcast nothing on that port.
+- **Listening to the car (being tested):** with `obd-read.yaml` and a file that says what your car broadcasts (`packages/cars/`; the first is for the 2023 Volvo XC60 Recharge), the dongle hears the odometer, the hybrid battery's charge, the VIN, the car's own speed and whether it's on without asking, and asks only for the rest, every 10 minutes. It can then also sleep while the car charges. `obd_ask: "false"` sends the car nothing at all, without the fuel level, outside temperature, check engine light and fault codes. Many cars broadcast nothing on that port.
+- With `obd-read.yaml`, fault codes are asked for in a way that should bring every module's, not only two modules' (being tested). If the car doesn't answer that way, they're read as before.
 
 ### Changed
 
 - Reports still waiting on the SD card when this version is installed are dropped, as their format changed. Update while the dongle has been connected for a few minutes and none are waiting.
 - `obd-read.yaml` now warns about Volvo plug-in hybrids from model year 2022: reading the car's values can bring up a brief ESC warning and take the car out of Pure mode. It has happened three times on a 2023 XC60 Recharge; most drives bring nothing. The cause isn't known yet. The package is off unless you added it.
+- With `obd-read.yaml`, the dongle resets its co-processor after each reading. From the first request on, it kept sending requests of its own, about 38 a minute, until the trip ended. The GPS misses a few seconds each time, so a reading comes every 2 minutes instead of every minute (`obd_read_interval`).
 
 ### Fixed
 
 - With `obd-read.yaml`, a trip could end while the car was still driving: a stop at a light where the car said it stood still held for the rest of the drive if the motion sensor then felt nothing (a smooth road, or the dongle hanging from a cable). Steady driving at 30 km/h or more now ends that.
 - A trip the motion sensor doesn't feel now starts once GPS shows steady driving at 30 km/h or more, 300 m or more from where the car was parked.
 - In a garage, GPS noise could make a parked car look like it was driving: with `obd-read.yaml`, a trip then ended minutes late, with a wrong distance and top speed. Once the car says it stands still or is off, only a fix from enough satellites counts against it, and the noise no longer adds to the trip.
-- With `obd-read.yaml`, the dongle now leaves the car's OBD bus as soon as the car says it's switched off. It waited for the end of the trip before, and its co-processor went on asking by itself until then, for 11 minutes in one garage.
 - With records kept on the SD card, the card's queue could stop with "read failed" when a server took several batches quickly after a drive without signal. Records then stayed in memory only until the next restart, and the oldest were dropped when it filled up.
 
 ### Internal

@@ -1,5 +1,5 @@
-# ESPHome-style component test: freematics_link listening to the car's
-# broadcasts (listen:), which can't be used with obd:.
+# ESPHome-style component test: freematics_link with a car's broadcasts
+# (listen:) beside its requests.
 esphome:
   name: test-freematics-listen
 
@@ -32,6 +32,7 @@ freematics_link:
   listen:
     bus: can_29bit_500k
     car_on_id: 0x1FFF0120
+    vin_id: 0x1FFF0300
     speed:
       id: 0x1FFF0120
       byte: 5
@@ -52,13 +53,77 @@ freematics_link:
       mask: 0x03FF
       multiply: 0.1
       max_step: 1
+  battery_interval: 60s
+  obd:
+    voltage: battery_volts
+    min_voltage: 9.0
+    on_voltage: 13.2
+    ask: false
+  on_fix:
+    - logger.log:
+        format: "Fix %.6f,%.6f at %lu"
+        args: [fix.latitude, fix.longitude, "(unsigned long) fix.epoch"]
 
 sensor:
   - platform: freematics_link
+    latitude:
+      name: Latitude
+    longitude:
+      name: Longitude
+    altitude:
+      name: Altitude
+    speed:
+      name: Speed
+    course:
+      name: Course
+    satellites:
+      name: Satellites
+    hdop:
+      name: HDOP
+    battery_voltage:
+      name: Battery voltage
+      id: battery_volts
+    fuel_level:
+      name: Fuel level
     hybrid_ev_battery:
       name: Hybrid or EV battery
     odometer:
       name: Odometer
+    fault_count:
+      name: Fault codes stored
+    outside_temperature:
+      name: Outside temperature
+
+binary_sensor:
+  - platform: freematics_link
+    fix:
+      name: GNSS fix
+    check_engine:
+      name: Check engine light
+
+text_sensor:
+  - platform: freematics_link
+    version:
+      name: Co-processor version
+    vin:
+      name: VIN
+    fault_codes:
+      name: OBD fault codes
+    pending_fault_codes:
+      name: OBD pending fault codes
+    permanent_fault_codes:
+      name: OBD permanent fault codes
+
+time:
+  - platform: freematics_link
+    id: gnss_clock
+
+# The OBD reading action
+button:
+  - platform: template
+    name: Read the OBD values
+    on_press:
+      - freematics_link.obd_read:
 
 interval:
   - interval: 1s

@@ -241,8 +241,9 @@ def test_fuel_smoothing(cli):
 def volvo() -> list[str]:
     """The commands that set the listener up as the Volvo's file does."""
     text = (ROOT / "packages/cars/volvo-xc60-recharge-2023.yaml").read_text()
+    text = text.replace("!extend ", "")  # ESPHome's own tag
     listen = yaml.safe_load(text)["freematics_link"]["listen"]
-    lines = [f"caron {listen['car_on_id']}"]
+    lines = [f"caron {listen['car_on_id']}", f"vinid {listen['vin_id']}"]
     for key, name in (
         ("speed", "speed"),
         ("odometer", "odometer"),
@@ -327,3 +328,48 @@ def test_the_car_going_off(cli):
         "on",
         "off",
     ]
+
+
+def vin_frame(part: int, text: str) -> str:
+    data = [part, *text.encode()] + [0] * (7 - len(text))
+    return "heard 100 1FFF0300 " + " ".join(f"{b:02X}" for b in data)
+
+
+def test_the_vin_heard_in_three_parts(cli):
+    parts = [
+        vin_frame(1, "YV4TEST"),
+        vin_frame(2, "0000012"),
+        vin_frame(3, "345"),
+    ]
+    garbled = "heard 100 1FFF0300 02 30 27 00 00 00 31 32"
+    once = cli(*volvo(), *parts, "heardvin")
+    assert once[-1] == "none"  # not until each part has come twice the same
+    twice = cli(*volvo(), *parts, garbled, *parts, "heardvin")
+    assert twice[-1] == "YV4TEST0000012345"
+
+
+def test_every_modules_answer(cli):
+    """The Volvo's eight modules, 2026-12-24; its U0100 sits in module CB."""
+    ids = ("11", "14", "30", "CB", "10", "18", "CA", "2A")
+    reply = "".join(
+        f"18DAF1{i} " + ("04 43 01 C1 00 " if i == "CB" else "02 43 00 ") + "\\r"
+        for i in ids
+    )
+    out = cli(f"modules {reply}")[0].split()
+    assert len(out) == 9
+    assert out[3] == "18DAF1CB=4301C100"
+    assert out[8] == "U0100"
+    # The Subaru's, on 11-bit IDs
+    assert cli("modules 7E8 04 43 01 24 04 \\r7E9 02 43 00 \\r") == [
+        "7E8=43012404 7E9=4300 P2404"
+    ]
+    assert cli("modules NO DATA\\r") == ["none"]
+
+
+def test_a_modules_long_answer(cli):
+    """Three codes take two frames; another module's answer comes between."""
+    out = cli(
+        "modules 7E8 10 08 43 03 24 04 01 00 \\r7E9 02 43 00 \\r"
+        "7E8 21 C1 00 00 00 00 00 00 \\r"
+    )
+    assert out == ["7E8=430324040100C100 7E9=4300 P2404 P0100 U0100"]
