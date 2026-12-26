@@ -123,7 +123,7 @@ void FreematicsLink::obd_release_bus() {
   if (!this->obd_ready_ || this->reset_pin_ == nullptr || this->state_ != State::RUNNING ||
       this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->pending_ != Command::NONE)
     return;  // nothing set up, or busy: tried again at the next call
-  ESP_LOGI(TAG, "OBD: trip over; resetting the co-processor so it leaves the car's bus");
+  ESP_LOGI(TAG, "OBD: the trip is over or the car is off; resetting the co-processor so it leaves the car's bus");
   this->reset_();
 }
 

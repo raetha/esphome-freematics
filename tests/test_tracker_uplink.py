@@ -859,6 +859,25 @@ def test_a_red_light_does_not_end_the_trip_on_a_smooth_road(cli):
     assert stop_times(events, track(cli, events)) == []
 
 
+def test_garage_noise_is_not_sure_driving(cli):
+    """The Volvo, 2026-12-25: in the garage, switched off, fixes from three to
+    five satellites read up to 163 km/h and kept the trip going 5 minutes more."""
+    events = [
+        ("fix", 0, 0, 0),
+        ("fix", 10, 30, 90),
+        ("felt", 11, 0),
+        ("car", 12, 0),
+        ("fix", 20, 0, 90),
+        ("still", 30, 1),
+    ]
+    noise = [(t, 160, 90) for t in range(40, 100, 10)]
+    quiet = [("fix", t, 0, 90) for t in range(100, 600, 20)]
+    weak = events + [("weak", *f) for f in noise] + quiet
+    assert stop_times(weak, track(cli, weak)) == [200]  # 180 s after it stopped (20)
+    solid = events + [("fix", *f) for f in noise] + quiet
+    assert stop_times(solid, track(cli, solid)) == [280]
+
+
 def test_sure_driving_starts_a_trip_the_motion_sensor_missed(cli):
     lat, lon = PARKED
     drive = [("at", 2 * i, 60, 0, lat + 0.0003 * i, lon) for i in range(1, 15)]

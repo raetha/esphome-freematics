@@ -10,15 +10,15 @@ Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save 
 
 **Reading the cars (after 0.1.0):** the Volvo may show a brief ESC warning and leave Pure mode ([vehicle-data.md](vehicle-data.md) → "Volvo's own warning"); note the time to the minute if it does, in any test or drive.
 
-The two below run inside the normal configuration (`packages/bench-obd.yaml`, installed over the air; its header says how) and write to the normal log, so nothing is flashed over USB and "Request log upload" fetches the results.
+The one below runs inside the normal configuration (`packages/bench-obd.yaml`, installed over the air; its header says how) and writes to the normal log, so nothing is flashed over USB and "Request log upload" fetches the results.
 
-2. **Listening and asking in turns, and the co-processor's own requests (the Volvo, parked), second run** (in the first, 2026-12-24, the co-processor fell silent halfway). `bench_mode: listen_and_ask` on the Volvo's dongle, and, for its parts 2 to 6, `bench_mode: listen` on the other, both on the splitter; the car on in P for 6 minutes, then off. Part 1 alone needs no second dongle. Or on a drive (the owner, 2026-12-24: finding time to sit parked is the hard part): `bench_while_driving: "true"`, parts 1 to 3 only, on dry roads. Seven standard requests of ours, so an ESC warning is possible: parked, stay in P; on a drive, stop somewhere safe before touching the dongles. Look for: GNSS answers while frames come in (1); three rounds of listen, ask, listen without a silent co-processor (2); on the listener, whether the co-processor repeats `0100` while it listens (3), and whether `ATZ`, `ATSP` or `ATPC` ends that (4, 5, 6).
-3. **Listening on the Subaru.** `bench_mode: listen` with `bench_bus: can_11bit_500k`, on a drive (no trip is recorded meanwhile). If it hears nothing, once more with `can_29bit_500k`, parked and on for 5 minutes. For its P2404, the same beside the BlueDriver through the splitter while its scans run (save its report).
+2. **Listening on the Subaru.** `bench_mode: listen` with `bench_bus: can_11bit_500k`, on a drive (no trip is recorded meanwhile). If it hears nothing, once more with `can_29bit_500k`, parked and on for 5 minutes. For its P2404, the same beside the BlueDriver through the splitter while its scans run (save its report).
 
 ## Done
 
 Results in [plan.md](plan.md) → Log; each test's full steps are in this file's history (`git log -p docs/bench-tests.md`).
 
+- Listening and asking in turns (was 2, 2026-12-24, parts 1 to 3 on a drive): the co-processor listens and gives position and voltage at once; its own `0100`s go on until a reset ([vehicle-data.md](vehicle-data.md)). Parts 4 to 6, gentler ways to stop them, were left out: the reset does.
 - Two dongles on the splitter, on a drive (was 2, 2026-12-24): the co-processor's own requests found, the battery's charge and the engine confirmed, the port quiet when parked and not charging ([vehicle-data.md](vehicle-data.md)). The reading dongle ended its trip mid-drive (fixed).
 - Why only two of the Volvo's modules are heard (was 2, 2026-12-23): the co-processor's filter commands don't apply to requests; the test brought up an ESC warning ([vehicle-data.md](vehicle-data.md)).
 - Listening beside the BlueDriver on the Volvo (was 2, 2026-12-23): its requests, eight modules and the U0100 heard ([vehicle-data.md](vehicle-data.md)).

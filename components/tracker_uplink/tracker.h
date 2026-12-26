@@ -148,8 +148,9 @@ class Tracker {
   void set_creeping(bool felt) { this->trip_.set_creeping(felt); }
   void set_vehicle_still(bool still) { this->trip_.set_vehicle_still(still); }
   void resume(uint32_t last_fast) { this->trip_.resume(last_fast); }
-  Decision on_fix(uint32_t now, float speed_kmh, float course_deg, float latitude = NAN, float longitude = NAN) {
-    Trip trip = this->trip_.on_fix(now, speed_kmh, latitude, longitude);
+  Decision on_fix(uint32_t now, float speed_kmh, float course_deg, float latitude = NAN, float longitude = NAN,
+                  bool solid = true) {
+    Trip trip = this->trip_.on_fix(now, speed_kmh, latitude, longitude, solid);
     uint32_t at = trip == Trip::STOP ? this->trip_.stopped_at() : now;
     Decision d = this->sampler_.on_fix(at, course_deg, trip, this->trip_.moving(), this->trip_.going());
     if (d == Decision::STOP)

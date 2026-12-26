@@ -298,7 +298,7 @@ void TripTracker::process_fix_(Fix fix) {
   // car move; without one, GNSS noise could keep a parked car's trip going.
   this->detector_.set_creeping(this->has_motion_sensor() && this->last_motion_ms_ != 0 &&
                                static_cast<int32_t>(now_ms() - this->last_motion_ms_) < CREEP_MOTION_MS);
-  Trip trip = this->detector_.on_fix(fix.time, fix.speed_kmh, fix.latitude, fix.longitude);
+  Trip trip = this->detector_.on_fix(fix.time, fix.speed_kmh, fix.latitude, fix.longitude, fix.solid());
   bool moving = this->detector_.moving();
   bool going = this->detector_.going();
   // The first fix of a run at moving speed: if the run becomes a trip, the
@@ -330,7 +330,7 @@ void TripTracker::process_fix_(Fix fix) {
     const Fix &first = start.first.time != 0 ? start.first : fix;
     this->totals_.start(first.latitude, first.longitude, first.speed_kmh);
     this->totals_.add(fix.latitude, fix.longitude, fix.speed_kmh);
-  } else if (moving || trip == Trip::STOP) {
+  } else if ((moving || trip == Trip::STOP) && !this->detector_.drifting()) {
     this->totals_.add(fix.latitude, fix.longitude, fix.speed_kmh);
   }
   this->fix_trigger_.trigger(fix);

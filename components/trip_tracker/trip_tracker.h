@@ -40,6 +40,8 @@ struct Fix {
   float altitude_m;  // NAN: unknown
   uint8_t satellites;
   uint8_t hdop;  // x 10
+
+  bool solid() const { return ::trackcodec::solid_fix(this->satellites, this->hdop); }
 };
 
 /// A vehicle value not read (a byte).

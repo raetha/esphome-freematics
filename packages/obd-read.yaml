@@ -189,7 +189,7 @@ interval:
           // check's "stopped" or "off" isn't taken (a glitch while driving)
           uint32_t fix_ms = id(trips).last_fix_ms();
           bool gps_driving = fix_ms != 0 && now - fix_ms < 10 * 1000u && id(trips).last_fix().speed_kmh >= 20;
-          if (gps_driving && id(obd_car_off)) {
+          if (gps_driving && id(obd_car_off) && id(trips).last_fix().solid()) {
             // Switched off at a stop, then on again without the trip ending (a short stop): ask it again
             id(obd_car_off) = false;
             id(trips).set_vehicle_still(false);
@@ -225,8 +225,10 @@ interval:
               id(obd_last_check) = now | 1;
             return;
           }
-          if (id(obd_car_off))
+          if (id(obd_car_off)) {
+            id(coproc_link).obd_release_bus();  // the co-processor goes on asking by itself otherwise
             return;  // no reading from a car that's off
+          }
           // Standing still a minute or more: likely parked, the stop not yet
           // decided. The Volvo still answers then, with 0 for its fuel level
           // and battery: the trip keeps the values read on the move.

@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - With `obd-read.yaml`, a trip could end while the car was still driving: a stop at a light where the car said it stood still held for the rest of the drive if the motion sensor then felt nothing (a smooth road, or the dongle hanging from a cable). Steady driving at 30 km/h or more now ends that.
 - A trip the motion sensor doesn't feel now starts once GPS shows steady driving at 30 km/h or more, 300 m or more from where the car was parked.
+- In a garage, GPS noise could make a parked car look like it was driving: with `obd-read.yaml`, a trip then ended minutes late, with a wrong distance and top speed. Once the car says it stands still or is off, only a fix from enough satellites counts against it, and the noise no longer adds to the trip.
+- With `obd-read.yaml`, the dongle now leaves the car's OBD bus as soon as the car says it's switched off. It waited for the end of the trip before, and its co-processor went on asking by itself until then, for 11 minutes in one garage.
 - With records kept on the SD card, the card's queue could stop with "read failed" when a server took several batches quickly after a drive without signal. Records then stayed in memory only until the next restart, and the oldest were dropped when it filled up.
 
 ### Internal

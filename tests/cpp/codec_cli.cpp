@@ -33,6 +33,7 @@
 //   unix <ddmmyy> <hhmmsscc>        -> Unix seconds
 //   track <moving_speed> <stop_delay> <moving_interval> <turn_angle> <min_turn> <heartbeat> <n>
 //     then n lines: fix <time> <speed> <course> | at <time> <speed> <course> <lat> <lon> | tick <time>
+//       | weak <time> <speed> <course> (a fix from too few satellites)
 //       | car <time> <0|1> (whether a trip may start; prints NONE)
 //       | felt <time> <0|1> (whether the car is felt moving: creeping goes on; prints NONE)
 //       | still <time> <0|1> (whether the car says it stands still, OBD; prints NONE)
@@ -434,10 +435,10 @@ int main() {
         unsigned t;
         std::scanf("%7s %u", kind, &t);
         Decision d;
-        if (!std::strcmp(kind, "fix")) {
+        if (!std::strcmp(kind, "fix") || !std::strcmp(kind, "weak")) {
           float speed, course;
           std::scanf("%f %f", &speed, &course);
-          d = tr.on_fix(t, speed, course);
+          d = tr.on_fix(t, speed, course, NAN, NAN, std::strcmp(kind, "weak") != 0);
         } else if (!std::strcmp(kind, "at")) {  // a fix with a position
           float speed, course, lat, lon;
           std::scanf("%f %f %f %f", &speed, &course, &lat, &lon);

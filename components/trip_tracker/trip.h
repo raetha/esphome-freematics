@@ -30,13 +30,17 @@ struct TripConfig {
   // GNSS alone is believed over the motion sensor (which may feel nothing on a
   // smooth road) and over the car having said it stands still: this many fixes
   // in a row at this speed or more, far above drift, and to start a trip also
-  // this far from where the car was parked.
+  // this far from where the car was parked. Only fixes with a clear view of the
+  // sky count (solid_fix): in a garage a few satellites gave 163 km/h.
   float sure_speed_kmh = 30;
   uint8_t sure_fixes = 3;
   float sure_distance_m = 300;
 };
 
 enum class Trip : uint8_t { NONE, START, STOP };
+
+/// Whether a fix is good enough for its speed to be believed on its own.
+inline bool solid_fix(uint8_t satellites, uint8_t hdop_x10) { return satellites >= 6 && hdop_x10 <= 30; }
 
 /// Whether a trip under way before a restart went on through it: the car was
 /// at moving speed again (now, a fix's time) within the stop delay of the
@@ -157,6 +161,9 @@ class TripDetector {
   uint32_t last_moving() const { return this->last_fast_; }
   /// Whether the last fix counted as moving (fast, or creeping while felt moving).
   bool going() const { return this->going_; }
+  /// Whether the last fix was taken for drift: the car says it stands still.
+  /// Its speed and distance aren't the trip's.
+  bool drifting() const { return this->drifting_; }
   /// When the car stopped: the first fix after the trip's last moving one
   /// (Unix seconds). What a stop is dated.
   uint32_t stopped_at() const { return this->still_since_ != 0 ? this->still_since_ : this->last_fast_; }
@@ -179,9 +186,9 @@ class TripDetector {
   }
 
   /// A valid fix at time now (Unix seconds). Without a position (NaN), only
-  /// the speed decides a trip's start.
-  Trip on_fix(uint32_t now, float speed_kmh, float latitude = NAN, float longitude = NAN) {
-    if (speed_kmh >= this->config_.sure_speed_kmh) {
+  /// the speed decides a trip's start. solid: solid_fix().
+  Trip on_fix(uint32_t now, float speed_kmh, float latitude = NAN, float longitude = NAN, bool solid = true) {
+    if (solid && speed_kmh >= this->config_.sure_speed_kmh) {
       if (this->sure_run_ < this->config_.sure_fixes)
         this->sure_run_++;
     } else {
@@ -192,6 +199,7 @@ class TripDetector {
       this->vehicle_still_ = false;  // it said so at a stop it has since driven on from
     // The car says it stands still: only a fix while it's felt moving counts
     bool drift = this->moving_ && this->vehicle_still_ && !this->felt_moving_;
+    this->drifting_ = drift;
     bool is_fast = this->fast(speed_kmh) && !drift;
     bool creeping = this->moving_ && this->felt_moving_ && speed_kmh >= this->config_.creep_speed_kmh;
     this->going_ = is_fast || creeping;
@@ -256,6 +264,7 @@ class TripDetector {
   bool felt_moving_{false};
   bool going_{false};
   bool vehicle_still_{false};
+  bool drifting_{false};
   uint8_t sure_run_{0};      // fixes in a row at sure_speed_kmh or more, at most sure_fixes
   uint32_t still_since_{0};  // a trip under way: the first fix since its last moving one; 0: moving
   uint8_t fast_fixes_{0};
