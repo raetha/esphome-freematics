@@ -8,7 +8,8 @@ freematics_link.obd_read action add standard OBD-II requests (read-only
 services 01, 03, 07 and 09), which do reach the car: see
 docs/vehicle-data.md. obd_protocol picks the bus they use (ATSP<n>); "auto"
 finds it with one 0100 request on each of the two 500 kbit/s formats, never
-ELM327's own search.
+ELM327's own search. Its listen: block instead hears what the car broadcasts,
+and sends the car nothing.
 """
 
 import subprocess
@@ -19,8 +20,16 @@ import esphome.config_validation as cv
 import esphome.final_validate as fv
 from esphome import automation, pins
 from esphome.components import sensor, uart
-from esphome.const import CONF_ID, CONF_RESET_PIN
+from esphome.const import (
+    CONF_ID,
+    CONF_LENGTH,
+    CONF_MULTIPLY,
+    CONF_OFFSET,
+    CONF_RESET_PIN,
+    CONF_SPEED,
+)
 from esphome.core import CORE
+from esphome.types import ConfigType
 
 DOMAIN = "freematics_link"
 CODEOWNERS = ["@raetha"]
@@ -38,6 +47,14 @@ CONF_VOLTAGE = "voltage"
 CONF_MIN_VOLTAGE = "min_voltage"
 CONF_ON_VOLTAGE = "on_voltage"
 CONF_OBD_PROTOCOL = "obd_protocol"
+CONF_LISTEN = "listen"
+CONF_BUS = "bus"
+CONF_BYTE = "byte"
+CONF_CAR_ON_ID = "car_on_id"
+CONF_HYBRID_EV_BATTERY = "hybrid_ev_battery"
+CONF_MASK = "mask"
+CONF_MAX_STEP = "max_step"
+CONF_ODOMETER = "odometer"
 
 # ELM327 protocol numbers (ATSP<n>) for the OBD-II CAN buses (ISO 15765-4); 0:
 # found by asking 0100 on 11-bit, then 29-bit IDs at 500 kbit/s. 250 kbit/s only
@@ -57,7 +74,63 @@ FreematicsLink = freematics_link_ns.class_(
 ObdReadAction = freematics_link_ns.class_(
     "ObdReadAction", automation.Action, cg.Parented.template(FreematicsLink)
 )
-Fix = cg.global_ns.namespace("freematics").struct("Fix")
+freematics_ns = cg.global_ns.namespace("freematics")
+Fix = freematics_ns.struct("Fix")
+ListenSignal = freematics_ns.struct("ListenSignal")
+ListenValue = freematics_ns.enum("ListenValue", is_class=True)
+
+# What a car's file can say it broadcasts, in km/h, km and percent
+LISTEN_VALUES = {
+    CONF_SPEED: ListenValue.LISTEN_VALUE_SPEED,
+    CONF_ODOMETER: ListenValue.LISTEN_VALUE_ODOMETER,
+    CONF_HYBRID_EV_BATTERY: ListenValue.LISTEN_VALUE_BATTERY,
+}
+
+
+def _within_frame(config: ConfigType) -> ConfigType:
+    if config[CONF_BYTE] + config[CONF_LENGTH] > 8:
+        raise cv.Invalid("byte and length reach past the frame's 8 bytes")
+    return config
+
+
+CAN_ID = cv.int_range(min=1, max=0x1FFFFFFF)
+
+LISTEN_SIGNAL_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.Required(CONF_ID): CAN_ID,
+            # The first of its bytes (0 to 7), the highest one first
+            cv.Required(CONF_BYTE): cv.int_range(min=0, max=7),
+            cv.Optional(CONF_LENGTH, default=1): cv.int_range(min=1, max=4),
+            cv.Optional(CONF_MASK, default=0xFFFFFFFF): cv.hex_uint32_t,
+            cv.Optional(CONF_MULTIPLY, default=1.0): cv.float_,
+            cv.Optional(CONF_OFFSET, default=0.0): cv.float_,
+            # Two in a row further apart than this aren't believed
+            cv.Required(CONF_MAX_STEP): cv.positive_float,
+        }
+    ),
+    _within_frame,
+)
+
+LISTEN_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_BUS): cv.one_of(
+            *(name for name in OBD_PROTOCOLS if name != "auto"), lower=True
+        ),
+        # A broadcast that comes only while the car is on
+        cv.Required(CONF_CAR_ON_ID): CAN_ID,
+        **{cv.Optional(key): LISTEN_SIGNAL_SCHEMA for key in LISTEN_VALUES},
+    }
+)
+
+
+def _listen_or_ask(config: ConfigType) -> ConfigType:
+    if CONF_LISTEN in config and CONF_OBD in config:
+        raise cv.Invalid(
+            "listen: and obd: can't be used together: take out obd-read.yaml, "
+            "or obd-listen.yaml and the car's file"
+        )
+    return config
 
 
 def _interval_or_off(value):
@@ -69,7 +142,7 @@ def _interval_or_off(value):
     )(value)
 
 
-CONFIG_SCHEMA = (
+CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(FreematicsLink),
@@ -99,10 +172,13 @@ CONFIG_SCHEMA = (
                     cv.Optional(CONF_ON_VOLTAGE, default=13.2): cv.float_,
                 }
             ),
+            # The car's broadcasts, without a request: a car's file (packages/cars/)
+            cv.Optional(CONF_LISTEN): LISTEN_SCHEMA,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
-    .extend(uart.UART_DEVICE_SCHEMA)
+    .extend(uart.UART_DEVICE_SCHEMA),
+    _listen_or_ask,
 )
 
 FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
@@ -162,23 +238,50 @@ async def to_code(config):
         cg.add(
             var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE], obd[CONF_ON_VOLTAGE])
         )
+    if listen := config.get(CONF_LISTEN):
+        cg.add_define("USE_FREEMATICS_LISTEN")
+        cg.add_define("FREEMATICS_LISTEN_PROTOCOL", OBD_PROTOCOLS[listen[CONF_BUS]])
+        cg.add(var.set_car_on_id(listen[CONF_CAR_ON_ID]))
+        for key, value in LISTEN_VALUES.items():
+            if (signal := listen.get(key)) is None:
+                continue
+            fields = (
+                CONF_ID,
+                CONF_MASK,
+                CONF_MULTIPLY,
+                CONF_OFFSET,
+                CONF_MAX_STEP,
+                CONF_BYTE,
+                CONF_LENGTH,
+            )
+            cg.add(
+                var.set_listen_signal(
+                    value,
+                    cg.StructInitializer(
+                        ListenSignal, *((f, signal[f]) for f in fields)
+                    ),
+                )
+            )
     for conf in config.get(CONF_ON_FIX, []):
         await automation.build_automation(var.get_fix_trigger(), [(Fix, "fix")], conf)
 
 
 def require_obd(keys: tuple[str, ...]):
-    """A final check for the OBD entities and action: they need the obd: block,
-    which is what turns the requests on (freematics_link is this hub, not
-    another component's config)."""
+    """A final check for the OBD entities: they need the obd: block, which is what
+    turns the requests on, or a listen: block that says where the car broadcasts
+    them (freematics_link is this hub, not another component's config)."""
 
     def check(config):
         if not any(key in config for key in keys):
             return config
         link = fv.full_config.get().get(DOMAIN, {})
-        if CONF_OBD not in link:
+        missing = [
+            k for k in keys if k in config and k not in link.get(CONF_LISTEN, {})
+        ]
+        if CONF_OBD not in link and missing:
             raise cv.Invalid(
-                f"{', '.join(k for k in keys if k in config)} needs an obd: block "
-                "in freematics_link, which turns on the requests to the car"
+                f"{', '.join(missing)} needs an obd: block in freematics_link, which "
+                "turns on the requests to the car"
             )
         return config
 

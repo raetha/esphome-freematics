@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - With `obd-read.yaml`, the outside temperature, in cars that report it: sent with each trip's stop, to Home Assistant (Compact GPS Tracker 0.2.0 or later) and to a tracking server (Traccar shows it as `temp2`; `temp1` is still the dongle's own). It's one more standard, read-only request per reading.
+- **Listening to the car instead of asking it (being tested):** `packages/obd-listen.yaml` hears what a car broadcasts on its OBD port and sends it no request at all. It needs a file that says what that car broadcasts; the first is for the 2023 Volvo XC60 Recharge (`packages/cars/`). There it gives the odometer, the hybrid battery's charge, the car's own speed, and whether the car is on, so the dongle can also sleep while the car charges. It doesn't give the fuel level, outside temperature, check engine light, fault codes or VIN; for those, `obd-read.yaml` still asks. Use one or the other. Many cars broadcast nothing on that port.
 
 ### Changed
 

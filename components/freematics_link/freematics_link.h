@@ -16,6 +16,7 @@
 #endif
 
 #include "link_parse.h"
+#include "listen.h"
 #include "obd_parse.h"
 #include "esphome/core/preferences.h"
 #ifdef USE_WIFI
@@ -97,6 +98,16 @@ enum class Command : uint8_t {
   GNSS_READ,
   GNSS_OFF,
   LOW_POWER,
+#ifdef USE_FREEMATICS_LISTEN
+  // Listening to the car's broadcasts, in this order: all answered by the co-processor, none a request to the car
+  LISTEN_ECHO_OFF,  // ATE0
+  LISTEN_HEADERS,   // ATH1: with CAN IDs
+  LISTEN_PROTOCOL,  // ATSP<n>: the bus, from the car's file, never searched for
+  LISTEN_FILTER,    // ATCF 0
+  LISTEN_MASK,      // ATCM 0: with both, every ID (without them it hands over nothing)
+  LISTEN_ON,        // ATM1
+  LISTEN_OFF,       // ATM0, before sleep
+#endif
 #ifdef USE_FREEMATICS_OBD
   OBD_ECHO_OFF,  // ATE0 (every OBD_* command comes after this one)
   OBD_RESET,     // ATZ: resets the co-processor's OBD side, as Freematics' library does before anything else
@@ -189,6 +200,22 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
       this->reset_pin_->digital_write(!held);
   }
 
+  /// What the car's broadcasts say (obd-listen.yaml). Both false until it has been
+  /// heard, and always in a configuration that doesn't listen.
+  bool car_on() { return this->car_state_() == ::freematics::CarState::CAR_STATE_ON; }
+  bool car_off() { return this->car_state_() == ::freematics::CarState::CAR_STATE_OFF; }
+#ifdef USE_FREEMATICS_LISTEN
+  void set_car_on_id(uint32_t id) { this->listener_.set_car_on_id(id); }
+  void set_listen_signal(::freematics::ListenValue value, const ::freematics::ListenSignal &signal) {
+    this->listener_.set_signal(value, signal);
+  }
+  /// Listen from now on, or stop: stopping resets the co-processor, so it isn't a
+  /// working node on the car's bus any more. The GNSS restarts with it.
+  void listen(bool on) { this->listen_wanted_ = on; }
+  /// The car's own speed in km/h; NaN when it isn't heard.
+  float car_speed_kmh();
+#endif
+
   Trigger<Fix> *get_fix_trigger() { return &this->fix_trigger_; }
 
   /// Volts to add to the dongle's own battery reading (its ADC), kept in
@@ -205,6 +232,10 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void learn_offset_(float reference, bool from_car);
 
  public:
+#if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
+  void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
+  void set_odometer_sensor(sensor::Sensor *s) { this->odometer_ = s; }
+#endif
 #ifdef USE_FREEMATICS_OBD
   /// The 12 V reading that tells the OBD port's power from USB: below min_v
   /// the dongle is on USB, with no car to ask. At or above on_v the car's 12 V
@@ -218,8 +249,6 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   }
   void set_fuel_level_sensor(sensor::Sensor *s) { this->fuel_level_ = s; }
   void set_outside_temperature_sensor(sensor::Sensor *s) { this->outside_temperature_ = s; }
-  void set_hybrid_ev_battery_sensor(sensor::Sensor *s) { this->hybrid_ev_battery_ = s; }
-  void set_odometer_sensor(sensor::Sensor *s) { this->odometer_ = s; }
   void set_fault_count_sensor(sensor::Sensor *s) { this->fault_count_ = s; }
 #ifdef USE_BINARY_SENSOR
   void set_check_engine_binary_sensor(binary_sensor::BinarySensor *s) { this->check_engine_ = s; }
@@ -271,6 +300,13 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   void log_no_reply_();
   void handle_reply_(Command cmd, const char *reply);
   void handle_fix_(const char *reply);
+  ::freematics::CarState car_state_();
+#ifdef USE_FREEMATICS_LISTEN
+  void read_lines_();
+  void handle_line_();
+  void publish_heard_();
+  void listen_ended_();
+#endif
 #ifdef USE_FREEMATICS_OBD
   bool obd_can_ask_(bool quiet);
   void obd_send_next_();
@@ -353,6 +389,22 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   float battery_offset_{0};
   float saved_offset_{0};
   bool offset_loaded_{false};
+#if defined(USE_FREEMATICS_OBD) || defined(USE_FREEMATICS_LISTEN)
+  sensor::Sensor *hybrid_ev_battery_{nullptr};
+  sensor::Sensor *odometer_{nullptr};
+#endif
+#ifdef USE_FREEMATICS_LISTEN
+  static constexpr uint8_t LISTEN_STEPS = 6;  // the commands from LISTEN_ECHO_OFF to LISTEN_ON
+  static constexpr uint16_t LISTEN_MAX_MISSES = 15;
+  ::freematics::CarListener listener_;
+  ::freematics::CarState car_logged_{::freematics::CarState::CAR_STATE_UNKNOWN};
+  uint32_t garbled_{0};     // lines that weren't frames to their end, since boot
+  uint8_t listen_step_{0};  // how many of the commands have been sent since the last reset
+  bool listen_wanted_{false};
+  bool lines_{false};  // frames may come at any time: read line by line
+  size_t line_len_{0};
+  char line_[512];  // several frames come joined in one line on a busy bus
+#endif
   bool offset_from_car_{false};  // learned from the car (0142), which the co-processor's doesn't replace
 
 #ifdef USE_FREEMATICS_OBD
@@ -402,9 +454,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   ::freematics::ObdMessages obd_msgs_{};
   sensor::Sensor *obd_voltage_{nullptr};
   sensor::Sensor *fuel_level_{nullptr};
-  sensor::Sensor *hybrid_ev_battery_{nullptr};
   sensor::Sensor *outside_temperature_{nullptr};
-  sensor::Sensor *odometer_{nullptr};
   sensor::Sensor *fault_count_{nullptr};
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *check_engine_{nullptr};

@@ -23,6 +23,9 @@ writes <example>-wifi-only.yaml and <example>-cellular-only.yaml: the example as
 packages/network-cellular.yaml left out, and with packages/network-wifi.yaml
 and the device config's wifi: block left out, so CI builds each network alone.
 
+With --listen it also writes <example>-listen.yaml: with its optional packages, but
+packages/obd-listen.yaml and a car's file in place of packages/obd-read.yaml.
+
 With --pending=<dir> it writes only <example>-pending.yaml: the example with its
 optional packages and packages/esphome-pending.yaml, whose ESPHome components come
 from <dir>/components (scripts/esphome_pending.py), not from the published branch.
@@ -175,12 +178,27 @@ def with_pending(text: str, components: Path, outdir: Path, root: Path = ROOT) -
     )
 
 
+def with_listening(text: str, root: Path = ROOT) -> str:
+    """The config with its optional packages, listening to the car (the Volvo's
+    file) instead of asking it."""
+    line = re.compile(r"^(\s+)\S+: !include (\S+)/obd-read\.yaml$", re.MULTILINE)
+    out, found = line.subn(
+        r"\1obd-listen: !include \2/obd-listen.yaml\n"
+        r"\1car: !include \2/cars/volvo-xc60-recharge-2023.yaml",
+        localize(text, root, optional=True),
+    )
+    if found != 1:
+        raise ValueError("obd-read.yaml isn't among the optional packages")
+    return out
+
+
 def main(argv: list[str]) -> int:
     pending = next((a[10:] for a in argv if a.startswith("--pending=")), None)
     argv = [a for a in argv if not a.startswith("--pending=")]
     optional = "--optional" in argv
     networks = "--networks" in argv
-    argv = [a for a in argv if a not in ("--optional", "--networks")]
+    listen = "--listen" in argv
+    argv = [a for a in argv if a not in ("--optional", "--networks", "--listen")]
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -198,6 +216,10 @@ def main(argv: list[str]) -> int:
     if optional and has_optional(text):
         out = outdir / f"{src.stem}-optional.yaml"
         out.write_text(localize(text, optional=True), encoding="utf-8")
+        print(out)
+    if listen:
+        out = outdir / f"{src.stem}-listen.yaml"
+        out.write_text(with_listening(text), encoding="utf-8")
         print(out)
     if networks:
         if NETWORK_WIFI not in text or NETWORK_CELLULAR not in text:

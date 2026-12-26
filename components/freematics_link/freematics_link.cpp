@@ -30,6 +30,10 @@ static constexpr uint8_t IDENTIFY_TRIES_NO_RESET = 5;
 static char obd_protocol_text[] = "ATSP6\r";
 #endif
 
+#ifdef USE_FREEMATICS_LISTEN
+static constexpr char LISTEN_PROTOCOL_TEXT[] = {'A', 'T', 'S', 'P', '0' + FREEMATICS_LISTEN_PROTOCOL, '\r', '\0'};
+#endif
+
 // Timing uses the loop's start time, as ESPHome asks of components.
 static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 
@@ -47,6 +51,22 @@ static const char *command_text(Command cmd) {
       return "ATGPSOFF\r";
     case Command::LOW_POWER:
       return "ATLP\r";
+#ifdef USE_FREEMATICS_LISTEN
+    case Command::LISTEN_ECHO_OFF:
+      return "ATE0\r";
+    case Command::LISTEN_HEADERS:
+      return "ATH1\r";
+    case Command::LISTEN_PROTOCOL:
+      return LISTEN_PROTOCOL_TEXT;
+    case Command::LISTEN_FILTER:
+      return "ATCF 0\r";
+    case Command::LISTEN_MASK:
+      return "ATCM 0\r";
+    case Command::LISTEN_ON:
+      return "ATM1\r";
+    case Command::LISTEN_OFF:
+      return "ATM0\r";
+#endif
 #ifdef USE_FREEMATICS_OBD
     case Command::OBD_ECHO_OFF:
       return "ATE0\r";
@@ -123,6 +143,9 @@ void FreematicsLink::enter_standby() {
 }
 
 void FreematicsLink::reset_() {
+#ifdef USE_FREEMATICS_LISTEN
+  this->listen_ended_();
+#endif
   this->reset_skipped_ = false;
   // Asked who it is again before the GNSS is switched on: a second after a reset it isn't always ready
   this->identified_ = false;
@@ -139,6 +162,9 @@ bool FreematicsLink::borrow() {
 #ifdef USE_FREEMATICS_OBD
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE)
     return false;
+#endif
+#ifdef USE_FREEMATICS_LISTEN
+  this->listen_ended_();
 #endif
   this->state_ = State::BORROWED;
   return true;
@@ -248,6 +274,11 @@ void FreematicsLink::setup() {
     this->reset_pin_->setup();
     this->reset_pin_->digital_write(this->reset_skipped_);
   }
+#ifdef USE_FREEMATICS_LISTEN
+  // It may still be listening from before the restart
+  if (this->reset_skipped_)
+    this->write_str(command_text(Command::LISTEN_OFF));
+#endif
   this->state_ = this->reset_skipped_ ? State::IDENTIFYING : State::RESETTING;
   this->state_since_ = now_ms();
 #ifdef USE_FREEMATICS_OBD
@@ -284,6 +315,12 @@ void FreematicsLink::dump_config() {
                 FREEMATICS_OBD_PROTOCOL != 0
                     ? LOG_STR_LITERAL(" (set)")
                     : LOG_STR_LITERAL(" (auto: found by asking 0100 on 11-, then 29-bit IDs)"));
+#endif
+#ifdef USE_FREEMATICS_LISTEN
+  ESP_LOGCONFIG(
+      TAG, "  Listens to the car's broadcasts (bus %d), without a request: %s; %" PRIu32 " garbled lines since boot",
+      FREEMATICS_LISTEN_PROTOCOL, this->lines_ ? LOG_STR_LITERAL("listening") : LOG_STR_LITERAL("not now"),
+      this->garbled_);
 #endif
   LOG_PIN("  Reset pin: ", this->reset_pin_);
   // Shown whenever a log viewer connects, so it says how the link is doing now.
@@ -335,6 +372,9 @@ void FreematicsLink::loop() {
     return;
   uint32_t now = now_ms();
 
+#ifdef USE_FREEMATICS_LISTEN
+  this->read_lines_();
+#endif
   // Collect what the co-processor sent, up to the "\r>" that ends a reply.
   while (this->available() > 0) {
     uint8_t c;
@@ -452,6 +492,13 @@ void FreematicsLink::loop() {
     case State::BORROWED:
       return;
     case State::STANDBY_GNSS_OFF:
+#ifdef USE_FREEMATICS_LISTEN
+      if (this->lines_) {
+        this->listen_ended_();
+        this->send_(Command::LISTEN_OFF);
+        return;
+      }
+#endif
       this->send_(Command::GNSS_OFF);
       this->state_ = State::STANDBY_LOW_POWER;
       return;
@@ -467,6 +514,24 @@ void FreematicsLink::loop() {
   // A request goes out between GNSS reads, at least a second after the last answer
   if (this->obd_pass_ != ObdStep::OBD_STEP_IDLE && now - this->obd_next_at_ < 0x80000000u) {
     this->obd_send_next_();
+    return;
+  }
+#endif
+#ifdef USE_FREEMATICS_LISTEN
+  if (this->listen_wanted_ && this->listen_step_ < LISTEN_STEPS) {
+    const auto cmd = static_cast<Command>(static_cast<uint8_t>(Command::LISTEN_ECHO_OFF) + this->listen_step_++);
+    if (cmd == Command::LISTEN_ON) {
+      ESP_LOGI(TAG, "Listening to the car");
+      this->lines_ = true;
+      this->line_len_ = 0;
+      this->listener_.start(now);
+    }
+    this->send_(cmd);
+    return;
+  }
+  if (!this->listen_wanted_ && this->listen_step_ != 0) {
+    ESP_LOGI(TAG, "No longer listening to the car; resetting the co-processor so it leaves the bus");
+    this->reset_();
     return;
   }
 #endif
@@ -494,6 +559,17 @@ void FreematicsLink::loop() {
 // baud rate or a different firmware). GNSS reads are polled, so only every
 // 30th miss in a row is logged.
 void FreematicsLink::log_no_reply_() {
+#ifdef USE_FREEMATICS_LISTEN
+  if (this->lines_ && this->pending_ == Command::GNSS_READ) {
+    // One lost among the frames is normal
+    if (++this->gnss_misses_ >= LISTEN_MAX_MISSES) {
+      ESP_LOGW(TAG, "No GNSS answer %u times in a row while listening; resetting the co-processor", this->gnss_misses_);
+      this->gnss_misses_ = 0;
+      this->reset_();
+    }
+    return;
+  }
+#endif
   if (this->pending_ == Command::GNSS_READ && this->gnss_misses_++ % 30 != 0)
     return;
   // ATLP answers "OK" and goes to sleep before its prompt; sometimes it says
@@ -524,6 +600,88 @@ void FreematicsLink::log_no_reply_() {
              command_text(this->pending_), (unsigned) this->rx_len_, hex);
   }
 }
+
+::freematics::CarState FreematicsLink::car_state_() {
+#ifdef USE_FREEMATICS_LISTEN
+  return this->listener_.state(now_ms());
+#else
+  return ::freematics::CarState::CAR_STATE_UNKNOWN;
+#endif
+}
+
+#ifdef USE_FREEMATICS_LISTEN
+float FreematicsLink::car_speed_kmh() { return this->listener_.speed_kmh(now_ms()); }
+
+void FreematicsLink::listen_ended_() {
+  this->listen_step_ = 0;
+  this->lines_ = false;
+  this->listener_.stop();
+}
+
+// While it listens, frames and answers come mixed, each on a line of its own.
+void FreematicsLink::read_lines_() {
+  uint8_t c;
+  while (this->lines_ && this->available() > 0 && this->read_byte(&c)) {
+    this->rx_total_++;
+    if (c != '\r' && c != '\n' && c != '>') {
+      if (this->line_len_ < sizeof(this->line_) - 1)
+        this->line_[this->line_len_++] = static_cast<char>(c);
+      continue;
+    }
+    this->line_[this->line_len_] = '\0';
+    if (this->line_len_ != 0)
+      this->handle_line_();
+    this->line_len_ = 0;
+  }
+  if (this->lines_)
+    this->publish_heard_();
+}
+
+void FreematicsLink::handle_line_() {
+  const uint32_t now = now_ms();
+  const char *reply = this->line_;
+  if (strncmp(this->line_, "$MON", 4) == 0) {
+    // ATSP7 and ATSP8 are the 29-bit formats
+    constexpr uint8_t id_bytes = FREEMATICS_LISTEN_PROTOCOL == 7 || FREEMATICS_LISTEN_PROTOCOL == 8 ? 4 : 2;
+    if (::freematics::parse_mon_line(this->line_, this->line_len_, id_bytes,
+                                     [this, now](uint32_t id, const uint8_t *data, uint8_t length) {
+                                       this->listener_.on_frame(id, data, length, now);
+                                     }))
+      return;
+    this->garbled_++;
+    reply = strstr(this->line_, "$GNIFO");  // an answer can land inside a line of frames
+    if (reply == nullptr)
+      return;
+  }
+  const Command cmd = this->pending_;
+  if (cmd == Command::NONE || (cmd == Command::GNSS_READ && strstr(reply, "$GNIFO") == nullptr))
+    return;
+  this->pending_ = Command::NONE;
+  if (cmd == Command::GNSS_READ) {
+    this->gnss_misses_ = 0;
+    this->gnss_replies_++;
+  } else {
+    ESP_LOGD(TAG, "Reply to %.*s: %s", command_len(cmd), command_text(cmd), reply);
+  }
+  this->handle_reply_(cmd, reply);
+}
+
+void FreematicsLink::publish_heard_() {
+  const ::freematics::CarState state = this->car_state_();
+  if (state != this->car_logged_) {
+    this->car_logged_ = state;
+    ESP_LOGI(TAG, "Heard from the car: it's %s",
+             state == ::freematics::CarState::CAR_STATE_ON ? LOG_STR_LITERAL("on") : LOG_STR_LITERAL("off"));
+  }
+  const auto publish = [](sensor::Sensor *sensor, float value, float step) {
+    if (sensor != nullptr && !std::isnan(value) &&
+        (!sensor->has_state() || std::fabs(value - sensor->get_raw_state()) >= step))
+      sensor->publish_state(value);
+  };
+  publish(this->odometer_, this->listener_.value(::freematics::ListenValue::LISTEN_VALUE_ODOMETER), 0.1f);
+  publish(this->hybrid_ev_battery_, this->listener_.value(::freematics::ListenValue::LISTEN_VALUE_BATTERY), 1.0f);
+}
+#endif
 
 void FreematicsLink::handle_reply_(Command cmd, const char *reply) {
   switch (cmd) {

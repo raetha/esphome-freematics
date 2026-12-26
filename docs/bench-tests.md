@@ -10,9 +10,10 @@ Logs come from Device Builder over Wi-Fi (open the logs, wait two minutes, save 
 
 **Reading the cars (after 0.1.0):** the Volvo may show a brief ESC warning and leave Pure mode ([vehicle-data.md](vehicle-data.md) → "Volvo's own warning"); note the time to the minute if it does, in any test or drive.
 
-The one below runs inside the normal configuration (`packages/bench-obd.yaml`, installed over the air; its header says how) and writes to the normal log, so nothing is flashed over USB and "Request log upload" fetches the results.
+Test 2 runs inside the normal configuration (`packages/bench-obd.yaml`, installed over the air; its header says how) and writes to the normal log, so nothing is flashed over USB and "Request log upload" fetches the results.
 
 2. **Listening on the Subaru.** `bench_mode: listen` with `bench_bus: can_11bit_500k`, on a drive (no trip is recorded meanwhile). If it hears nothing, once more with `can_29bit_500k`, parked and on for 5 minutes. For its P2404, the same beside the BlueDriver through the splitter while its scans run (save its report).
+3. **Listening instead of asking (the Volvo), a few drives.** In the normal configuration on `dev`: take `obd-read.yaml` and `bench-obd.yaml` out from under `packages:` and add `packages/obd-listen.yaml` and `packages/cars/volvo-xc60-recharge-2023.yaml`. Look for, in the log: "Listening to the car" soon after a door opens, "it's on" and "it's off" at the right moments, and "No longer listening" 5 minutes after the last movement; in Home Assistant and Traccar: trips with the dash's odometer and battery charge; asleep 10 minutes after parking, charging or not; and any ESC warning, with its time: no request is sent, so one would clear the requests of blame.
 
 ## Done
 

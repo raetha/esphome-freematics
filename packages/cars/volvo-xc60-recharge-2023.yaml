@@ -1,0 +1,46 @@
+# What a 2023 Volvo XC60 Recharge (plug-in hybrid) broadcasts on its OBD port,
+# for packages/obd-listen.yaml. Heard and checked on one car in December 2026
+# (docs/vehicle-data.md, "The car's own broadcasts"); other Volvos of its
+# generation may be the same, but none has been tried.
+
+freematics_link:
+  listen:
+    bus: can_29bit_500k
+    car_on_id: 0x1FFF0120
+    speed:                # km/h, from 1/256 m/s around 0xC000
+      id: 0x1FFF0120
+      byte: 5
+      length: 2
+      multiply: 0.0140625
+      offset: -691.2
+      max_step: 10
+    odometer:             # km
+      id: 0x1FFF0120
+      byte: 0
+      length: 3
+      mask: 0x0FFFFF
+      max_step: 1
+    hybrid_ev_battery:    # %, as the dash shows it
+      id: 0x1FFF0148
+      byte: 5
+      length: 2
+      mask: 0x03FF
+      multiply: 0.1
+      max_step: 1
+
+sensor:
+  - platform: freematics_link
+    odometer:
+      id: obd_odometer
+      name: Odometer
+      internal: ${ api_entities_internal | default(true) }
+    hybrid_ev_battery:
+      id: obd_ev_battery
+      name: Hybrid or EV battery
+      internal: ${ api_entities_internal | default(true) }
+
+trip_tracker:
+  id: trips
+  vehicle:
+    odometer: obd_odometer
+    ev_battery: obd_ev_battery

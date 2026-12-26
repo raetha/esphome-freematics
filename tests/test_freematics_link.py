@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 CXX = shutil.which("g++") or shutil.which("c++")
@@ -235,3 +236,94 @@ def test_fuel_smoothing(cli):
     raw = "119 114 109 107 112 114 94 112 119 102 104 104 119"
     assert cli(f"fuel {raw}") == ["119 114 114 109 112 112 109 112 112 112 104 104 104"]
     assert cli("fuel 0") == ["0"]
+
+
+def volvo() -> list[str]:
+    """The commands that set the listener up as the Volvo's file does."""
+    text = (ROOT / "packages/cars/volvo-xc60-recharge-2023.yaml").read_text()
+    listen = yaml.safe_load(text)["freematics_link"]["listen"]
+    lines = [f"caron {listen['car_on_id']}"]
+    for key, name in (
+        ("speed", "speed"),
+        ("odometer", "odometer"),
+        ("hybrid_ev_battery", "battery"),
+    ):
+        s = listen[key]
+        lines.append(
+            f"signal {name} {s['id']} {s.get('mask', 0xFFFFFFFF)} "
+            f"{s.get('multiply', 1)} {s.get('offset', 0)} {s['max_step']} "
+            f"{s['byte']} {s['length']}"
+        )
+    return [*lines, "listen 0 1"]
+
+
+def test_the_volvos_broadcasts(cli):
+    """Real frames from 2026-12-24; the dash showed the same odometer and charge."""
+    out = cli(
+        *volvo(),
+        "heard 100",
+        "heard 200 1FFF0120 E1 8E E2 02 00 C0 00 00",
+        "heard 270 1FFF0120 E1 8E E2 02 00 C0 00 00",
+        "heard 300 1FFF0148 00 00 00 00 00 07 91 00",
+        "heard 410 1FFF0148 00 00 00 00 00 03 91 00",
+    )
+    assert out[0] == "unknown nan nan nan"
+    assert out[1] == "on nan nan nan"  # not believed until heard twice
+    assert out[2] == "on 0.0 102114.0 nan"
+    assert out[4] == "on 0.0 102114.0 91.3"
+
+
+def test_a_garbled_frame_is_not_believed(cli):
+    """The co-processor puts 27 or 34 and zeros over bytes 1 to 4 now and then."""
+    good = "1FFF0120 E1 8E E2 02 12 C8 0F 00"
+    out = cli(
+        *volvo(),
+        f"heard 100 {good}",
+        f"heard 170 {good}",
+        "heard 240 1FFF0120 E1 27 00 00 00 C8 0F 00",
+        f"heard 310 {good}",
+        f"heard 380 {good}",
+    )
+    assert {line.split()[2] for line in out[1:]} == {"102114.0"}
+
+
+def test_zero_as_the_car_wakes_is_no_charge(cli):
+    """The Volvo, 2026-12-24: 0 % for a second or two each time its modules woke."""
+    out = cli(
+        *volvo(),
+        "heard 100 1FFF0148 00 00 00 00 00 06 34 00",
+        "heard 200 1FFF0148 00 00 00 00 00 02 34 00",
+        "heard 300 1FFF0148 00 00 00 00 00 00 00 00",
+        "heard 400 1FFF0148 00 00 00 00 00 04 00 00",
+    )
+    assert out[-1].split()[3] == "56.4"
+
+
+def test_the_car_going_off(cli):
+    """Silence of the broadcast that comes only while it's on, listening."""
+    on = "1FFF0120 E1 8E E2 02 00 C0 00 00"
+    out = cli(
+        *volvo(),
+        f"heard 1000 {on}",
+        "heard 10900 1FFF0148 00 00 00 00 00 07 91 00",  # comes with the car off too
+        "heard 11000",
+        "listen 12000 0",
+        "heard 99000",  # not listening: what it last knew
+        "listen 100000 1",
+        f"heard 101000 {on}",
+        "listen 102000 0",
+        "heard 200000",  # silent because nobody listens
+        "listen 200000 1",
+        "heard 209000",
+        "heard 210000",
+    )
+    assert [line.split()[0] for line in out] == [
+        "on",
+        "on",
+        "off",
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+    ]

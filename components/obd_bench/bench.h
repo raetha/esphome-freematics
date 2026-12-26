@@ -4,13 +4,14 @@
 // turns. No ESPHome dependencies: tests/cpp builds it on the host.
 
 #include <algorithm>
-#include <cctype>
 #include <cinttypes>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+#include "../freematics_link/listen.h"
 
 namespace obdbench {
 
@@ -26,39 +27,7 @@ class Host {
   ~Host() = default;
 };
 
-/// Calls frame(id, data, length) for each CAN frame in a line the co-processor
-/// prints while it listens: "$MON,18,DA,F1,10,08,03,41,...", the ID's bytes, the
-/// data length, the data. On a busy bus several frames come joined in one line,
-/// each ID right after the last frame's data. False when the line, or its end, isn't
-/// frames.
-template<typename F> bool parse_mon_line(const char *line, size_t len, uint8_t id_bytes, F &&frame) {
-  if (len < 5 || strncmp(line, "$MON", 4) != 0)
-    return false;
-  size_t at = 4;
-  while (at < len) {
-    uint8_t b[16];
-    size_t count = 0;
-    size_t want = id_bytes + 1u;
-    while (count < want && at + 2 < len && line[at] == ',' && isxdigit(static_cast<uint8_t>(line[at + 1])) != 0 &&
-           isxdigit(static_cast<uint8_t>(line[at + 2])) != 0) {
-      const char hex[3] = {line[at + 1], line[at + 2], '\0'};
-      b[count++] = static_cast<uint8_t>(strtoul(hex, nullptr, 16));
-      at += 3;
-      if (count == id_bytes + 1u) {
-        if (b[id_bytes] > 8)
-          return false;
-        want += b[id_bytes];
-      }
-    }
-    if (count != want)
-      return false;
-    uint32_t id = 0;
-    for (uint8_t i = 0; i < id_bytes; i++)
-      id = id << 8 | b[i];
-    frame(id, static_cast<const uint8_t *>(b + id_bytes + 1), b[id_bytes]);
-  }
-  return true;
-}
+using ::freematics::parse_mon_line;
 
 /// A diagnostic frame: a request or an answer (18DAxxxx, 18DBxxxx, or 7xx on 11-bit IDs).
 inline bool diagnostic(uint32_t id) { return id >> 16 == 0x18DA || id >> 16 == 0x18DB || id >> 8 == 0x7; }

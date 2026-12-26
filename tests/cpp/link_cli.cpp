@@ -11,13 +11,19 @@
 //   status <reply>   -> "<mil 0/1> <count>", or "none"
 //   codes <svc> <reply>    -> the fault codes, space-separated
 //   vin <reply>      -> the VIN, or "none"
+//   signal <speed|odometer|battery> <id> <mask> <multiply> <offset> <max_step> <byte> <length>  -> nothing
+//   caron <id>       -> nothing; both set up what "heard" listens for
+//   listen <ms> <0|1>  -> nothing; listening begins or ends
+//   heard <ms> [<id> <byte>...]  -> after the frame, if any: unknown, on or off, then speed, odometer and battery
 // In <reply>, "\r" and "\n" are written as the two characters backslash-r / backslash-n.
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 #include "link_parse.h"
+#include "listen.h"
 #include "obd_parse.h"
 
 using namespace freematics;
@@ -36,6 +42,7 @@ static std::string unescape(const std::string &in) {
 }
 
 int main() {
+  CarListener listener;
   std::string line;
   while (std::getline(std::cin, line)) {
     size_t sp = line.find(' ');
@@ -49,6 +56,37 @@ int main() {
       } else {
         std::printf("none\n");
       }
+    } else if (cmd == "signal") {
+      std::istringstream in(arg);
+      std::string what;
+      ListenSignal s{};
+      unsigned byte, length;
+      in >> what >> s.id >> s.mask >> s.multiply >> s.offset >> s.max_step >> byte >> length;
+      s.byte = static_cast<uint8_t>(byte);
+      s.length = static_cast<uint8_t>(length);
+      listener.set_signal(what == "speed"      ? ListenValue::LISTEN_VALUE_SPEED
+                          : what == "odometer" ? ListenValue::LISTEN_VALUE_ODOMETER
+                                               : ListenValue::LISTEN_VALUE_BATTERY,
+                          s);
+    } else if (cmd == "caron") {
+      listener.set_car_on_id(static_cast<uint32_t>(std::stoul(arg)));
+    } else if (cmd == "listen") {
+      unsigned ms, on;
+      std::istringstream(arg) >> ms >> on;
+      on != 0 ? listener.start(ms) : listener.stop();
+    } else if (cmd == "heard") {
+      std::istringstream in(arg);
+      uint32_t ms, id = 0;
+      in >> ms >> std::hex >> id;
+      uint8_t data[8]{}, length = 0;
+      for (unsigned b; length < 8 && in >> b;)
+        data[length++] = static_cast<uint8_t>(b);
+      if (length != 0)
+        listener.on_frame(id, data, length, ms);
+      static const char *const STATES[] = {"unknown", "on", "off"};
+      std::printf("%s %.1f %.1f %.1f\n", STATES[static_cast<int>(listener.state(ms))], listener.speed_kmh(ms),
+                  listener.value(ListenValue::LISTEN_VALUE_ODOMETER),
+                  listener.value(ListenValue::LISTEN_VALUE_BATTERY));
     } else if (cmd == "number") {
       float v = parse_number(arg.c_str());
       if (std::isnan(v)) {

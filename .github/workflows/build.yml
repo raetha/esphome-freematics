@@ -148,19 +148,19 @@ jobs:
           done
           # The owner's configuration also on each network alone: Wi-Fi without a
           # SIM (a phone's hotspot), and cellular without Wi-Fi
-          python3 scripts/localize.py --optional --networks examples/tracking-server-and-ha.yaml build/local
+          python3 scripts/localize.py --optional --networks --listen examples/tracking-server-and-ha.yaml build/local
           cp examples/secrets.example.yaml build/local/secrets.yaml
 
       - name: esphome config every example and component test, compile the ones that cover the rest
         env:
           # Compiled: the owner's configuration with every optional package, the native API's (the
           # only one with the API and WireGuard), and the owner's configuration without its optional
-          # packages on each network alone. The other examples are subsets of these and the bench
+          # packages on each network alone, and it listening to the car instead of asking. The other examples are subsets of these and the bench
           # configs are small and stand alone, so they're validated (every option and id() checked),
           # not compiled: each example build is about a minute, a validation under a second, and the
           # component tests reuse their cached builds.
           COMPILE: >-
-            tracking-server-and-ha-optional native-api-optional
+            tracking-server-and-ha-optional native-api-optional tracking-server-and-ha-listen
             tracking-server-and-ha-wifi-only tracking-server-and-ha-cellular-only
         run: |
           # Each build's flash and static RAM go to the run's summary, to compare

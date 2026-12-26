@@ -1,0 +1,68 @@
+# ESPHome-style component test: freematics_link listening to the car's
+# broadcasts (listen:), which can't be used with obd:.
+esphome:
+  name: test-freematics-listen
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+    components: [freematics_link]
+
+uart:
+  - id: coproc
+    rx_pin: GPIO13
+    tx_pin: GPIO14
+    baud_rate: 115200
+
+freematics_link:
+  id: coproc_link
+  uart_id: coproc
+  reset_pin:
+    number: GPIO15
+    ignore_strapping_warning: true
+  gnss_interval: 2s
+  listen:
+    bus: can_29bit_500k
+    car_on_id: 0x1FFF0120
+    speed:
+      id: 0x1FFF0120
+      byte: 5
+      length: 2
+      multiply: 0.0140625
+      offset: -691.2
+      max_step: 10
+    odometer:
+      id: 0x1FFF0120
+      byte: 0
+      length: 3
+      mask: 0x0FFFFF
+      max_step: 1
+    hybrid_ev_battery:
+      id: 0x1FFF0148
+      byte: 5
+      length: 2
+      mask: 0x03FF
+      multiply: 0.1
+      max_step: 1
+
+sensor:
+  - platform: freematics_link
+    hybrid_ev_battery:
+      name: Hybrid or EV battery
+    odometer:
+      name: Odometer
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          id(coproc_link).listen(!id(coproc_link).car_off());
+          ESP_LOGD("test", "%.0f km/h", id(coproc_link).car_speed_kmh());
