@@ -32,12 +32,16 @@ sd_card:
   cs_pin: GPIO5
 
 file_logger:
-  id: card_log
-  path: /sdcard/test.log
-  level: INFO
-  max_size: 64kB
-  buffer_size: 2048
-  flush_interval: 5s
+  - id: card_log
+    path: /sdcard/test.log
+    level: INFO
+    max_size: 64kB
+    buffer_size: 2048
+    flush_interval: 5s
+    skip_tag: test
+  - id: test_log
+    path: /sdcard/only.log
+    only_tag: test
 
 button:
   - platform: template

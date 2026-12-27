@@ -34,6 +34,9 @@ class FileLogger final : public Component {
   void set_path(const char *path) { this->path_ = path; }
   void set_max_size(uint32_t bytes) { this->max_size_ = bytes; }
   void set_level(uint8_t level) { this->level_ = level; }
+  /// Only this tag's lines go to the file, or all but this tag's.
+  void set_only_tag(const char *tag) { this->only_tag_ = tag; }
+  void set_skip_tag(const char *tag) { this->skip_tag_ = tag; }
   void set_buffer_size(uint32_t bytes) { this->buffer_size_ = bytes; }
   void set_flush_interval(uint32_t ms) { this->flush_interval_ = ms; }
 
@@ -83,6 +86,8 @@ class FileLogger final : public Component {
 
   TaskHandle_t task_{nullptr};
   const char *path_{""};
+  const char *only_tag_{nullptr};
+  const char *skip_tag_{nullptr};
   uint32_t max_size_{512 * 1024};
   uint32_t buffer_size_{4096};
   uint32_t flush_interval_{10000};

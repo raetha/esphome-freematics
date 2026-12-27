@@ -250,6 +250,7 @@ def volvo() -> list[str]:
         ("speed", "speed"),
         ("odometer", "odometer"),
         ("hybrid_ev_battery", "battery"),
+        ("engine", "engine"),
     ):
         s = listen[key]
         lines.append(
@@ -288,6 +289,26 @@ def test_a_garbled_frame_is_not_believed(cli):
         f"heard 380 {good}",
     )
     assert {line.split()[2] for line in out[1:]} == {"102114.0"}
+
+
+def test_the_engine_running_or_not(cli):
+    """Heard twice, whatever its speed; one garbled frame changes nothing."""
+    off = "1FFF0090 00 00 00 00 AA 98 00 37"
+    out = cli(
+        *volvo(),
+        f"heard 100 {off}",
+        "engine",
+        f"heard 200 {off}",
+        "engine",
+        "heard 300 1FFF0090 00 00 34 00 00 98 00 37",
+        "engine",
+        f"heard 400 {off}",
+        "heard 500 1FFF0090 00 00 25 80 AA 98 00 37",
+        "heard 600 1FFF0090 00 00 24 10 AA 98 00 37",
+        "engine",
+    )
+    assert out[1::2][:3] == ["nan", "0", "0"]
+    assert out[-1] == "1"
 
 
 def test_zero_as_the_car_wakes_is_no_charge(cli):

@@ -1,0 +1,161 @@
+name: Car support
+
+# A "Car support" issue (.github/ISSUE_TEMPLATE/car.yml) with a capture: scripts/car_file.py
+# works out what the car broadcasts, a comment says what it found, and when there's enough
+# for the car's own file, a pull request into dev adds it, for the owner to review. Merging it
+# closes the issue and takes the link to the log out of it (GitHub offers no way to delete the file).
+#
+# GitHub runs an issue's workflow from main, so changes here count once they're released;
+# the script and the pull request's base are dev's. The log is a stranger's: it's read in a job
+# that can't write anything, and only the script's own result goes on to the one that can.
+
+on:
+  issues:
+    types: [opened, edited, reopened, closed]
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: car-support-${{ github.event.issue.number || github.event.pull_request.head.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyse:
+    name: Work through the capture
+    if: >-
+      github.event_name == 'issues' && github.event.action != 'closed' &&
+      contains(github.event.issue.body, '### Capture') &&
+      contains(github.event.issue.body, 'https://github.com/user-attachments/files/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.analyse.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Fetch and analyse the capture
+        id: analyse
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
+          url=$(python3 scripts/car_file.py --issue "$RUNNER_TEMP/issue.md" --attachment)
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 \
+            --max-filesize 30000000 --output "$RUNNER_TEMP/capture.log" "$url"
+          python3 scripts/car_file.py "$RUNNER_TEMP/capture.log" --issue "$RUNNER_TEMP/issue.md" \
+            --out "$RUNNER_TEMP/result"
+          echo "result=$(base64 -w0 "$RUNNER_TEMP/result/result.json")" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Comment and pull request
+    needs: analyse
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+
+      - name: Read the result
+        env:
+          RESULT: ${{ needs.analyse.outputs.result }}
+        run: |
+          mkdir "$RUNNER_TEMP/result"
+          echo "$RESULT" | base64 -d > "$RUNNER_TEMP/result/result.json"
+
+      # First, so the person has it even if the rest fails
+      - name: Comment on the issue
+        run: |
+          jq '{body: .report}' "$RUNNER_TEMP/result/result.json" > "$RUNNER_TEMP/comment.json"
+          old=$(gh api --paginate "repos/$GH_REPO/issues/$ISSUE/comments" --jq \
+            '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- car-support -->"))) | .id' \
+            | head -n 1)
+          if [ -n "$old" ]; then
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$old" --input "$RUNNER_TEMP/comment.json" > /dev/null
+          else
+            gh api "repos/$GH_REPO/issues/$ISSUE/comments" --input "$RUNNER_TEMP/comment.json" > /dev/null
+          fi
+
+      - name: Open or update the pull request with the car's file
+        run: |
+          if [ "$(jq -r '.file != null' "$RUNNER_TEMP/result/result.json")" != true ]; then
+            echo "Not enough for a file yet"
+            exit 0
+          fi
+          python3 scripts/car_file.py --apply "$RUNNER_TEMP/result"
+          name=$(jq -r .name "$RUNNER_TEMP/result/result.json")
+          branch="cars/issue-$ISSUE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add packages/cars CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "dev has this file already"
+            exit 0
+          fi
+          git commit --quiet -m "Car file: $name (#$ISSUE)"
+          git push --force origin "$branch"
+          if [ "$(gh api "repos/$GH_REPO/pulls?state=open&head=${GH_REPO%%/*}:$branch" --jq length)" = 0 ]; then
+            jq -n --arg title "Car file: $name" --arg head "$branch" \
+              --arg body "From the capture in #$ISSUE, written by scripts/car_file.py; what it rests on is in the comment there. Merging closes the issue and takes the link to the log out of it." \
+              '{title: $title, head: $head, base: "dev", body: $body}' > "$RUNNER_TEMP/pull.json"
+            gh api "repos/$GH_REPO/pulls" --input "$RUNNER_TEMP/pull.json" > /dev/null
+          fi
+          # GitHub starts no checks for a pull request a workflow opens: start them here
+          gh workflow run build.yml --ref "$branch"
+
+  finish:
+    name: Close the issue and unlink the log
+    if: >-
+      (github.event_name == 'issues' && github.event.action == 'closed' &&
+      contains(github.event.issue.body, '### Capture')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'cars/issue-'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - name: Take the log's link out, and close the issue once its file is in
+        run: |
+          issue="${ISSUE:-${BRANCH#cars/issue-}}"
+          case "$issue" in ''|*[!0-9]*) echo "No issue number"; exit 1 ;; esac
+          gh api "repos/$GH_REPO/issues/$issue" --jq '.body // ""' > "$RUNNER_TEMP/issue.md"
+          python3 scripts/car_file.py --issue "$RUNNER_TEMP/issue.md" --without-attachment > "$RUNNER_TEMP/new.md"
+          jq -n --rawfile body "$RUNNER_TEMP/new.md" '{body: $body, state: "closed"}' > "$RUNNER_TEMP/patch.json"
+          gh api -X PATCH "repos/$GH_REPO/issues/$issue" --input "$RUNNER_TEMP/patch.json" > /dev/null
+          if [ -z "$ISSUE" ]; then
+            gh api "repos/$GH_REPO/issues/$issue/comments" \
+              -f body="Your car's file is in, and comes with the next release. Thanks for driving it in!" > /dev/null
+          fi

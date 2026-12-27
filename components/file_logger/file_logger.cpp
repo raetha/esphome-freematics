@@ -39,7 +39,8 @@ void FileLogger::setup() {
 }
 
 void FileLogger::on_log(uint8_t level, const char *tag, const char *message, size_t message_len) {
-  if (level > this->level_)
+  if (level > this->level_ || (this->only_tag_ != nullptr && strcmp(tag, this->only_tag_) != 0) ||
+      (this->skip_tag_ != nullptr && strcmp(tag, this->skip_tag_) == 0))
     return;
   // Called from the main loop only (the logger hands other tasks' lines over to
   // it). It must not log.

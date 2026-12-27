@@ -1,0 +1,87 @@
+name: Car support
+description: Add your car, from a capture of what it says on its OBD port.
+title: "Car support: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One drive with the capture configuration records what your car broadcasts and answers. [The steps are here](https://github.com/raetha/esphome-freematics/blob/main/docs/adding-a-car.md).
+        When you post this, the capture is worked through automatically: within a few minutes a comment says what was found, usually with settings you can try at once.
+
+        Issues here are public, and **GitHub keeps an attached file for good**, even after its link is removed. The capture holds no Wi-Fi names, and leaves out your VIN's serial number, GPS positions and everything within 2 km of where the dongle was installed. But some cars broadcast their own position, so only post a drive whose route you don't mind others seeing.
+        Attach only `car-capture.log`: `esphome.log` and the `.bin` files can hold more.
+  - type: input
+    id: make
+    attributes:
+      label: Make
+      placeholder: Volvo
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: With the version if there are several (Hybrid, Recharge, Diesel).
+      placeholder: XC60 Recharge
+    validations:
+      required: true
+  - type: input
+    id: year
+    attributes:
+      label: Model year
+      placeholder: "2023"
+    validations:
+      required: true
+  - type: dropdown
+    id: power
+    attributes:
+      label: Runs on
+      options:
+        - Gasoline
+        - Diesel
+        - Hybrid
+        - Plug-in hybrid
+        - Electric
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: odometer
+    attributes:
+      label: Odometer after the drive
+      description: As the dashboard shows it, once you've parked at the end of the capture.
+      placeholder: "63407"
+    validations:
+      required: true
+  - type: dropdown
+    id: unit
+    attributes:
+      label: Odometer unit
+      options:
+        - Miles
+        - Kilometers
+    validations:
+      required: true
+  - type: input
+    id: battery_before
+    attributes:
+      label: Battery before the drive
+      description: "Plug-in and electric cars: the big battery's charge on the dashboard, in percent. With 5 % or more between the two, it can be found."
+      placeholder: "92"
+  - type: input
+    id: battery_after
+    attributes:
+      label: Battery after the drive
+      placeholder: "56"
+  - type: textarea
+    id: capture
+    attributes:
+      label: Capture
+      description: Drag `car-capture.log` from the SD card here. If it's over GitHub's limit, zip it and say so; it's then looked at by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Warnings on the dashboard during the drive (and when), or anything the car did differently.

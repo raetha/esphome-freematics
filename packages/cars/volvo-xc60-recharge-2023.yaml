@@ -26,6 +26,11 @@ freematics_link:
       length: 3
       mask: 0x0FFFFF
       max_step: 1
+    engine:               # not 0: running (something like its speed)
+      id: 0x1FFF0090
+      byte: 2
+      length: 2
+      max_step: 0.5
     hybrid_ev_battery:    # %, as the dash shows it
       id: 0x1FFF0148
       byte: 5

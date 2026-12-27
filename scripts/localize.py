@@ -178,13 +178,15 @@ def with_pending(text: str, components: Path, outdir: Path, root: Path = ROOT) -
     )
 
 
-def with_listening(text: str, root: Path = ROOT) -> str:
-    """The config with its optional packages, listening to the car too (the
-    Volvo's file)."""
+LISTEN_CAR = "volvo-xc60-recharge-2023"
+
+
+def with_listening(text: str, root: Path = ROOT, car: str = LISTEN_CAR) -> str:
+    """The config with its optional packages, listening to the car too."""
     line = re.compile(r"^(\s+)\S+: !include (\S+)/obd-read\.yaml$", re.MULTILINE)
     out, found = line.subn(
         r"\g<0>\n"
-        r"\1car: !include \2/cars/volvo-xc60-recharge-2023.yaml",
+        rf"\1car: !include \2/cars/{car}.yaml",
         localize(text, root, optional=True),
     )
     if found != 1:
@@ -221,6 +223,12 @@ def main(argv: list[str]) -> int:
         out = outdir / f"{src.stem}-listen.yaml"
         out.write_text(with_listening(text), encoding="utf-8")
         print(out)
+        # Every other car's file too, to be validated
+        for path in sorted((ROOT / "packages" / "cars").glob("*.yaml")):
+            if path.stem != LISTEN_CAR:
+                out = outdir / f"{src.stem}-listen-{path.stem}.yaml"
+                out.write_text(with_listening(text, car=path.stem), encoding="utf-8")
+                print(out)
     if networks:
         if NETWORK_WIFI not in text or NETWORK_CELLULAR not in text:
             print(f"{src}: doesn't load both network packages", file=sys.stderr)

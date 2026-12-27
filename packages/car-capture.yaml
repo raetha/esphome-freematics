@@ -1,0 +1,54 @@
+# For adding a car: records, once, what your car broadcasts and answers on its
+# OBD port, into a file of its own on the SD card (/sdcard/car-capture.log) that
+# you attach to a "Car support" issue. From it a file for your car can be
+# written (packages/cars/). docs/adding-a-car.md has the steps.
+#
+# By itself, on the first drive more than 3 km from where it was installed (its
+# first GPS fix), once the car has been on for 3 minutes. It listens as you
+# drive, and once the car has stood still for a minute with its ignition on, it
+# asks for about 80 s: standard, read-only OBD-II requests, as a scan tool
+# sends. Nothing is written and no fault code cleared. It stops asking if you
+# drive off, and is complete after the asking and 5 minutes of listening.
+#
+# Left out of the file: the VIN's serial number and check digit (the maker,
+# model and year stay), everything heard within 2 km of where it was installed,
+# and GPS positions. But some cars broadcast their own position, so choose
+# a route and a destination you don't mind others seeing.
+#
+# While it runs the dongle records no trip. Not beside bench-obd.yaml. On a Volvo
+# plug-in hybrid from 2022 any request can bring up a brief ESC warning
+# (obd-read.yaml). For cars from 2008 on, whose OBD port has CAN at 500 kbit/s.
+#
+# examples/car-capture.yaml is a whole configuration with it. In one of your own,
+# add this file under packages: after sd-logs.yaml, and obd_bench to the
+# components: under external_components: (both on the dev branch until 0.2.0).
+
+substitutions:
+  capture_run: "1"              # it runs once for each number: change it to run it again
+  # To fetch the file through Home Assistant (sd-logs-upload.yaml) instead of
+  # taking the card out, for as long as this is set:
+  # sd_upload_log: capture_log
+
+uart:
+  - id: !extend coproc
+    rx_buffer_size: 8192        # a busy bus is 8 kB a second
+
+file_logger:
+  - id: !extend card_log
+    skip_tag: obd_bench
+  - id: capture_log
+    path: /sdcard/car-capture.log
+    level: INFO
+    max_size: 8MB
+    buffer_size: 8192
+    only_tag: obd_bench
+
+obd_bench:
+  id: bench_obd
+  freematics_link_id: coproc_link
+  voltage: battery_voltage
+  on_voltage: ${standby_voltage | default("13.2")}
+  motion: car_motion
+  mode: capture
+  run: ${capture_run}
+  broadcast_interval: 2s        # often enough to hold against the GPS speed

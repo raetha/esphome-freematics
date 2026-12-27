@@ -9,10 +9,11 @@
 #include "esphome/core/preferences.h"
 
 #include "bench.h"
+#include "capture.h"
 
 namespace esphome::obd_bench {
 
-enum class Mode : uint8_t { MODE_LISTEN, MODE_LISTEN_AND_ASK };
+enum class Mode : uint8_t { MODE_LISTEN, MODE_LISTEN_AND_ASK, MODE_CAPTURE };
 
 /// Runs a bench test inside the normal firmware: borrows the co-processor from
 /// freematics_link while the car is on, writes to the normal log, and gives it
@@ -40,6 +41,19 @@ class ObdBench final : public Component, public obdbench::Host {
 
  protected:
   void stop_(const char *why, bool finished);
+  void capture_loop_(uint32_t now, bool on);
+  bool capture_may_start_();
+  void capture_finished_();
+  /// Where the capture was installed: nothing is captured near it.
+  struct Home {
+    uint32_t run;  // the run it was noted for
+    float latitude;
+    float longitude;
+    bool finished;
+  };
+  Home home_{};
+  bool home_known_{false};
+  obdbench::Capture *capture_{nullptr};  // bench_, in that mode
 
   freematics_link::FreematicsLink *link_;
   sensor::Sensor *voltage_;

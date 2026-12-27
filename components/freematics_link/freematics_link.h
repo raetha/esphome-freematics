@@ -435,6 +435,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   ::freematics::CarListener listener_;
   ::freematics::CarState car_logged_{::freematics::CarState::CAR_STATE_UNKNOWN};
   bool vin_heard_{false};  // taken since boot
+  float engine_logged_{NAN};
 #endif
   bool listen_wanted_{false};
   bool offset_from_car_{false};  // learned from the car (0142), which the co-processor's doesn't replace

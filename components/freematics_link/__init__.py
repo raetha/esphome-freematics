@@ -53,6 +53,7 @@ CONF_ASK = "ask"
 CONF_BUS = "bus"
 CONF_BYTE = "byte"
 CONF_CAR_ON_ID = "car_on_id"
+CONF_ENGINE = "engine"
 CONF_HYBRID_EV_BATTERY = "hybrid_ev_battery"
 CONF_MASK = "mask"
 CONF_MAX_STEP = "max_step"
@@ -83,11 +84,13 @@ Fix = freematics_ns.struct("Fix")
 ListenSignal = freematics_ns.struct("ListenSignal")
 ListenValue = freematics_ns.enum("ListenValue", is_class=True)
 
-# What a car's file can say it broadcasts, in km/h, km and percent
+# What a car's file can say it broadcasts, in km/h, km and percent; the engine
+# is running when its value isn't 0 (only logged so far)
 LISTEN_VALUES = {
     CONF_SPEED: ListenValue.LISTEN_VALUE_SPEED,
     CONF_ODOMETER: ListenValue.LISTEN_VALUE_ODOMETER,
     CONF_HYBRID_EV_BATTERY: ListenValue.LISTEN_VALUE_BATTERY,
+    CONF_ENGINE: ListenValue.LISTEN_VALUE_ENGINE,
 }
 
 

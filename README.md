@@ -36,6 +36,10 @@ If your dongle ran Freematics' telelogger and reported to Traccar, three things 
 
 Freematics Hub isn't supported: the dongle reports to Traccar (or another platform that reads Teltonika's protocol), to Home Assistant, or both. [docs/configurations.md](https://github.com/raetha/esphome-freematics/blob/main/docs/configurations.md) has the rest of Traccar's settings.
 
+## Your car
+
+Reading the car's own values is optional, and works in any car that answers standard OBD-II requests (`packages/obd-read.yaml`). Some cars also broadcast them, and with a file for the car the dongle listens rather than asks. The first is for the 2023 Volvo XC60 Recharge; one drive is enough to [add yours](https://github.com/raetha/esphome-freematics/blob/main/docs/adding-a-car.md).
+
 ## Test builds
 
 Changes on `dev` to what a device config pulls in are published as pre-releases tagged `<version>-dev.<n>`. To try one, set the package's `ref:` and the external component's `@...` to that tag (or to `dev` for the latest) and install. To go back, set them to `main` (the latest release) and install again.

@@ -31,6 +31,6 @@ logger:
 
 compact_gps_uplink:
   - id: !extend ha_uplink
-    log: card_log
+    log: ${sd_upload_log | default("card_log")}   # car-capture.yaml has another
     on_log_upload:
       - lambda: id(log_uploading) = x;

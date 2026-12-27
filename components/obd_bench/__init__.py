@@ -1,8 +1,8 @@
 """Bench tests of the co-processor and the car's OBD bus, inside the normal
 firmware: it borrows the co-processor from freematics_link while the car is on
 and writes to the normal log, so a test is installed over the air and its log
-uploaded like any other. For packages/bench-obd-listen.yaml and
-packages/bench-obd-ask.yaml; not for everyday use.
+uploaded like any other. For packages/bench-obd.yaml and
+packages/car-capture.yaml; not for everyday use.
 """
 
 import esphome.codegen as cg
@@ -29,6 +29,8 @@ Mode = obd_bench_ns.enum("Mode", is_class=True)
 MODES = {
     "listen": Mode.MODE_LISTEN,
     "listen_and_ask": Mode.MODE_LISTEN_AND_ASK,
+    # What a car nobody has tried broadcasts and answers (packages/car-capture.yaml)
+    "capture": Mode.MODE_CAPTURE,
 }
 BUSES = {"can_29bit_500k": True, "can_11bit_500k": False}
 

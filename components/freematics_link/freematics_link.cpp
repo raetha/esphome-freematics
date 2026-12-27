@@ -757,6 +757,12 @@ void FreematicsLink::publish_heard_() {
     ESP_LOGI(TAG, "Heard from the car: it's %s",
              state == ::freematics::CarState::CAR_STATE_ON ? LOG_STR_LITERAL("on") : LOG_STR_LITERAL("off"));
   }
+  const float engine = this->listener_.value(::freematics::ListenValue::LISTEN_VALUE_ENGINE);
+  if (!std::isnan(engine) && engine != this->engine_logged_) {
+    this->engine_logged_ = engine;
+    ESP_LOGI(TAG, "Heard from the car: its engine is %s",
+             engine > 0 ? LOG_STR_LITERAL("running") : LOG_STR_LITERAL("off"));
+  }
   const auto publish = [](sensor::Sensor *sensor, float value, float step) {
     if (sensor != nullptr && !std::isnan(value) &&
         (!sensor->has_state() || std::fabs(value - sensor->get_raw_state()) >= step))

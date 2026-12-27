@@ -69,8 +69,11 @@ int main() {
       s.length = static_cast<uint8_t>(length);
       listener.set_signal(what == "speed"      ? ListenValue::LISTEN_VALUE_SPEED
                           : what == "odometer" ? ListenValue::LISTEN_VALUE_ODOMETER
+                          : what == "engine"   ? ListenValue::LISTEN_VALUE_ENGINE
                                                : ListenValue::LISTEN_VALUE_BATTERY,
                           s);
+    } else if (cmd == "engine") {
+      std::printf("%.0f\n", listener.value(ListenValue::LISTEN_VALUE_ENGINE));
     } else if (cmd == "vinid") {
       listener.set_vin_id(static_cast<uint32_t>(std::stoul(arg)));
     } else if (cmd == "heardvin") {

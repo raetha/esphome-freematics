@@ -6,6 +6,7 @@
 | --- | --- |
 | `packages/freematics-oneplus-b.yaml` | The board package every device config pulls in; its `esphome: project: version` is the release version |
 | `packages/cars/*.yaml` | What one car broadcasts on its OBD port, for `obd-read.yaml` ([vehicle-data.md](vehicle-data.md)) |
+| `packages/car-capture.yaml`, `examples/car-capture.yaml`, `scripts/car_file.py`, `.github/workflows/car-support.yml` | Adding a car from one drive: the capture, the script that writes the car's file from it, and the workflow that runs it on a "Car support" issue and opens the pull request ([adding-a-car.md](adding-a-car.md)) |
 | `packages/uplink-*.yaml` | One uplink package per configuration ([configurations.md](configurations.md)) |
 | `components/freematics_link/` | The co-processor link component (GNSS, battery voltage, version, a time source); `link_parse.h` is plain C++, tested on the host |
 | `components/modem_supervisor/` | When to restart the cellular module and when to leave it searching (a SIM's first registration), and the settings it's sent, around ESPHome's `modem` component; `supervisor.h` is plain C++, tested on the host |
@@ -17,7 +18,7 @@
 `record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
 | `components/icm426xx/` | The motion sensor, a platform of ESPHome's `motion` (`motion: - platform: icm426xx`: acceleration and rotation through `motion`'s sensors, axis map and calibration), with the chip's temperature, a movement binary sensor, every sample to listeners in `motion`'s axes, and wake-on-motion before deep sleep; `movement.h` is plain C++, tested on the host |
 | `components/crash_detection/` | Crashes (8 km/h within 150 ms) and rollovers from the motion sensor's samples, armed during trips; `crash.h` is plain C++, tested on the host |
-| `components/obd_bench/` | Testing only (`packages/bench-obd.yaml`): borrows the co-processor from `freematics_link` for an OBD bench test inside a normal configuration; `bench.h` is plain C++, tested on the host |
+| `components/obd_bench/` | Testing (`packages/bench-obd.yaml`) and capturing a car (`packages/car-capture.yaml`): borrows the co-processor from `freematics_link` inside a normal configuration; `bench.h` and `capture.h` are plain C++, tested on the host |
 | `components/sd_card/`, `components/file_queue/`, `components/file_logger/` | Generic: the microSD card, a fixed-record file queue that survives resets, the log written to a file (read by an uploader) |
 | `examples/` | A complete device config per configuration, pasteable on its own: packages and components come from GitHub (`url:`, `github://`), never `!include`. CI builds each from the checkout instead (`scripts/localize.py`) with `examples/secrets.example.yaml` |
 | `docs/plan.md` | Status, decisions, phases and open questions: keep it current |
@@ -70,7 +71,7 @@ ESPHome has no quality scale like Home Assistant's. What it has are the [rules f
 
 ## Vehicle safety
 
-The stock firmware triggered warnings on both cars, most likely through its OBD requests (detecting the protocol on the live bus, and asking every second). So by default nothing is sent to the vehicle bus: only commands the co-processor answers itself (`ATI`, `ATRV`, the GNSS commands; [hardware.md](hardware.md) lists them). The one exception is opt-in: `obd-read.yaml` asks for standard values with read-only requests (services 01, 03, 07 and 09), the bus found with one `0100` on each 500 kbit/s format, a few requests a second apart a minute into each trip and every 5 minutes, never on USB power ([vehicle-data.md](vehicle-data.md)). Never writes, clearing codes or manufacturer requests.
+The stock firmware triggered warnings on both cars, most likely through its OBD requests (detecting the protocol on the live bus, and asking every second). So by default nothing is sent to the vehicle bus: only commands the co-processor answers itself (`ATI`, `ATRV`, the GNSS commands; [hardware.md](hardware.md) lists them). The one exception is opt-in: `obd-read.yaml` asks for standard values with read-only requests (services 01, 03, 07 and 09), the bus found with one `0100` on each 500 kbit/s format, a few requests a second apart a minute into each trip and every 5 minutes, never on USB power ([vehicle-data.md](vehicle-data.md)). Capturing a car (`car-capture.yaml`, also opt-in) sends about 20 requests of the same kind, once, standing still. Never writes, clearing codes or manufacturer requests.
 
 ## Changelog
 
@@ -138,6 +139,7 @@ The owner sets these (sessions can't read most of them):
 - **Settings → Rules → Rulesets:** one for `main` (target the default branch), enforcement **Active**: no deletion, no force pushes, a pull request before merging, squash only, no required approvals, **Require status checks:** `CI passed`; **Require code scanning results:** CodeQL, if code scanning is set up.
 - **Settings → Branches:** a classic branch protection rule for `dev`: nothing required, deletions not allowed, **force pushes allowed** (sync-dev resets `dev` after a release).
 - **Settings → General → Pull Requests:** squash merging only; **Automatically delete head branches** on.
+- **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests":** on, for the Car support workflow's pull requests. Without it a car's comment still comes, and its branch (`cars/issue-<n>`), but no pull request.
 - The default branch stays `main`.
 
 ## Dev builds on pending changes

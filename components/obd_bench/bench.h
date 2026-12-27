@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "../freematics_link/listen.h"
 
@@ -81,7 +82,7 @@ class Bench {
     va_end(args);
     this->host_->log(text);
   }
-  void log_frame_(uint32_t id, const uint8_t *data, uint8_t length, uint32_t now, bool is_new) {
+  virtual void log_frame(uint32_t id, const uint8_t *data, uint8_t length, uint32_t now, bool is_new) {
     // Not in a log that's uploaded: the Volvo's VIN and position
     if (id == 0x1FFF0300 || id == 0x1FFF0154) {
       if (is_new)
@@ -106,9 +107,10 @@ class Bench {
 
 /// Listens for as long as it runs: every diagnostic frame, each broadcast when
 /// its data changes (at most once an interval), and a summary every 30 s.
-class Listener final : public Bench {
+class Listener : public Bench {
  public:
-  Listener(Host *host, bool ids_29bit, uint32_t interval_ms) : Bench(host, ids_29bit), interval_ms_(interval_ms) {}
+  Listener(Host *host, bool ids_29bit, uint32_t interval_ms, size_t max_ids = 64)
+      : Bench(host, ids_29bit), interval_ms_(interval_ms), max_ids_(max_ids), heard_(new Heard[max_ids]) {}
 
   void begin(uint32_t now) override {
     this->step_ = 0;
@@ -151,7 +153,6 @@ class Listener final : public Bench {
     uint8_t length;
   };
   static constexpr uint8_t LISTENING = 7;
-  static constexpr size_t MAX_IDS = 64;
 
   bool listening_() const { return this->step_ >= LISTENING; }
   void on_text(const char *line, uint32_t now) override { this->log_("<<< %s", line); }
@@ -162,7 +163,7 @@ class Listener final : public Bench {
       i++;
     const bool is_new = i == this->heard_n_;
     if (is_new) {
-      if (this->heard_n_ == MAX_IDS)
+      if (this->heard_n_ == this->max_ids_)
         return;
       this->heard_[this->heard_n_++] = Heard{id, 0, 0, {}, 0};
     }
@@ -174,10 +175,10 @@ class Listener final : public Bench {
     h.logged_at = now;
     h.length = length;
     memcpy(h.data, data, length);
-    this->log_frame_(id, data, length, now, is_new);
+    this->log_frame(id, data, length, now, is_new);
   }
   void summary_() {
-    this->log_("%u IDs so far, %" PRIu32 " damaged lines; frames in the last 30 s:",
+    this->log_("%u IDs so far, %" PRIu32 " damaged lines; frames since the last summary:",
                static_cast<unsigned>(this->heard_n_), this->damaged_);
     char text[200];
     size_t pos = 0;
@@ -193,11 +194,12 @@ class Listener final : public Bench {
   }
 
   uint32_t interval_ms_;
+  size_t max_ids_;
   uint32_t next_{0};
   uint32_t summary_at_{0};
   uint32_t damaged_{0};
   size_t heard_n_{0};
-  Heard heard_[MAX_IDS]{};
+  std::unique_ptr<Heard[]> heard_;
   uint8_t step_{0};
 };
 
@@ -312,7 +314,7 @@ class ListenAndAsk final : public Bench {
     if (std::find(this->ids_, this->ids_ + this->ids_n_, id) == this->ids_ + this->ids_n_ && this->ids_n_ < MAX_IDS)
       this->ids_[this->ids_n_++] = id;
     if (diagnostic(id))
-      this->log_frame_(id, data, length, now, false);
+      this->log_frame(id, data, length, now, false);
   }
 
   static constexpr size_t MAX_IDS = 64;

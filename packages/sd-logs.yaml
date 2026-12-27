@@ -25,10 +25,10 @@ substitutions:
   sd_log_max_size: 1MB      # two files at most: 2 MB
 
 file_logger:
-  id: card_log
-  path: /sdcard/esphome.log
-  level: ${sd_log_level}
-  max_size: ${sd_log_max_size}
+  - id: card_log
+    path: /sdcard/esphome.log
+    level: ${sd_log_level}
+    max_size: ${sd_log_max_size}
 
 button:
   - platform: template

@@ -61,6 +61,7 @@ enum class ListenValue : uint8_t {
   LISTEN_VALUE_SPEED,
   LISTEN_VALUE_ODOMETER,
   LISTEN_VALUE_BATTERY,
+  LISTEN_VALUE_ENGINE,  // anything but 0: it runs
   LISTEN_VALUE_COUNT
 };
 
@@ -107,9 +108,12 @@ class CarListener {
       for (uint8_t i = 0; i < s.length; i++)
         raw = raw << 8 | data[s.byte + i];
       raw &= s.mask;
-      // Only a speed is ever really 0: the Volvo sends 0 % for a second or two as its modules wake
-      if (raw == 0 && &slot != &this->slot_(ListenValue::LISTEN_VALUE_SPEED))
+      if (&slot == &this->slot_(ListenValue::LISTEN_VALUE_ENGINE)) {
+        raw = raw != 0 ? 1 : 0;
+      } else if (raw == 0 && &slot != &this->slot_(ListenValue::LISTEN_VALUE_SPEED)) {
+        // Only a speed is ever really 0: the Volvo sends 0 % for a second or two as its modules wake
         continue;
+      }
       const float value = static_cast<float>(raw) * s.multiply + s.offset;
       if (std::fabs(value - slot.last) <= s.max_step) {
         slot.value = value;

@@ -18,6 +18,15 @@ static constexpr uint32_t OFF_MS = 120000;
 static constexpr uint32_t DRIVING_MS = 25000;
 
 void ObdBench::setup() {
+  if (this->mode_ == Mode::MODE_CAPTURE) {
+    auto capture = std::make_unique<obdbench::Capture>(this, this->broadcast_interval_);
+    this->capture_ = capture.get();
+    this->bench_ = std::move(capture);
+    this->pref_ = global_preferences->make_preference<Home>(fnv1_hash("obd_bench_capture"));
+    this->home_known_ = this->pref_.load(&this->home_) && this->home_.run == this->run_;
+    this->finished_ = this->home_known_ && this->home_.finished;
+    return;
+  }
   if (this->mode_ == Mode::MODE_LISTEN) {
     this->bench_ = std::make_unique<obdbench::Listener>(this, this->bus_29bit_, this->broadcast_interval_);
     return;
@@ -31,6 +40,13 @@ void ObdBench::setup() {
 }
 
 void ObdBench::dump_config() {
+  if (this->mode_ == Mode::MODE_CAPTURE) {
+    ESP_LOGCONFIG(TAG, "Car capture, run %" PRIu32 ": %s", this->run_,
+                  this->finished_     ? LOG_STR_LITERAL("done (change capture_run to run it again)")
+                  : this->home_known_ ? LOG_STR_LITERAL("waiting for a drive away from where it was installed")
+                                      : LOG_STR_LITERAL("waiting for a first GPS fix"));
+    return;
+  }
   ESP_LOGCONFIG(TAG,
                 "OBD bench test:\n"
                 "  %s, on %s IDs\n"
@@ -56,6 +72,52 @@ void ObdBench::stop_(const char *why, bool finished) {
   }
 }
 
+bool ObdBench::capture_may_start_() {
+  if (!this->link_->has_fix())
+    return false;
+  const auto &fix = this->link_->last_fix();
+  if (!this->home_known_) {
+    this->home_ = {this->run_, fix.latitude, fix.longitude, false};
+    this->home_known_ = true;
+    this->pref_.save(&this->home_);
+    ESP_LOGI(TAG, "First GPS fix: nothing is captured within 3 km of here");
+    return false;
+  }
+  return obdbench::distance_km(fix.latitude, fix.longitude, this->home_.latitude, this->home_.longitude) >= 3.0f;
+}
+
+void ObdBench::capture_finished_() {
+  this->finished_ = true;
+  this->home_.finished = true;
+  this->pref_.save(&this->home_);
+  ESP_LOGI(TAG, "The capture is complete");
+}
+
+void ObdBench::capture_loop_(uint32_t now, bool on) {
+  if (this->motion_ == nullptr || !this->motion_->has_state() || !this->motion_->state) {
+    this->moved_since_ = 0;
+  } else if (this->moved_since_ == 0) {
+    this->moved_since_ = now | 1;
+  }
+  // The 12 V of some cars drops below "on" as they drive: off only counts without movement
+  if (on || (this->moved_since_ != 0 && !this->capture_->standing()))
+    this->off_since_ = 0;
+  this->capture_->set_driving(this->moved_since_ != 0 && now - this->moved_since_ >= DRIVING_MS);
+  const bool off = this->off_since_ != 0 && now - this->off_since_ >= OFF_MS;
+  const char *why = this->capture_->near_home() ? "near where it was installed" : off ? "the car is off" : nullptr;
+  if (why == nullptr && !this->capture_->done())
+    return;
+  if (off)
+    this->on_since_ = 0;
+  const bool complete = this->capture_->complete();
+  this->stop_(why != nullptr ? why : "long enough", false);
+  if (complete) {
+    this->capture_finished_();
+  } else {
+    ESP_LOGI(TAG, "Not complete yet: it goes on at the next drive");
+  }
+}
+
 void ObdBench::loop() {
   const uint32_t now = App.get_loop_component_start_time();
   const float volts = this->voltage_->state;
@@ -76,11 +138,15 @@ void ObdBench::loop() {
     if (this->mode_ == Mode::MODE_LISTEN_AND_ASK &&
         (now - this->on_since_ < SETTLE_MS || (!this->parked_ && !this->while_driving_)))
       return;
+    if (this->capture_ != nullptr && (!this->capture_may_start_() || now - this->on_since_ < SETTLE_MS))
+      return;
     if (!this->link_->borrow())
       return;  // busy, or not started yet: the next loop
     ESP_LOGI(TAG, "Taking the co-processor (%.1f V): no GNSS until it's given back", volts);
     this->running_ = true;
     this->moved_since_ = 0;
+    if (this->capture_ != nullptr)
+      this->capture_->set_home(this->home_.latitude, this->home_.longitude, this->link_->last_fix(), now);
     this->bench_->begin(now);
   }
 
@@ -88,12 +154,18 @@ void ObdBench::loop() {
     ESP_LOGI(TAG, "Stopped: the device goes to sleep");
     this->running_ = false;
     this->on_since_ = 0;
+    if (this->capture_ != nullptr && this->capture_->complete())
+      this->capture_finished_();
     return;
   }
   uint8_t c;
   while (this->link_->available() > 0 && this->link_->read_byte(&c))
     this->bench_->feed(c, now);
   this->bench_->tick(now);
+  if (this->capture_ != nullptr) {
+    this->capture_loop_(now, on);
+    return;
+  }
   if (this->bench_->done()) {
     this->stop_("the test is finished", true);
     return;

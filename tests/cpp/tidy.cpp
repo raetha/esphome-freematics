@@ -17,3 +17,4 @@
 #include "supervisor.h"
 #include "traffic.h"
 #include "bench.h"
+#include "capture.h"

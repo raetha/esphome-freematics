@@ -12,10 +12,13 @@ from esphome.const import CONF_ID, CONF_LEVEL, CONF_PATH
 CODEOWNERS = ["@raetha"]
 DEPENDENCIES = ["logger"]
 DOMAIN = "file_logger"
+MULTI_CONF = True
 
 CONF_MAX_SIZE = "max_size"
 CONF_BUFFER_SIZE = "buffer_size"
 CONF_FLUSH_INTERVAL = "flush_interval"
+CONF_ONLY_TAG = "only_tag"
+CONF_SKIP_TAG = "skip_tag"
 
 
 file_logger_ns = cg.esphome_ns.namespace("file_logger")
@@ -42,6 +45,9 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(
             CONF_FLUSH_INTERVAL, default="10s"
         ): cv.positive_time_period_milliseconds,
+        # One component's lines (by log tag) in a file of their own, or left out
+        cv.Exclusive(CONF_ONLY_TAG, "tag"): cv.string_strict,
+        cv.Exclusive(CONF_SKIP_TAG, "tag"): cv.string_strict,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 # The writer is a FreeRTOS task of its own.
@@ -60,6 +66,10 @@ async def to_code(config):
     cg.add(var.set_path(config[CONF_PATH]))
     cg.add(var.set_level(logger.LOG_LEVELS[config[CONF_LEVEL]]))
     cg.add(var.set_max_size(config[CONF_MAX_SIZE]))
+    if (tag := config.get(CONF_ONLY_TAG)) is not None:
+        cg.add(var.set_only_tag(tag))
+    if (tag := config.get(CONF_SKIP_TAG)) is not None:
+        cg.add(var.set_skip_tag(tag))
     cg.add(var.set_buffer_size(config[CONF_BUFFER_SIZE]))
     cg.add(var.set_flush_interval(config[CONF_FLUSH_INTERVAL]))
 

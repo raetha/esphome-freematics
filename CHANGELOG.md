@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - With `obd-read.yaml`, the outside temperature, in cars that report it: sent with each trip's stop, to Home Assistant (Compact GPS Tracker 0.2.0 or later) and to a tracking server (Traccar shows it as `temp2`; `temp1` is still the dongle's own). It's one more standard, read-only request per reading.
 - **Listening to the car (being tested):** with `obd-read.yaml` and a file that says what your car broadcasts (`packages/cars/`; the first is for the 2023 Volvo XC60 Recharge), the dongle hears the odometer, the hybrid battery's charge, the VIN, the car's own speed and whether it's on without asking, and asks only for the rest, every 10 minutes. It can then also sleep while the car charges. `obd_ask: "false"` sends the car nothing at all, without the fuel level, outside temperature, check engine light and fault codes. Many cars broadcast nothing on that port.
 - With `obd-read.yaml`, fault codes come from every module of the car, not only two (seen on a Volvo, where eight answer). If the car doesn't answer that way, they're read as before.
+- **Adding your car:** `examples/car-capture.yaml` records, in one drive, what a car broadcasts and answers on its OBD port. Attach the file to a "Car support" issue, and a comment says what was found, usually with settings to try at once; the car's file then comes with the next release. [How it works](https://github.com/raetha/esphome-freematics/blob/main/docs/adding-a-car.md), and what it leaves out of the file.
 - `obd_settle` (`obd-read.yaml`): how long the car has to be on before anything is asked, 180 s unless set.
 
 ### Changed
@@ -27,6 +28,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Internal
 
+- With the Volvo's file, the log says when its gas engine starts and stops.
+- `file_logger` can be used more than once, and keep one component's lines in a file of their own (`only_tag`, `skip_tag`).
 - `packages/bench-obd.yaml`, for testing only: runs an OBD bench test (listening, or listening and asking in turns) inside a normal configuration, over the air and into the normal log. It replaces the stand-alone test configurations.
 - Five more changes are ready to offer to ESPHome, for its Wi-Fi and modem components (`docs/esphome-requests/10-14-pr.md`), and `packages/esphome-pending.yaml` runs them on a dongle while ESPHome reviews them. It's for testing only.
 - The firmware download and `modem_supervisor` are ready for those changes to ship.
