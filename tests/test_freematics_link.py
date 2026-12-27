@@ -236,6 +236,8 @@ def test_fuel_smoothing(cli):
     raw = "119 114 109 107 112 114 94 112 119 102 104 104 119"
     assert cli(f"fuel {raw}") == ["119 114 114 109 112 112 109 112 112 112 104 104 104"]
     assert cli("fuel 0") == ["0"]
+    # Filled up without the trip ending, 2026-12-26: 18 %, then 97 %
+    assert cli("fuel 51 48 46 247 243") == ["51 48 48 247 243"]
 
 
 def volvo() -> list[str]:
@@ -298,6 +300,27 @@ def test_zero_as_the_car_wakes_is_no_charge(cli):
         "heard 400 1FFF0148 00 00 00 00 00 04 00 00",
     )
     assert out[-1].split()[3] == "56.4"
+
+
+def test_a_car_that_only_charges_is_off(cli):
+    """Woken while it charged, 2026-12-26, the dongle never heard the car on, took
+    the 12 V for its word, and stayed awake for three hours."""
+    charge = "1FFF0148 00 00 00 00 00 07 91 00"
+    out = cli(
+        *volvo(),
+        "heard 60000",  # silence says nothing
+        f"heard 60100 {charge}",
+        f"heard 69000 {charge}",
+        f"heard 70200 {charge}",
+        "heard 71000 1FFF0120 E1 8E E2 02 00 C0 00 00",
+    )
+    assert [line.split()[0] for line in out] == [
+        "unknown",
+        "unknown",
+        "unknown",
+        "off",
+        "on",
+    ]
 
 
 def test_the_car_going_off(cli):

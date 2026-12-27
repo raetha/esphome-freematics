@@ -26,10 +26,6 @@ static uint32_t now_ms() { return App.get_loop_component_start_time(); }
 static constexpr float OBD_CAR_OFF_VOLTS = 6.0f;
 // Between one request and the next: the car's modules get the bus to themselves
 static constexpr uint32_t OBD_GAP_MS = 2000;
-// No request until the 12 V has said the car is on this long: its modules
-// start up first (the Volvo showed a brief ESC warning once, 2026-12-18, when
-// the first request came a minute or two after the car was switched on)
-static constexpr uint32_t OBD_SETTLE_MS = 3 * 60 * 1000;
 
 // Whether the car may be asked now (quiet: say why not only at debug level).
 bool FreematicsLink::obd_can_ask_(bool quiet) {
@@ -62,10 +58,10 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
     return false;
   }
   uint32_t on_ms = now_ms() - this->obd_on_since_;
-  if (on_ms < OBD_SETTLE_MS) {
+  if (on_ms < this->obd_settle_) {
     if (!quiet)
       ESP_LOGD(TAG, "OBD: not asking yet: the car came on %" PRIu32 " s ago (waiting %" PRIu32 " s)", on_ms / 1000,
-               OBD_SETTLE_MS / 1000);
+               this->obd_settle_ / 1000);
     return false;
   }
   if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&

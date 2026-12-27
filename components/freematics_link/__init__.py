@@ -46,6 +46,7 @@ CONF_OBD = "obd"
 CONF_VOLTAGE = "voltage"
 CONF_MIN_VOLTAGE = "min_voltage"
 CONF_ON_VOLTAGE = "on_voltage"
+CONF_SETTLE_TIME = "settle_time"
 CONF_OBD_PROTOCOL = "obd_protocol"
 CONF_LISTEN = "listen"
 CONF_ASK = "ask"
@@ -166,6 +167,11 @@ CONFIG_SCHEMA = (
                     # At or above: the car is on (its 12 V system charging);
                     # a trip that never reaches it (a tow) isn't asked
                     cv.Optional(CONF_ON_VOLTAGE, default=13.2): cv.float_,
+                    # No request until the car has been on this long: its
+                    # modules start up first
+                    cv.Optional(
+                        CONF_SETTLE_TIME, default="180s"
+                    ): cv.positive_time_period_milliseconds,
                     # false: no request is ever sent, only what's heard is read
                     cv.Optional(CONF_ASK, default=True): cv.boolean,
                 }
@@ -238,6 +244,7 @@ async def to_code(config):
         cg.add(
             var.set_obd_voltage(voltage, obd[CONF_MIN_VOLTAGE], obd[CONF_ON_VOLTAGE])
         )
+        cg.add(var.set_obd_settle(obd[CONF_SETTLE_TIME]))
     if listen:
         cg.add_define("USE_FREEMATICS_LISTEN")
         if (vin_id := listen.get(CONF_VIN_ID)) is not None:

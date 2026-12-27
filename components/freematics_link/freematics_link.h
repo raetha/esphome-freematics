@@ -262,6 +262,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// system is charging, so the car is on: it's asked only once the reading has
   /// reached on_v since obd_allow_again() last ran (between trips), so a car
   /// moved while off (towed) is never asked.
+  void set_obd_settle(uint32_t ms) { this->obd_settle_ = ms; }
   void set_obd_voltage(sensor::Sensor *s, float min_v, float on_v) {
     this->obd_voltage_ = s;
     this->obd_min_voltage_ = min_v;
@@ -494,7 +495,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
   float obd_min_voltage_{9.0f};
   float obd_on_voltage_{13.2f};
-  uint32_t obd_next_at_{0};   // loop time the next request may go out
+  uint32_t obd_next_at_{0};  // loop time the next request may go out
+  uint32_t obd_settle_{3 * 60 * 1000};
   uint32_t obd_on_since_{0};  // loop time the 12 V last began to say the car is on
   ObdStep obd_pass_{ObdStep::OBD_STEP_IDLE};
   uint8_t obd_list_{0};            // which supported-PID list is being read
@@ -518,7 +520,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_all_works_{true};     // false: no module answered so this trip, so they're asked the usual way
   uint8_t obd_faults_asked_{0};  // the 0101 count when the stored codes were last asked for
   uint32_t obd_all_since_{0};
-  ::freematics::FuelSmoother fuel_smoother_;
+  // With a car's file the readings are 10 minutes apart
+  ::freematics::FuelSmoother fuel_smoother_{static_cast<uint8_t>(listens() ? 3 : ::freematics::FuelSmoother::SIZE)};
   bool obd_vin_check_{false};  // read the VIN on this boot's first pass (a power-on: maybe another car)
   bool obd_stopped_{false};    // an error answer: no more requests until a restart
   bool obd_found_{false};      // the car answered 0100 on obd_protocol_ since boot (or it was set)

@@ -747,6 +747,13 @@ void FreematicsLink::publish_heard_() {
   const ::freematics::CarState state = this->car_state_();
   if (state != this->car_logged_) {
     this->car_logged_ = state;
+#ifdef USE_FREEMATICS_OBD
+    if (state == ::freematics::CarState::CAR_STATE_ON) {
+      // Every start counts, one in the middle of a trip too (at a petrol pump)
+      this->obd_on_since_ = now_ms();
+      this->obd_seen_on_ = true;
+    }
+#endif
     ESP_LOGI(TAG, "Heard from the car: it's %s",
              state == ::freematics::CarState::CAR_STATE_ON ? LOG_STR_LITERAL("on") : LOG_STR_LITERAL("off"));
   }

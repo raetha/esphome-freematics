@@ -334,10 +334,16 @@ inline const char *obd_protocol_name(uint8_t protocol) {
 class FuelSmoother {
  public:
   static constexpr uint8_t SIZE = 5;
+  static constexpr uint8_t REFUELLED = 38;  // 15 %: more than fuel ever moves the sender up
+  /// window: how many readings to take the median of. Fewer when they're far
+  /// apart, or the level lags a long drive's use.
+  explicit FuelSmoother(uint8_t window = SIZE) : window_(window) {}
   uint8_t add(uint8_t raw) {
+    if (this->count_ != 0 && raw >= this->level_ + REFUELLED)
+      this->clear();
     this->values_[this->next_] = raw;
-    this->next_ = static_cast<uint8_t>((this->next_ + 1) % SIZE);
-    if (this->count_ < SIZE)
+    this->next_ = static_cast<uint8_t>((this->next_ + 1) % this->window_);
+    if (this->count_ < this->window_)
       this->count_++;
     uint8_t sorted[SIZE];
     for (uint8_t i = 0; i < this->count_; i++) {
@@ -349,7 +355,8 @@ class FuelSmoother {
     }
     // With an even count, the lower middle: between two, the reading at rest
     // isn't always the lower, but a level that rises while driving is rarer
-    return sorted[(this->count_ - 1) / 2];
+    this->level_ = sorted[(this->count_ - 1) / 2];
+    return this->level_;
   }
   void clear() { this->count_ = this->next_ = 0; }
 
@@ -357,6 +364,8 @@ class FuelSmoother {
   uint8_t values_[SIZE]{};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
   uint8_t count_{0};
   uint8_t next_{0};
+  uint8_t level_{0};
+  uint8_t window_;
 };
 
 }  // namespace freematics

@@ -103,3 +103,9 @@ def test_nothing_is_sent_when_told_not_to_ask(sim):
     got = sim("volvo", "420", defines=(*LISTENING, "-DFREEMATICS_OBD_ASK=false"))
     assert (got["asked"], got["own"]) == ("", "0")
     assert (got["odometer"], got["vin"]) == ("102114", "YV4TEST0000012345")
+
+
+def test_a_restart_in_the_middle_of_a_trip_waits_again(sim):
+    """At 200 s the car has been on for 20 s, at 300 s for 2 minutes: too soon."""
+    got = sim("volvo", "420", "restarted", defines=LISTENING)
+    assert (got["asked"], got["on"]) == ("", "1")

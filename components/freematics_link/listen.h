@@ -88,9 +88,13 @@ class CarListener {
   void stop() { this->listening_ = false; }
 
   void on_frame(uint32_t id, const uint8_t *data, uint8_t length, uint32_t now) {
-    if (id == this->on_id_) {
+    if (!this->heard_) {
       this->heard_ = true;
       this->since_ = now;
+    }
+    if (id == this->on_id_) {
+      this->since_ = now;
+      this->on_ = true;
       this->off_ = false;
     }
     if (id == this->vin_id_ && length == 8)
@@ -120,6 +124,8 @@ class CarListener {
       return CarState::CAR_STATE_UNKNOWN;
     if (this->listening_ && now - this->since_ >= OFF_AFTER_MS)
       this->off_ = true;
+    if (!this->on_ && !this->off_)
+      return CarState::CAR_STATE_UNKNOWN;
     return this->off_ ? CarState::CAR_STATE_OFF : CarState::CAR_STATE_ON;
   }
 
@@ -166,7 +172,8 @@ class CarListener {
   uint8_t vin_parts_{0};  // a bit for each part heard twice the same
   uint32_t since_{0};     // when the car was last heard on, or listening began
   bool listening_{false};
-  bool heard_{false};
+  bool heard_{false};  // anything from the car: off too, while it charges
+  bool on_{false};
   bool off_{false};
 };
 

@@ -6,7 +6,7 @@
 #
 # WARNING for Volvo plug-in hybrids from model year 2022: these requests can
 # bring up a brief ESC warning and take the car out of Pure mode. On a 2023
-# XC60 Recharge it happened four times in December 2026, once parked, though most drives bring nothing; Pure could be chosen
+# XC60 Recharge it happened six times in December 2026, once parked, though most drives bring nothing; Pure could be chosen
 # again right after. Volvo tells its dealers the same of third-party devices
 # on the diagnostic port. Why isn't known yet. If another car shows a warning
 # with this package on, take it out and please open an issue.
@@ -19,8 +19,8 @@
 #   sleeping, so no request wakes a sleeping car; and only once the 12 V has
 #   reached standby_voltage (13.2 V: the car's 12 V system charging) during the
 #   trip, so a car towed or pushed while off is never asked; and not until
-#   the 12 V has said the car is on for 3 minutes, so its modules have
-#   started up.
+#   the 12 V has said the car is on for obd_settle (3 minutes), so its modules
+#   have started up.
 # - While a trip stands still (a minute below moving speed, or a minute with
 #   no movement felt), a check once a minute: vehicle speed, and the fuel
 #   level (or a hybrid's or EV's battery for a car without one), two requests
@@ -79,6 +79,7 @@
 substitutions:
   obd_read_interval: "120"      # s: a reading this often while moving (the first comes a minute in), so a stop carries values from its last two minutes of driving
   obd_read_interval_heard: "600"  # s: the same while the car's broadcasts are heard, which leave only fuel, temperature and faults to ask
+  obd_settle: "180"             # s: no request until the car has been on this long
   obd_ask: "true"               # "false": send the car nothing, and have only what it broadcasts (needs a car's file)
   # The car's OBD bus (ISO 15765-4). auto: the first reading after each boot
   # asks 0100 on 11-bit IDs, then 29-bit, both at 500 kbit/s (the car's last
@@ -94,6 +95,7 @@ freematics_link:
     min_voltage: ${usb_voltage}
     on_voltage: ${ standby_voltage | default(13.2) }
     ask: ${obd_ask}
+    settle_time: ${obd_settle}s
 
 # The values go to the servers with each trip's stop (trip_tracker's vehicle:
 # the Home Assistant integration's sensors, Traccar's attributes), not as
