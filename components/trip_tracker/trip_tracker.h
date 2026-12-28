@@ -191,7 +191,7 @@ class TripTracker : public Component {
   /// The permanent fault codes, space-separated (empty: none); nullptr: not read since the start.
   const char *permanent_fault_codes() const;
   /// Loop time the motion sensor last felt the car move; 0: not since start.
-  uint32_t last_motion_ms() const { return this->last_motion_ms_; }
+  uint32_t last_motion_ms() const;
   /// Whether a motion sensor is reporting.
   bool has_motion_sensor() const;
 
@@ -308,6 +308,7 @@ class TripTracker : public Component {
   // The sensor stays on a few seconds after the last movement, so a pause
   // longer than that (loading the car, then a wait) ends a run.
   uint32_t motion_run_ms_{0};
+  bool still_logged_{false};  // the car's own word, as last logged
   // The run of fixes at moving speed that may become a trip: its first fix,
   // and when the motion sensor's run under way at that fix began (0: none).
   Fix run_first_{};

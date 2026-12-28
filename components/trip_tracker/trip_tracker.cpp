@@ -167,13 +167,24 @@ bool TripTracker::has_motion_sensor() const {
 #endif
 }
 
+uint32_t TripTracker::last_motion_ms() const {
+  // Felt all along (a motorway), the sensor says so only once, as it begins.
+  // Never past now, as callers subtract it.
+  return this->motion_run_ms_ != 0 ? (now_ms() - 1) | 1 : this->last_motion_ms_;
+}
+
 void TripTracker::set_vehicle_still(bool still) {
-  if (!this->detector_.moving() || this->detector_.vehicle_still() == still)
+  if (!this->detector_.moving())
     return;
+  // Said each second; GNSS noise can set the detector's own note back, so
+  // it's logged by what the car said last
+  if (still != this->still_logged_) {
+    this->still_logged_ = still;
+    ESP_LOGI(TAG, "%s",
+             still ? LOG_STR_LITERAL("The car says it stands still: GNSS speed alone no longer keeps the trip going")
+                   : LOG_STR_LITERAL("The car says it's moving"));
+  }
   this->detector_.set_vehicle_still(still);
-  ESP_LOGI(TAG, "%s",
-           still ? LOG_STR_LITERAL("The car says it stands still: GNSS speed alone no longer keeps the trip going")
-                 : LOG_STR_LITERAL("The car says it's moving"));
 }
 
 uint32_t TripTracker::still_s() const {
@@ -290,14 +301,14 @@ void TripTracker::process_fix_(Fix fix) {
   // a motion sensor, GPS decides alone.
   bool can_start =
       this->start_motion_ms_ == 0 || !this->has_motion_sensor() ||
-      (this->last_motion_ms_ != 0 &&
+      (this->last_motion_ms() != 0 &&
        // signed: a stamp ORed with 1 can be 1 ms past now
-       static_cast<int32_t>(now_ms() - this->last_motion_ms_) < static_cast<int32_t>(this->start_motion_ms_));
+       static_cast<int32_t>(now_ms() - this->last_motion_ms()) < static_cast<int32_t>(this->start_motion_ms_));
   this->detector_.set_can_start(can_start);
   // Creeping in traffic goes on as driving while the motion sensor feels the
   // car move; without one, GNSS noise could keep a parked car's trip going.
-  this->detector_.set_creeping(this->has_motion_sensor() && this->last_motion_ms_ != 0 &&
-                               static_cast<int32_t>(now_ms() - this->last_motion_ms_) < CREEP_MOTION_MS);
+  this->detector_.set_creeping(this->has_motion_sensor() && this->last_motion_ms() != 0 &&
+                               static_cast<int32_t>(now_ms() - this->last_motion_ms()) < CREEP_MOTION_MS);
   Trip trip = this->detector_.on_fix(fix.time, fix.speed_kmh, fix.latitude, fix.longitude, fix.solid());
   bool moving = this->detector_.moving();
   bool going = this->detector_.going();
@@ -384,10 +395,10 @@ void TripTracker::log_parked_status_() {
     return;
   char motion[48] = "no motion sensor";
   if (this->has_motion_sensor()) {
-    if (this->last_motion_ms_ == 0) {
+    if (this->last_motion_ms() == 0) {
       snprintf(motion, sizeof(motion), "no movement felt");
     } else {
-      snprintf(motion, sizeof(motion), "movement felt %" PRIu32 " s ago", (now_ms() - this->last_motion_ms_) / 1000);
+      snprintf(motion, sizeof(motion), "movement felt %" PRIu32 " s ago", (now_ms() - this->last_motion_ms()) / 1000);
     }
   }
   if (this->last_fix_ms_ == 0) {
@@ -481,7 +492,7 @@ void TripTracker::settle_without_fix_() {
   uint32_t stop_delay_ms = this->detector_.config().stop_delay_s * 1000;
   // Still felt moving: driving on while the receiver finds its first fix
   // (minutes, at times), so the first fix decides.
-  if (this->has_motion_sensor() && this->last_motion_ms_ != 0 && now_ms() - this->last_motion_ms_ < stop_delay_ms) {
+  if (this->has_motion_sensor() && this->last_motion_ms() != 0 && now_ms() - this->last_motion_ms() < stop_delay_ms) {
     this->set_timeout("resume", stop_delay_ms, [this]() { this->settle_without_fix_(); });
     return;
   }
