@@ -600,10 +600,13 @@ bool FreematicsLink::obd_all_next_(uint32_t now) {
       this->obd_all_ = ObdAll::OBD_ALL_LISTEN;
       return false;
     case ObdAll::OBD_ALL_LISTEN:
+      // Every second until the request: is the car slowing down, and how hard?
+      if (this->obd_all_due_ == OBD_ALL_OPENING && now - this->obd_opening_logged_ >= 1000) {
+        this->obd_opening_logged_ = now;
+        this->log_car_(LOG_STR_LITERAL("the opening request"));
+      }
       if (now - this->obd_all_since_ < OBD_ALL_LISTEN_MS)
         return false;
-      if (this->obd_all_due_ == OBD_ALL_OPENING)
-        this->log_car_(LOG_STR_LITERAL("the opening request"));
       this->listen_ended_();
       this->obd_all_ = ObdAll::OBD_ALL_FILTER;
       this->send_(Command::LISTEN_OFF);

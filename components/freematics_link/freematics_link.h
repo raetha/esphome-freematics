@@ -533,6 +533,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_opening_{false};
   uint32_t obd_opened_on_{UINT32_MAX};  // obd_on_since_ of the start whose opening request went out
   uint32_t obd_opened_at_{0};           // loop time it was answered
+  uint32_t obd_opening_logged_{0};      // loop time of the last line about the car before it
   // With a car's file the readings are 10 minutes apart
   ::freematics::FuelSmoother fuel_smoother_{static_cast<uint8_t>(listens() ? 3 : ::freematics::FuelSmoother::SIZE)};
   bool obd_vin_check_{false};  // read the VIN on this boot's first pass (a power-on: maybe another car)
