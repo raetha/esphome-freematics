@@ -27,6 +27,22 @@ static constexpr float OBD_CAR_OFF_VOLTS = 6.0f;
 // Between one request and the next: the car's modules get the bus to themselves
 static constexpr uint32_t OBD_GAP_MS = 2000;
 
+bool FreematicsLink::obd_opening_due_() const {
+  return this->obd_opening_ && this->reset_pin_ != nullptr && this->obd_opened_on_ != this->obd_on_since_;
+}
+
+void FreematicsLink::log_car_(const char *when) {
+#ifdef USE_FREEMATICS_LISTEN
+  const float engine = this->listener_.value(::freematics::ListenValue::LISTEN_VALUE_ENGINE);
+  ESP_LOGI(TAG, "OBD: the car before %s: %.0f km/h, hybrid battery %.0f %%, engine %s, on for %" PRIu32 " s", when,
+           this->listener_.speed_kmh(now_ms()), this->listener_.value(::freematics::ListenValue::LISTEN_VALUE_BATTERY),
+           std::isnan(engine) ? LOG_STR_LITERAL("not heard")
+           : engine > 0       ? LOG_STR_LITERAL("running")
+                              : LOG_STR_LITERAL("off"),
+           (now_ms() - this->obd_on_since_) / 1000);
+#endif
+}
+
 // Whether the car may be asked now (quiet: say why not only at debug level).
 bool FreematicsLink::obd_can_ask_(bool quiet) {
   if (!FREEMATICS_OBD_ASK || this->obd_pass_ != ObdStep::OBD_STEP_IDLE || this->obd_all_due_ != 0)
@@ -64,6 +80,8 @@ bool FreematicsLink::obd_can_ask_(bool quiet) {
                this->obd_settle_ / 1000);
     return false;
   }
+  if (this->obd_opening_ && !this->obd_opening_due_() && now_ms() - this->obd_opened_at_ < OBD_OPENING_MS)
+    return false;  // what the opening request does shows before anything else is asked
   if (this->state_ != State::RUNNING && this->state_ != State::GNSS_STARTING &&
       this->state_ != State::GNSS_RESTARTING) {
     if (!quiet)
@@ -80,7 +98,14 @@ bool FreematicsLink::obd_read(bool pending) {
   }
   if (!this->obd_can_ask_(false))
     return false;
+  if (this->obd_opening_due_()) {
+    ESP_LOGI(TAG, "OBD: this start's opening request (0100) on its own; the reading comes a minute after it");
+    this->log_car_(LOG_STR_LITERAL("the co-processor's reset"));
+    this->obd_all_due_ = OBD_ALL_OPENING;
+    return false;  // the reading itself is still to come
+  }
   ESP_LOGI(TAG, "OBD: reading the car's values (%.1f V)", this->obd_voltage_->state);
+  this->log_car_(LOG_STR_LITERAL("the reading"));
   this->obd_checking_ = false;
   this->obd_pass_ = ObdStep::OBD_STEP_RESET;
   this->obd_next_at_ = now_ms();
@@ -120,7 +145,7 @@ void FreematicsLink::obd_allow_again() {
 bool FreematicsLink::obd_check() {
   // Only a car already found on its bus, whose values are known: a check
   // never searches for the bus
-  if (!this->obd_found_ || this->obd_car_.list_count == 0 || !this->obd_can_ask_(true))
+  if (!this->obd_found_ || this->obd_car_.list_count == 0 || this->obd_opening_due_() || !this->obd_can_ask_(true))
     return false;
   this->obd_check_.answered = false;
   this->obd_check_.speed_kmh = NAN;
@@ -577,6 +602,8 @@ bool FreematicsLink::obd_all_next_(uint32_t now) {
     case ObdAll::OBD_ALL_LISTEN:
       if (now - this->obd_all_since_ < OBD_ALL_LISTEN_MS)
         return false;
+      if (this->obd_all_due_ == OBD_ALL_OPENING)
+        this->log_car_(LOG_STR_LITERAL("the opening request"));
       this->listen_ended_();
       this->obd_all_ = ObdAll::OBD_ALL_FILTER;
       this->send_(Command::LISTEN_OFF);
@@ -593,7 +620,8 @@ bool FreematicsLink::obd_all_next_(uint32_t now) {
       this->obd_ready_ = true;  // from here it asks by itself, until its reset
       this->send_((this->obd_all_due_ & 1) != 0   ? Command::OBD_CODES_ALL
                   : (this->obd_all_due_ & 2) != 0 ? Command::OBD_PENDING_ALL
-                                                  : Command::OBD_PERMANENT_ALL);
+                  : (this->obd_all_due_ & 4) != 0 ? Command::OBD_PERMANENT_ALL
+                                                  : Command::OBD_OPENING_ALL);
       return true;
   }
   return false;
@@ -601,6 +629,16 @@ bool FreematicsLink::obd_all_next_(uint32_t now) {
 
 void FreematicsLink::obd_all_answer_(Command cmd, const char *reply) {
   this->obd_all_ = ObdAll::OBD_ALL_IDLE;
+  if (cmd == Command::OBD_OPENING_ALL) {
+    // Only what it does to the car counts: the reading follows whatever came back
+    this->obd_all_due_ = 0;
+    this->obd_opened_on_ = this->obd_on_since_;
+    this->obd_opened_at_ = now_ms();
+    const bool answered = ::freematics::parse_obd_modules(reply, &this->obd_msgs_);
+    ESP_LOGI(TAG, "OBD: the opening request went out, %u modules answered; only listening for a minute",
+             answered ? this->obd_msgs_.count : 0);
+    return;
+  }
   if (!::freematics::parse_obd_modules(reply, &this->obd_msgs_)) {
     ESP_LOGW(
         TAG,

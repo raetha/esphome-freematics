@@ -109,3 +109,19 @@ def test_a_restart_in_the_middle_of_a_trip_waits_again(sim):
     """At 200 s the car has been on for 20 s, at 300 s for 2 minutes: too soon."""
     got = sim("volvo", "420", "restarted", defines=LISTENING)
     assert (got["asked"], got["on"]) == ("", "1")
+
+
+@pytest.mark.parametrize("car", ["volvo", "subaru"])
+@pytest.mark.parametrize("answer", ["", "stubborn"])
+def test_a_starts_opening_request_goes_out_on_its_own(sim, car, answer):
+    """packages/bench-obd-opening.yaml: one 0100, a reset, and nothing for a minute."""
+    defines = LISTENING if car == "volvo" else ()
+    got = sim(car, "420", "opening", *filter(None, [answer]), defines=defines)
+    assert (got["before"], got["own_before"], got["early"]) == ("0100", "0", "0")
+    # Then the reading as usual, its fault codes still due from the first try
+    # (when no module answers that way, they come with the reading after it)
+    usual = sim(car, "420", *filter(None, [answer]), defines=defines)
+    assert (got["read"], got["while listening"]) == ("1", "0")
+    codes = () if answer else ("stored", "pending", "permanent")
+    for value in (*codes, "fuel", "outside"):
+        assert got[value] == usual[value]

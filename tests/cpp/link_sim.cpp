@@ -3,7 +3,8 @@
 // after a reset, sends "0100" by itself every 1.5 s from the first request until
 // its reset, and passes on every module's answer only to the first request
 // after a reset, with the filter set beforehand. Driven by tests/test_link_sim.py:
-//   link_sim <volvo|subaru> <seconds> [stubborn] [restarted] [quiet]
+//   link_sim <volvo|subaru> <seconds> [stubborn] [restarted] [opening] [quiet]
+// opening: each start's first request goes out on its own, and the bus stays quiet after it;
 // restarted: the car is off from 150 s to 180 s;
 // stubborn: that first request brings nothing; quiet: no log, the summary only.
 #include <algorithm>
@@ -200,6 +201,7 @@ int main(int argc, char **argv) {
   link.set_listen_signal(ListenValue::LISTEN_VALUE_ODOMETER, {0x1FFF0120, 0x0FFFFF, 1, 0, 1, 0, 3});
   link.set_listen_signal(ListenValue::LISTEN_VALUE_BATTERY, {0x1FFF0148, 0x03FF, 0.1f, 0, 1, 5, 2});
 #endif
+  link.set_obd_opening(has("opening"));
   link.setup();
   volts.publish_state(13.5f);
   link.listen(true);
@@ -210,6 +212,14 @@ int main(int argc, char **argv) {
     coprocessor.tick();
     if (g_now == 200000 || g_now == 300000)
       std::printf("read %d\n", link.obd_read(g_now == 200000));
+    if (has("opening") && g_now == 240000)  // too soon after the opening request
+      std::printf("early %d\n", link.obd_read() || link.obd_check());
+    if (g_now == 299990) {
+      std::printf("before");
+      for (const auto &cmd : coprocessor.asked)
+        std::printf(" %s", cmd.c_str());
+      std::printf("\nown_before %u\n", coprocessor.own_requests);
+    }
     link.loop();
   }
   std::printf("asked");

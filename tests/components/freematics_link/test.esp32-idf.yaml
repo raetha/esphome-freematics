@@ -35,6 +35,7 @@ freematics_link:
     voltage: battery_volts
     min_voltage: 9.0
     on_voltage: 13.2
+    opening: true
   on_fix:
     - logger.log:
         format: "Fix %.6f,%.6f at %lu"

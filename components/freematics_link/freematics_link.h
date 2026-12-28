@@ -139,6 +139,7 @@ enum class Command : uint8_t {
   OBD_CODES_ALL,
   OBD_PENDING_ALL,
   OBD_PERMANENT_ALL,
+  OBD_OPENING_ALL,  // 0100, on its own: set_obd_opening()
 #endif
 };
 
@@ -263,6 +264,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   /// reached on_v since obd_allow_again() last ran (between trips), so a car
   /// moved while off (towed) is never asked.
   void set_obd_settle(uint32_t ms) { this->obd_settle_ = ms; }
+  /// Testing (packages/bench-obd-opening.yaml): each start's first request is
+  /// one 0100, sent alone, and nothing more goes out for a minute after it.
+  void set_obd_opening(bool opening) { this->obd_opening_ = opening; }
   void set_obd_voltage(sensor::Sensor *s, float min_v, float on_v) {
     this->obd_voltage_ = s;
     this->obd_min_voltage_ = min_v;
@@ -334,6 +338,9 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 #endif
 #ifdef USE_FREEMATICS_OBD
   bool obd_can_ask_(bool quiet);
+  bool obd_opening_due_() const;
+  /// What the car does as something is about to be asked, from its broadcasts.
+  void log_car_(const char *when);
   void obd_send_next_();
   void obd_check_done_();
   bool obd_all_next_(uint32_t now);
@@ -516,11 +523,16 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
     OBD_ALL_ASK
   };
   static constexpr uint32_t OBD_ALL_LISTEN_MS = 5000;
+  static constexpr uint32_t OBD_OPENING_MS = 60 * 1000;  // of listening only, after the opening request
+  static constexpr uint8_t OBD_ALL_OPENING = 8;          // obd_all_due_'s bit for it
   ObdAll obd_all_{ObdAll::OBD_ALL_IDLE};
-  uint8_t obd_all_due_{0};       // bit 0: stored codes, 1: pending, 2: permanent
+  uint8_t obd_all_due_{0};       // bit 0: stored codes, 1: pending, 2: permanent, 3: the opening request
   bool obd_all_works_{true};     // false: no module answered so this trip, so they're asked the usual way
   uint8_t obd_faults_asked_{0};  // the 0101 count when the stored codes were last asked for
   uint32_t obd_all_since_{0};
+  bool obd_opening_{false};
+  uint32_t obd_opened_on_{UINT32_MAX};  // obd_on_since_ of the start whose opening request went out
+  uint32_t obd_opened_at_{0};           // loop time it was answered
   // With a car's file the readings are 10 minutes apart
   ::freematics::FuelSmoother fuel_smoother_{static_cast<uint8_t>(listens() ? 3 : ::freematics::FuelSmoother::SIZE)};
   bool obd_vin_check_{false};  // read the VIN on this boot's first pass (a power-on: maybe another car)
