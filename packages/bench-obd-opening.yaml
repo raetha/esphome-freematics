@@ -1,12 +1,14 @@
 # For testing only, on the Volvo: does its ESC warning (docs/vehicle-data.md) follow
-# the very first request after a start, whichever it is? Add this one line under
+# the first request after a start only when the car is slow? Add this one line under
 # packages:, after obd-read.yaml, and take it out when the test is done;
 # docs/bench-tests.md says what to look for. It goes with the normal configuration:
 # trips, values and uploads work as always.
 #
 # With it, each start's first request is a single 0100, the question ISO 15765-4
 # has a scan tool begin with, sent on its own after the co-processor's reset and 5 s
-# of listening. Then the dongle only listens for a minute, and the usual reading
+# of listening, and only once the car does opening_speed (every warning whose
+# speed is known came below 25 km/h, 2026-12-29). A drive that never gets there brings no fuel level,
+# temperature or fault codes. Then the dongle only listens for a minute, and the usual reading
 # follows. The log has the car's speed, hybrid battery and engine before each step,
 # so an engine that starts by itself shows which step it came after.
 #
@@ -15,3 +17,4 @@
 freematics_link:
   obd:
     opening: true
+    opening_speed: 40           # km/h

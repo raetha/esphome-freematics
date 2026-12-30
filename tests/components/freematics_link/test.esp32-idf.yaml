@@ -36,6 +36,7 @@ freematics_link:
     min_voltage: 9.0
     on_voltage: 13.2
     opening: true
+    opening_speed: 40
   on_fix:
     - logger.log:
         format: "Fix %.6f,%.6f at %lu"

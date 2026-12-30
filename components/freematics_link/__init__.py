@@ -51,6 +51,7 @@ CONF_OBD_PROTOCOL = "obd_protocol"
 CONF_LISTEN = "listen"
 CONF_ASK = "ask"
 CONF_OPENING = "opening"
+CONF_OPENING_SPEED = "opening_speed"
 CONF_BUS = "bus"
 CONF_BYTE = "byte"
 CONF_CAR_ON_ID = "car_on_id"
@@ -180,6 +181,10 @@ CONFIG_SCHEMA = (
                     cv.Optional(CONF_ASK, default=True): cv.boolean,
                     # Testing: each start's first request is one 0100 on its own
                     cv.Optional(CONF_OPENING, default=False): cv.boolean,
+                    # Testing: and not before the car does this many km/h (0: any)
+                    cv.Optional(CONF_OPENING_SPEED, default=0): cv.float_range(
+                        min=0, max=130
+                    ),
                 }
             ),
             # The car's broadcasts, without a request: a car's file (packages/cars/)
@@ -252,6 +257,7 @@ async def to_code(config):
         )
         cg.add(var.set_obd_settle(obd[CONF_SETTLE_TIME]))
         cg.add(var.set_obd_opening(obd[CONF_OPENING]))
+        cg.add(var.set_obd_opening_speed(obd[CONF_OPENING_SPEED]))
     if listen:
         cg.add_define("USE_FREEMATICS_LISTEN")
         if (vin_id := listen.get(CONF_VIN_ID)) is not None:

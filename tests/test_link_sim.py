@@ -125,3 +125,16 @@ def test_a_starts_opening_request_goes_out_on_its_own(sim, car, answer):
     codes = () if answer else ("stored", "pending", "permanent")
     for value in (*codes, "fuel", "outside"):
         assert got[value] == usual[value]
+
+
+def test_the_opening_request_waits_for_the_speed_it_is_given(sim):
+    fast = sim("volvo", "420", "opening", "from20", defines=LISTENING)
+    assert (fast["before"], fast["read"]) == ("0100", "1")
+    # Never fast enough: nothing at all goes out
+    slow = sim("volvo", "420", "opening", "from40", defines=LISTENING)
+    assert (slow["asked"], slow["own"], slow["read"]) == ("", "0", "0")
+    # Fast enough when it began, not when it was about to go out: the next try sends it
+    slows = sim("volvo", "420", "opening", "from20", "slows", defines=LISTENING)
+    assert (slows["before"], slows["asked"], slows["on"]) == ("", "0100", "1")
+    # A car whose speed isn't heard isn't waited for
+    assert sim("subaru", "420", "opening", "from40")["before"] == "0100"

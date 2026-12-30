@@ -3,8 +3,9 @@
 // after a reset, sends "0100" by itself every 1.5 s from the first request until
 // its reset, and passes on every module's answer only to the first request
 // after a reset, with the filter set beforehand. Driven by tests/test_link_sim.py:
-//   link_sim <volvo|subaru> <seconds> [stubborn] [restarted] [opening] [quiet]
+//   link_sim <volvo|subaru> <seconds> [stubborn] [restarted] [opening] [from20|from40] [slows] [quiet]
 // opening: each start's first request goes out on its own, and the bus stays quiet after it;
+// from20, from40: and only at that many km/h (the car does 29); slows: it stands still from 203 s to 250 s;
 // restarted: the car is off from 150 s to 180 s;
 // stubborn: that first request brings nothing; quiet: no log, the summary only.
 #include <algorithm>
@@ -28,6 +29,7 @@ class Coprocessor final : public uart::UARTComponent, public GPIOPin {
   bool volvo;
   bool stubborn{false};
   bool car_on{true};
+  bool still{false};
   uint32_t requests{0}, own_requests{0}, resets{0}, asked_while_listening{0};
   std::vector<std::string> asked;
 
@@ -99,7 +101,9 @@ class Coprocessor final : public uart::UARTComponent, public GPIOPin {
       this->own_requests++;
     }
     if (this->listening_ && this->volvo && this->car_on && g_now % 70 == 0) {
-      this->say_("$MON,1F,FF,01,20,08,E1,8E,E2,02,12,C8,0F,00,1F,FF,01,48,08,00,00,00,00,00,07,91,00\r\n", 0);
+      this->say_(std::string("$MON,1F,FF,01,20,08,E1,8E,E2,02,12,") + (this->still ? "C0,00" : "C8,0F") +
+                     ",00,1F,FF,01,48,08,00,00,00,00,00,07,91,00\r\n",
+                 0);
       static const char *const VIN[] = {"01,59,56,34,54,45,53,54", "02,30,30,30,30,30,31,32",
                                         "03,33,34,35,00,00,00,00"};
       this->say_(std::string("$MON,1F,FF,03,00,08,") + VIN[g_now / 70 % 3] + "\r\n", 0);
@@ -202,6 +206,7 @@ int main(int argc, char **argv) {
   link.set_listen_signal(ListenValue::LISTEN_VALUE_BATTERY, {0x1FFF0148, 0x03FF, 0.1f, 0, 1, 5, 2});
 #endif
   link.set_obd_opening(has("opening"));
+  link.set_obd_opening_speed(has("from20") ? 20 : has("from40") ? 40 : 0);
   link.setup();
   volts.publish_state(13.5f);
   link.listen(true);
@@ -209,6 +214,7 @@ int main(int argc, char **argv) {
   // A reading 200 s after the car came on, and one more 100 s later
   for (; g_now < end; g_now += 10) {
     coprocessor.car_on = !has("restarted") || g_now < 150000 || g_now >= 180000;
+    coprocessor.still = has("slows") && g_now >= 203000 && g_now < 250000;
     coprocessor.tick();
     if (g_now == 200000 || g_now == 300000)
       std::printf("read %d\n", link.obd_read(g_now == 200000));

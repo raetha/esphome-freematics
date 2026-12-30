@@ -30,7 +30,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Internal
 
 - With the Volvo's file, the log says when its gas engine starts and stops, and the car's speed, hybrid battery and engine before each reading.
-- `packages/bench-obd-opening.yaml`, for testing only: each start's first request is a single `0100` on its own, a minute before the first reading, to find what brings up the Volvo's ESC warning.
+- `packages/bench-obd-opening.yaml`, for testing only: each start's first request is a single `0100` on its own, once the car does 40 km/h and a minute before the first reading, to find what brings up the Volvo's ESC warning.
 - `file_logger` can be used more than once, and keep one component's lines in a file of their own (`only_tag`, `skip_tag`).
 - `packages/bench-obd.yaml`, for testing only: runs an OBD bench test (listening, or listening and asking in turns) inside a normal configuration, over the air and into the normal log. It replaces the stand-alone test configurations.
 - Five more changes are ready to offer to ESPHome, for its Wi-Fi and modem components (`docs/esphome-requests/10-14-pr.md`), and `packages/esphome-pending.yaml` runs them on a dongle while ESPHome reviews them. It's for testing only.

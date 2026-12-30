@@ -31,6 +31,11 @@ bool FreematicsLink::obd_opening_due_() const {
   return this->obd_opening_ && this->reset_pin_ != nullptr && this->obd_opened_on_ != this->obd_on_since_;
 }
 
+bool FreematicsLink::obd_too_slow_() {
+  // Not heard counts as too slow, in a car that is listened to
+  return listens() && this->obd_opening_speed_ > 0 && !(this->car_speed_kmh() >= this->obd_opening_speed_);
+}
+
 void FreematicsLink::log_car_(const char *when) {
 #ifdef USE_FREEMATICS_LISTEN
   const float engine = this->listener_.value(::freematics::ListenValue::LISTEN_VALUE_ENGINE);
@@ -99,6 +104,11 @@ bool FreematicsLink::obd_read(bool pending) {
   if (!this->obd_can_ask_(false))
     return false;
   if (this->obd_opening_due_()) {
+    if (this->obd_too_slow_()) {
+      ESP_LOGD(TAG, "OBD: this start's opening request waits for %.0f km/h (now %.0f)", this->obd_opening_speed_,
+               this->car_speed_kmh());
+      return false;
+    }
     ESP_LOGI(TAG, "OBD: this start's opening request (0100) on its own; the reading comes a minute after it");
     this->log_car_(LOG_STR_LITERAL("the co-processor's reset"));
     this->obd_all_due_ = OBD_ALL_OPENING;
@@ -607,6 +617,12 @@ bool FreematicsLink::obd_all_next_(uint32_t now) {
       }
       if (now - this->obd_all_since_ < OBD_ALL_LISTEN_MS)
         return false;
+      if (this->obd_all_due_ == OBD_ALL_OPENING && this->obd_too_slow_()) {
+        ESP_LOGI(TAG, "OBD: the car slowed below %.0f km/h: the opening request waits", this->obd_opening_speed_);
+        this->obd_all_due_ = 0;
+        this->obd_all_ = ObdAll::OBD_ALL_IDLE;
+        return false;  // still listening, and nothing was asked
+      }
       this->listen_ended_();
       this->obd_all_ = ObdAll::OBD_ALL_FILTER;
       this->send_(Command::LISTEN_OFF);
