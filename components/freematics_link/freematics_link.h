@@ -343,6 +343,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   bool obd_can_ask_(bool quiet);
   bool obd_opening_due_() const;
   bool obd_too_slow_();
+  void obd_open_();
   /// What the car does as something is about to be asked, from its broadcasts.
   void log_car_(const char *when);
   void obd_send_next_();
@@ -538,6 +539,8 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
   float obd_opening_speed_{0};
   uint32_t obd_opened_on_{UINT32_MAX};  // obd_on_since_ of the start whose opening request went out
   uint32_t obd_opened_at_{0};           // loop time it was answered
+  uint32_t obd_reset_on_{UINT32_MAX};   // obd_on_since_ of the start whose first reset was made, nothing asked
+  uint32_t obd_reset_at_{0};            // loop time of its end
   uint32_t obd_opening_logged_{0};      // loop time of the last line about the car before it
   // With a car's file the readings are 10 minutes apart
   ::freematics::FuelSmoother fuel_smoother_{static_cast<uint8_t>(listens() ? 3 : ::freematics::FuelSmoother::SIZE)};

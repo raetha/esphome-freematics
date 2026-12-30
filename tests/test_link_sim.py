@@ -111,30 +111,40 @@ def test_a_restart_in_the_middle_of_a_trip_waits_again(sim):
     assert (got["asked"], got["on"]) == ("", "1")
 
 
-@pytest.mark.parametrize("car", ["volvo", "subaru"])
 @pytest.mark.parametrize("answer", ["", "stubborn"])
-def test_a_starts_opening_request_goes_out_on_its_own(sim, car, answer):
-    """packages/bench-obd-opening.yaml: one 0100, a reset, and nothing for a minute."""
-    defines = LISTENING if car == "volvo" else ()
-    got = sim(car, "420", "opening", *filter(None, [answer]), defines=defines)
-    assert (got["before"], got["own_before"], got["early"]) == ("0100", "0", "0")
+def test_a_starts_reset_and_opening_request_each_go_on_their_own(sim, answer):
+    """packages/bench-obd-opening.yaml: a reset at 200 s with nothing asked after it,
+    one 0100 at 300 s without another reset, the reading at 400 s."""
+    more = [answer] if answer else []
+    got = sim("volvo", "480", "opening", *more, defines=LISTENING)
+    assert (got["before"], got["own_before"], got["early"]) == ("", "0", "0")
+    opened = sim("volvo", "390", "opening", *more, defines=LISTENING)
+    # One more: the reset that ends the co-processor's own requests
+    assert int(opened["resets"]) == int(got["resets_before"]) + 1
+    assert (opened["asked"], opened["read"]) == ("0100", "0")
     # Then the reading as usual, its fault codes still due from the first try
     # (when no module answers that way, they come with the reading after it)
-    usual = sim(car, "420", *filter(None, [answer]), defines=defines)
+    usual = sim("volvo", "420", *more, defines=LISTENING)
     assert (got["read"], got["while listening"]) == ("1", "0")
     codes = () if answer else ("stored", "pending", "permanent")
     for value in (*codes, "fuel", "outside"):
         assert got[value] == usual[value]
 
 
+def test_a_car_without_a_file_is_reset_and_asked_in_one_go(sim):
+    got = sim("subaru", "420", "opening", "from40")
+    assert (got["before"], got["own_before"], got["early"]) == ("0100", "0", "0")
+
+
 def test_the_opening_request_waits_for_the_speed_it_is_given(sim):
-    fast = sim("volvo", "420", "opening", "from20", defines=LISTENING)
-    assert (fast["before"], fast["read"]) == ("0100", "1")
-    # Never fast enough: nothing at all goes out
-    slow = sim("volvo", "420", "opening", "from40", defines=LISTENING)
+    fast = sim("volvo", "480", "opening", "from20", defines=LISTENING)
+    assert (fast["asked"].split()[0], fast["read"]) == ("0100", "1")
+    # Never fast enough: the reset alone, and nothing at all asked
+    slow = sim("volvo", "480", "opening", "from40", defines=LISTENING)
     assert (slow["asked"], slow["own"], slow["read"]) == ("", "0", "0")
+    assert slow["resets"] == slow["resets_before"]
     # Fast enough when it began, not when it was about to go out: the next try sends it
-    slows = sim("volvo", "420", "opening", "from20", "slows", defines=LISTENING)
-    assert (slows["before"], slows["asked"], slows["on"]) == ("", "0100", "1")
-    # A car whose speed isn't heard isn't waited for
-    assert sim("subaru", "420", "opening", "from40")["before"] == "0100"
+    slows = sim("volvo", "390", "opening", "from20", "slows", defines=LISTENING)
+    assert (slows["asked"], slows["on"]) == ("", "1")
+    slows = sim("volvo", "480", "opening", "from20", "slows", defines=LISTENING)
+    assert slows["asked"] == "0100"

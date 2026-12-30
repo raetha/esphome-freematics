@@ -4,13 +4,13 @@
 # docs/bench-tests.md says what to look for. It goes with the normal configuration:
 # trips, values and uploads work as always.
 #
-# With it, each start's first request is a single 0100, the question ISO 15765-4
-# has a scan tool begin with, sent on its own after the co-processor's reset and 5 s
-# of listening, and only once the car does opening_speed (every warning whose
-# speed is known came below 25 km/h, 2026-12-29). A drive that never gets there brings no fuel level,
-# temperature or fault codes. Then the dongle only listens for a minute, and the usual reading
-# follows. The log has the car's speed, hybrid battery and engine before each step,
-# so an engine that starts by itself shows which step it came after.
+# With it, each start goes in steps a minute or more apart, with nothing but listening
+# between them: the co-processor's reset, at any speed; a single 0100, the question ISO
+# 15765-4 has a scan tool begin with, once the car does opening_speed (every warning
+# whose speed is known came below 25 km/h, 2026-12-29); then the usual reading. The log has the
+# car's speed, hybrid battery and engine before each, so an engine that starts by
+# itself shows which step it came after. A drive that never gets to opening_speed brings
+# no fuel level, temperature or fault codes.
 #
 # Needs a configuration on the dev branch (source ...@dev, ref: dev) until 0.2.0.
 

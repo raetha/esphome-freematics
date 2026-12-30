@@ -5,7 +5,7 @@
 // after a reset, with the filter set beforehand. Driven by tests/test_link_sim.py:
 //   link_sim <volvo|subaru> <seconds> [stubborn] [restarted] [opening] [from20|from40] [slows] [quiet]
 // opening: each start's first request goes out on its own, and the bus stays quiet after it;
-// from20, from40: and only at that many km/h (the car does 29); slows: it stands still from 203 s to 250 s;
+// from20, from40: and only at that many km/h (the car does 29); slows: it stands still from 303 s to 350 s;
 // restarted: the car is off from 150 s to 180 s;
 // stubborn: that first request brings nothing; quiet: no log, the summary only.
 #include <algorithm>
@@ -214,9 +214,9 @@ int main(int argc, char **argv) {
   // A reading 200 s after the car came on, and one more 100 s later
   for (; g_now < end; g_now += 10) {
     coprocessor.car_on = !has("restarted") || g_now < 150000 || g_now >= 180000;
-    coprocessor.still = has("slows") && g_now >= 203000 && g_now < 250000;
+    coprocessor.still = has("slows") && g_now >= 303000 && g_now < 350000;
     coprocessor.tick();
-    if (g_now == 200000 || g_now == 300000)
+    if (g_now == 200000 || g_now == 300000 || (g_now == 400000 && has("opening")))
       std::printf("read %d\n", link.obd_read(g_now == 200000));
     if (has("opening") && g_now == 240000)  // too soon after the opening request
       std::printf("early %d\n", link.obd_read() || link.obd_check());
@@ -224,7 +224,7 @@ int main(int argc, char **argv) {
       std::printf("before");
       for (const auto &cmd : coprocessor.asked)
         std::printf(" %s", cmd.c_str());
-      std::printf("\nown_before %u\n", coprocessor.own_requests);
+      std::printf("\nown_before %u\nresets_before %u\n", coprocessor.own_requests, coprocessor.resets);
     }
     link.loop();
   }
