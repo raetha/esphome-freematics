@@ -550,8 +550,9 @@ void FreematicsLink::loop() {
   const bool asking = false;
 #endif
   if (!asking && this->listen_wanted_ && this->listen_step_ < LISTEN_STEPS) {
-    if (this->listen_step_ == LISTEN_STEPS - 1)
+    if (this->listen_step_ == LISTEN_STEPS - 1) {
       ESP_LOGD(TAG, "Listening to the car");
+    }
     this->listen_next_(now);
     return;
   }

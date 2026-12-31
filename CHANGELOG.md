@@ -25,6 +25,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - A trip the motion sensor doesn't feel now starts once GPS shows steady driving at 30 km/h or more, 300 m or more from where the car was parked.
 - In a garage, GPS noise could make a parked car look like it was driving: with `obd-read.yaml`, a trip then ended minutes late, with a wrong distance and top speed. Once the car says it stands still or is off, only a fix from enough satellites counts against it, and the noise no longer adds to the trip.
 - With `obd-read.yaml`, the fuel level after filling up showed the old level for several readings if the trip hadn't ended at the pump.
+- After more than about 10 km without GPS (a long tunnel, a ferry), or when the first position was a wrong one, the dongle could refuse every later position until it restarted or slept. It now takes the new place as soon as a second position agrees with it.
+- With `obd-read.yaml`, a list of more than five fault codes reached Home Assistant cut short, its last code broken off. All eight the dongle reads arrive whole.
+- With `obd-read.yaml`, the permanent fault codes read on a trip are sent even when the dongle loses power as the car is switched off, as the other codes already were.
+- `native-api.yaml` showed the battery voltage 11 times too high.
 - With records kept on the SD card, the card's queue could stop with "read failed" when a server took several batches quickly after a drive without signal. Records then stayed in memory only until the next restart, and the oldest were dropped when it filled up.
 
 ### Internal
@@ -37,6 +41,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The firmware download and `modem_supervisor` are ready for those changes to ship.
 - The motion sensor and compressed HTTP updates are ready to offer to ESPHome (`docs/esphome-requests/07-09-pr.md`), and the plan says what moving to ESPHome 2027.1's own SD card support takes.
 - README: Release, Build and License badges.
+- A full review, recorded in `docs/audits.md`. The hardware, protocol, vehicle data and development pages say what's built today, and CI builds with ESPHome 2026.12.3.
 
 ## [0.1.0] - 2026-12-21
 

@@ -30,7 +30,7 @@ using Store = ::trackcodec::NoStore;
 /// become records (tracker.h's Sampler: a record every few seconds while
 /// moving, more on turns, heartbeats while parked), keeps them, in memory or
 /// on an SD card file, until the server has them, and sends them in batches
-/// through its transport (Teltonika or Freematics over UDP to a tracking
+/// through its transport (Teltonika over UDP to a tracking
 /// server such as Traccar, or
 /// compact batches to a Home Assistant webhook). Several can report the same
 /// trips, each to its own server.

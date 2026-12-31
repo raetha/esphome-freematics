@@ -28,8 +28,8 @@ enum class SendResult : uint8_t {
 /// One way of getting records to a server: a protocol and its connection.
 /// TrackerUplink decides what to send and when, keeps the records until they
 /// are delivered, and drives a transport through send() and poll(). A new
-/// protocol is a new Transport, its codec in a plain header, and an entry in
-/// the component's schema (transports.py).
+/// protocol is a component of its own: a Transport, its codec in a plain
+/// header, and a schema that extends this component's (UPLINK_SCHEMA).
 class Transport {
  public:
   virtual ~Transport() = default;

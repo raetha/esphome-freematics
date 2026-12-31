@@ -45,21 +45,22 @@ From `FreematicsPlus.cpp` and `FreematicsOBD.cpp`. Each ends in `\r`.
 | `ATGRR` | Raw NMEA | Debugging GNSS |
 | `ATGDS <hex bytes>` | | Send configuration bytes to the GNSS |
 | `ATZ`, `ATE0`, `ATH0`, `ATH1`, `ATSP <n>` | | ELM327-style OBD setup and protocol (`ATH1`: answers with each module's CAN ID, for the log once a start when the car has stored codes) |
-| `ATLP` | | Low-power mode |
-| mode 01/09 PID requests (`0100`, `010D`, `0902`, ...) | Hex responses | OBD data and VIN: **active requests on the bus, not used** (see below) |
+| mode 01/09 PID requests (`0100`, `010D`, `0902`, ...) | Hex responses | OBD data and VIN: active requests on the bus, sent only with `packages/obd-read.yaml` (see below) |
+| `ATM1` / `ATM0` | `$MON,...` lines | Listening to what the car broadcasts, only with a car's file (`packages/cars/`) |
 
-## Vehicle bus: passive only
+## Vehicle bus: nothing by default
 
-By default the project sends nothing to the vehicle: no OBD requests, no writes, no clearing codes. The exception is opt-in and in testing (the owner's decision, 2026-12-06): `packages/obd-read.yaml` asks for standard values with read-only services 01, 03, 07, 09 and 0A, on a bus set or found with one `0100` on each 500 kbit/s format, during trips only, never on USB power ([vehicle-data.md](vehicle-data.md) → "Asking"). Requests and writes are the likely reason cars complained about the stock firmware. The commands the packages use (`ATI`, `ATRV`, `ATGPSON`, `ATGPS`, and `ATGPSOFF` and `ATLP` before sleeping) are answered by the co-processor itself (its version, its own voltage reading, its GNSS, its power) and don't touch the bus. The `freematics_link` component can send only those six: its command set is a fixed enum, with no way to pass other text through. A config that uses its `obd_listen` action (`packages/obd-listen.yaml`) adds the commands that make the co-processor listen to the OBD port (`ATZ`, `ATE0`, `ATH1`, `ATCSM1`, `ATSP<n>`, `ATM1`, `ATM0`; `ATZ` first, as Freematics' library's `COBD::init()` sends it before anything else: without it, 2026-12-06, the listen heard nothing and requests answered `NO DATA` within 70 ms): set-up and listening, still no request to the car ([vehicle-data.md](vehicle-data.md)). Co-processor V1.4 answers `OK` to the others and `?` to `ATCSM1`: it has no silent mode, so while listening its CAN controller acknowledges frames like any node (2026-12-06, the Volvo's dongle). A second after its reset pin is released it may answer the first command with stray bytes (`00 FE`); the link asks `ATI` until it answers before anything else, at boot and after a listen.
+By default the project sends nothing to the vehicle: no OBD requests, no writes, no clearing codes. The commands the packages use (`ATI`, `ATRV`, `ATGPSON`, `ATGPS`, and `ATGPSOFF` and `ATLP` before sleeping) are answered by the co-processor itself (its version, its own voltage reading, its GNSS, its power) and don't touch the bus, and `freematics_link` has no way to pass other text through: its command set is a fixed list.
 
-Passive reading was tried and dropped: the library's CAN monitoring mode (`ATM1`, used by the `can_sniffer` example) heard 0 frames on the Volvo, parked or driving, behind its gateway, and this co-processor has no silent mode (`ATCSM1` answers `?`); the project removed it on 2026-12-08 ([vehicle-data.md](vehicle-data.md)). Unknown still: whether the co-processor's own firmware probes the bus by itself at power-up.
+`packages/obd-read.yaml`, opt-in, adds two things ([vehicle-data.md](vehicle-data.md)): **asking** for standard values with read-only services 01, 03, 07, 09 and 0A, on a bus set or found with one `0100` on each 500 kbit/s format, during trips only and never on USB power; and, with a car's file, **listening** to what the car broadcasts. The stock firmware's requests are the likely reason cars complained about it.
+
+What the co-processor (V1.4) does, found on the cars:
+
+- It has no silent mode (`ATCSM1` answers `?`), so while listening its CAN controller acknowledges frames like any node.
+- Listening needs `ATZ` first, as Freematics' library sends it, and gives nothing from the car's modules to a request made meanwhile, though it keeps giving position and voltage.
+- After a request it goes on sending `0100` by itself, every 1.5 seconds, until it's reset; so each reading ends with a reset.
+- A second after its reset pin is released it may answer the first command with stray bytes (`00 FE`): the link asks `ATI` until it answers before anything else.
 
 ## Cellular modules
 
-Freematics sells SIM7600E-H, SIM7600A-H and SIM7070G modules for the xBee socket. ESPHome's `modem` supports `SIM7600` and `SIM7070` (network type sensing only on SIM7600/SIM7670). The owner's dongles have the **SIM7070G** (LTE Cat-M1/NB-IoT with 2G fallback), on Hologram (APN `hologram`). ESPHome has no network type sensor for it.
-
-## Observed on hardware
-
-Replies from the probe buttons and anything learned on the bench go here, dated.
-
-- (nothing yet)
+Freematics sells SIM7600E-H, SIM7600A-H and SIM7070G modules for the xBee socket. ESPHome's `modem` supports `SIM7600` and `SIM7070` (network type sensing only on SIM7600/SIM7670). The owner's dongles have the **SIM7070G** (LTE Cat-M1/NB-IoT with 2G fallback), on Hologram (APN `hologram`). ESPHome has no network type sensor for it. What was learned on the bench and in the cars is in [plan.md](plan.md) → Log.

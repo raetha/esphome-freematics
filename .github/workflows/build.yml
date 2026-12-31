@@ -47,8 +47,8 @@ jobs:
 
       # On dev the version is the expected next one, undated until the release pull request;
       # into and on main it must have its dated section. Released sections must match main's.
-      # The repository is private and checkouts drop their credentials, so main's changelog
-      # comes through the API with the job's read-only token rather than `git fetch`.
+      # main's changelog comes through the API with the job's read-only token, since the
+      # checkout has only this commit and keeps no credentials.
       - name: Check the changelog
         env:
           BASE_REF: ${{ github.base_ref }}
