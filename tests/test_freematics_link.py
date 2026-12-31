@@ -102,6 +102,25 @@ def test_gnifo_without_a_position(cli, reply):
     assert cli(f"gnifo {reply}") == ["none"]
 
 
+def test_a_fix_far_from_the_last_is_taken_once_another_agrees(cli):
+    """One misread is dropped; a car that went far without a fix (a long tunnel,
+    a ferry), or a first fix that was the misread, isn't stuck there."""
+
+    def fix(second: int, lat: int) -> str:
+        return f"take $GNIFO,191126,1830{second:02}00,{lat},-74005974,0,0,0,9,90"
+
+    home, far = 40712776, 41712776
+    # A misread in between
+    lines = [fix(1, home), fix(2, far), fix(3, home)]
+    assert cli(*lines) == ["taken", "refused", "taken"]
+    # Moved: taken from the second fix there, and the old place is now the far one
+    lines = [fix(1, home), fix(2, far), fix(3, far + 100), fix(4, far), fix(5, home)]
+    assert cli(*lines) == ["taken", "refused", "taken", "taken", "refused"]
+    # The same fix read again is no second opinion, and two misreads don't agree
+    lines = [fix(1, home), fix(2, far), fix(2, far), fix(3, -far), fix(4, home)]
+    assert cli(*lines) == ["taken", "refused", "refused", "refused", "taken"]
+
+
 def test_gnifo_short_reply_still_gives_position(cli):
     fields = cli("gnifo $GNIFO,191126,18300500,40712776,-74005974")[0].split()
     assert float(fields[3]) == pytest.approx(40.712776, abs=1e-5)

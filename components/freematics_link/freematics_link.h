@@ -419,6 +419,7 @@ class FreematicsLink final : public Component, public uart::UARTDevice {
 
   bool has_fix_{false};
   Fix last_fix_{};
+  std::optional<Fix> jumped_fix_;
   int version_number_{0};
 
   Trigger<Fix> fix_trigger_;

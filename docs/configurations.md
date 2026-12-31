@@ -2,7 +2,7 @@
 
 The board package (`packages/freematics-oneplus-b.yaml`) is the same for every dongle; what differs is how it connects (`packages/network-wifi.yaml`, `packages/network-cellular.yaml`, or both) and where the data goes. Other tracker protocols, and what each would add, are compared in [protocols.md](protocols.md). Each choice is an uplink package, and each has an example: `examples/tracking-server.yaml` (Traccar), `examples/ha-integration.yaml` (the integration), `examples/tracking-server-and-ha.yaml` (both, the integration told only of trip starts and stops) and `examples/native-api.yaml` (the native API). Cellular data is the deciding cost, so each has an estimate (approximate; check against the carrier's usage page).
 
-| | Traccar ([example](https://github.com/raetha/esphome-freematics/blob/main/examples/tracking-server.yaml)) | Home Assistant, native API ([example](https://github.com/raetha/esphome-freematics/blob/main/examples/native-api.yaml)) | Home Assistant integration ([example](https://github.com/raetha/esphome-freematics/blob/main/examples/ha-integration.yaml)) |
+| | Traccar ([example](../examples/tracking-server.yaml)) | Home Assistant, native API ([example](../examples/native-api.yaml)) | Home Assistant integration ([example](../examples/ha-integration.yaml)) |
 | --- | --- | --- | --- |
 | Package | `uplink-tracking-server.yaml` + the `teltonika_uplink` component | `uplink-home-assistant.yaml` | `uplink-ha-webhook.yaml` + the `compact_gps_uplink` component, and the [Compact GPS Tracker integration](https://github.com/raetha/ha-compact-gps-tracker) |
 | Transport | UDP to Traccar's Teltonika port, no tunnel | Native API dialled from the device, through WireGuard | HTTPS POST to a Home Assistant webhook (Home Assistant Link or HA's own address), no tunnel |
@@ -21,7 +21,7 @@ The stock telelogger used a few hundred KB on a busy day and 10 to 15 KB on a ty
 The Traccar figures come from a simulation through the real tracking filter and encoder (`tests/test_simulation.py`; IP and UDP headers and Traccar's answers included): an hour of town and highway driving makes about 385 records in 64 packets, 12.3 KB with altitude (11.5 KB without, `tracking_altitude: "false"`); 8 hours parked on LTE makes 32 heartbeats, 3.3 KB. Most of a packet's cost is fixed (about 80 bytes of headers and answer), so fewer, fuller packets save the most:
 
 | Setting (substitution) | Driving, one hour | Parked on LTE, 8 hours |
-| --- | --- | --- | --- |
+| --- | --- | --- |
 | Defaults: send every 60 s, heartbeat every 15 min | 12.3 KB | 3.3 KB |
 | `tracking_send_interval: 120s` | 9.9 KB | |
 | `tracking_send_interval: 300s` | 8.4 KB | |

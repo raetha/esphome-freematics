@@ -6,7 +6,7 @@
 # Needs the board package. The device config sets api: encryption: key.
 
 substitutions:
-  api_entities_internal: "false"  # entities only this configuration shows: obd-read.yaml's values, Restart, Clear log, Stay awake (elsewhere: the integration's sensors and requests)
+  api_entities_internal: "false"  # entities only this configuration shows: obd-read.yaml's values, Clear log, Stay awake (elsewhere: the integration's sensors and requests)
 
 api:
   batch_delay: 2s          # state updates within this window share one packet
@@ -24,11 +24,12 @@ trip_tracker:
 
 # Each sends only on a real change, and at most every 15 minutes otherwise.
 sensor:
-  - id: !extend battery_voltage
-    internal: false
+  # A copy: filters added to the board package's own sensor would run after its
+  # own, for sleep and the vehicle readings too.
+  - platform: copy
+    source_id: battery_voltage
     name: Battery voltage
     filters:
-      - multiply: 11.0
       - or:
           - throttle: 15min
           - delta: 0.2

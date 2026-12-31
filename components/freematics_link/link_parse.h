@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
 namespace freematics {
 
@@ -79,6 +80,23 @@ inline bool parse_gnifo(const char *reply, Fix *fix) {
 // The library drops a fix that jumps more than 0.1 degrees from the previous one.
 inline bool plausible_jump(const Fix &previous, const Fix &next) {
   return std::fabs(previous.latitude - next.latitude) < 0.1f && std::fabs(previous.longitude - next.longitude) < 0.1f;
+}
+
+// Whether to take a fix, after the last one taken. One that jumped is a misread,
+// unless a newer one agrees with it: the car went that far without a fix (a long
+// tunnel, a ferry), or the last one was the misread. jumped keeps it meanwhile.
+inline bool accept_fix(const Fix &last, std::optional<Fix> *jumped, const Fix &next) {
+  if (plausible_jump(last, next)) {
+    jumped->reset();
+    return true;
+  }
+  const bool agrees = jumped->has_value() && (*jumped)->time != next.time && plausible_jump(**jumped, next);
+  if (agrees) {
+    jumped->reset();
+  } else {
+    *jumped = next;
+  }
+  return agrees;
 }
 
 // The first number in a reply (getResultValue): "ATRV\r12.6V" -> 12.6. NAN if none.

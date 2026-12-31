@@ -288,7 +288,9 @@ class TripTracker : public Component {
   struct SavedCodes {
     char stored[49];  // up to 8 codes, as freematics_link lists them
     char pending[49];
+    char permanent[49];
     bool pending_read;
+    bool permanent_read;
   };
   ESPPreferenceObject codes_pref_;
   uint32_t codes_saved_hash_{0};  // of the codes last saved: a save only when they change

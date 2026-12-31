@@ -1,6 +1,6 @@
 # Tracker protocols compared
 
-What the dongle speaks and could speak, and why one would pick each. Traccar is the reference: it decodes over 200 tracker protocols, so it's where a protocol is tested here, but nothing in a transport is Traccar's own: the same bytes reach Wialon, flespi, Navixy, OwnTracks Recorder or Home Assistant where those speak the protocol. Built: Teltonika GH3000 and codec 8/8E, and Freematics over UDP (`tracker_uplink`, `packages/uplink-tracking-server.yaml`), the compact webhook batches for Home Assistant's Compact GPS Tracker integration, and ESPHome's native API. The rest is analysis only (backlog.md).
+What the dongle speaks and could speak, and why one would pick each. Traccar is the reference: it decodes over 200 tracker protocols, so it's where a protocol is tested here, but nothing in a transport is Traccar's own: the same bytes reach Wialon, flespi, Navixy, OwnTracks Recorder or Home Assistant where those speak the protocol. Built: Teltonika GH3000 and codec 8/8E over UDP (`teltonika_uplink`, `packages/uplink-tracking-server.yaml`), the compact webhook batches for Home Assistant's Compact GPS Tracker integration, and ESPHome's native API. The rest is analysis only (backlog.md).
 
 Sizes are estimates for the records this dongle sends (time, position, speed, course, altitude, satellites, and a few values such as battery voltage), checked against each protocol's decoder in Traccar (`src/main/java/org/traccar/protocol`, 2026-12-03). "On the wire" adds what the carrier bills: IP and UDP or TCP headers (28 or 40 bytes a packet), acknowledgements, and for HTTP its headers and the TLS records around them. The figure per 1,000 fixes is roughly 2.8 hours of driving at a fix every 10 s.
 
@@ -20,7 +20,7 @@ Sizes are estimates for the records this dongle sends (time, position, speed, co
 
 ## What each carries
 
-The vehicle values matter once OBD is read (phase 4); today's records carry position, speed, course, altitude, satellites, HDOP, battery voltage, the dongle's temperature, cellular signal and, with crash detection, crashes and rollovers.
+The vehicle values ride on a trip's stop, with `obd-read.yaml`; every record can carry position, speed, course, altitude, satellites, HDOP, battery voltage, the dongle's temperature, cellular signal and, with crash detection, crashes and rollovers.
 
 - **Named in Traccar without setup:** Wialon IPS (any name the device chooses; Traccar's standard names such as `fuelLevel`, `rpm`, `coolantTemp` if the device uses them), OsmAnd (the same), Freematics (a fixed list without fuel level), Teltonika codec 8 (power, battery, odometer, and with an FMB model set on the device, the OBD values including fuel level).
 - **Numbers only (`io<N>`):** GH3000's IO elements apart from the few above, and Freematics' unlisted keys. Traccar's computed attributes can name them, but that's setup on every server.
@@ -30,7 +30,7 @@ So the Freematics protocol doesn't carry fuel level better than Teltonika: in Tr
 
 ## How to pick
 
-- To Traccar: `tracking_codec: auto` (the default): GH3000, the least data, with codec 8 or 8E only for a packet whose records carry what GH3000 can't (nothing yet; the VIN and other vehicle values will). Traccar's one Teltonika port reads every codec, packet by packet.
+- To Traccar: `tracking_codec: auto` (the default): GH3000, the least data, with codec 8 or 8E only for a packet whose records carry what GH3000 can't (a trip's stop with the vehicle's values). Traccar's one Teltonika port reads every codec, packet by packet.
 - To a platform that doesn't read GH3000, or for values named without setup: `tracking_codec: codec8`, with the device added as a Teltonika FMB003 (in Traccar, its Model field). About 50% more data while driving than GH3000.
 - A server other than Traccar that takes neither, or values under names you choose: Wialon IPS 2.0, with blackbox batches (not built).
 - Home Assistant: the Compact GPS Tracker integration (batches, little data); OwnTracks only where a custom integration isn't wanted and live positions are enough.

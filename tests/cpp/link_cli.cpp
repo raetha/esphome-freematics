@@ -1,6 +1,7 @@
 // Host harness for components/freematics_link/link_parse.h, driven by
 // tests/test_freematics_link.py: one command per line, one result per line.
 //   gnifo <reply>    -> "none" or date time epoch lat lon alt kmh course sats hdop
+//   take <reply>     -> "taken" or "refused": the fix, after the ones taken before
 //   number <reply>   -> the first number, or "nan"
 //   version <reply>  -> the version (14 for 1.4), 0 if unknown
 //   end <reply>      -> length before "\r>", or -1
@@ -46,6 +47,7 @@ static std::string unescape(const std::string &in) {
 
 int main() {
   CarListener listener;
+  std::optional<Fix> last, jumped;
   std::string line;
   while (std::getline(std::cin, line)) {
     size_t sp = line.find(' ');
@@ -59,6 +61,12 @@ int main() {
       } else {
         std::printf("none\n");
       }
+    } else if (cmd == "take") {
+      Fix f{};
+      const bool taken = parse_gnifo(arg.c_str(), &f) && (!last.has_value() || accept_fix(*last, &jumped, f));
+      if (taken)
+        last = f;
+      std::printf("%s\n", taken ? "taken" : "refused");
     } else if (cmd == "signal") {
       std::istringstream in(arg);
       std::string what;

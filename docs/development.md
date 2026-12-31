@@ -14,8 +14,6 @@
 | `components/tracker_uplink/` | The core every uplink shares, with no configuration of its own: one server's sampling (`tracker.h`), its records (`record.h`) and queue (`backlog.h`), and the interface a transport implements (`transport.h`); a transport component extends its `UPLINK_SCHEMA` and calls `new_uplink()` |
 | `components/teltonika_uplink/` | An uplink to a tracking server (Traccar, say) in Teltonika's formats over UDP; `teltonika.h` is the codec |
 | `components/compact_gps_uplink/` | An uplink to Home Assistant's Compact GPS Tracker integration: compact batches to its webhook (ESP-IDF's HTTP client in a task of its own), and its requests (log upload and clear, restart, firmware updates); `compact.h` is the format |
-
-`record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
 | `components/icm426xx/` | The motion sensor, a platform of ESPHome's `motion` (`motion: - platform: icm426xx`: acceleration and rotation through `motion`'s sensors, axis map and calibration), with the chip's temperature, a movement binary sensor, every sample to listeners in `motion`'s axes, and wake-on-motion before deep sleep; `movement.h` is plain C++, tested on the host |
 | `components/crash_detection/` | Crashes (8 km/h within 150 ms) and rollovers from the motion sensor's samples, armed during trips; `crash.h` is plain C++, tested on the host |
 | `components/obd_bench/` | Testing (`packages/bench-obd.yaml`) and capturing a car (`packages/car-capture.yaml`): borrows the co-processor from `freematics_link` inside a normal configuration; `bench.h` and `capture.h` are plain C++, tested on the host |
@@ -27,6 +25,8 @@
 | `scripts/release.py`, `scripts/markdown.py`, `scripts/localize.py`, `scripts/example_settings.py`, `scripts/esphome_pending.py` | CI's changelog, version, test build and release-notes helpers; the Markdown line check; an example rewritten to use this checkout; the examples' list of optional settings; ESPHome's components with this project's pending changes |
 | `tests/` | Tests for the scripts and workflows, `test_freematics_link.py`, which checks the co-processor reply parsing, and `test_tracker_uplink.py`, which builds `tests/cpp/codec_cli.cpp` with the host's C++ compiler and checks the encoders against a mirror of Traccar's decoder and a copy of the Home Assistant integration's (`tests/compact.py`), the tracking filter and the record queue, and `test_icm426xx.py`, which checks the motion analysis (`tests/cpp/motion_cli.cpp`); `tests/components/` holds ESPHome-style component test configs |
 | `.clang-format`, `.clang-tidy` | ESPHome's C++ rules, copied from esphome/esphome |
+
+`record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
 
 ## Setup and testing
 
@@ -71,7 +71,7 @@ ESPHome has no quality scale like Home Assistant's. What it has are the [rules f
 
 ## Vehicle safety
 
-The stock firmware triggered warnings on both cars, most likely through its OBD requests (detecting the protocol on the live bus, and asking every second). So by default nothing is sent to the vehicle bus: only commands the co-processor answers itself (`ATI`, `ATRV`, the GNSS commands; [hardware.md](hardware.md) lists them). The one exception is opt-in: `obd-read.yaml` asks for standard values with read-only requests (services 01, 03, 07 and 09), the bus found with one `0100` on each 500 kbit/s format, a few requests a second apart a minute into each trip and every 5 minutes, never on USB power ([vehicle-data.md](vehicle-data.md)). Capturing a car (`car-capture.yaml`, also opt-in) sends about 20 requests of the same kind, once, standing still. Never writes, clearing codes or manufacturer requests.
+The stock firmware triggered warnings on both cars, most likely through its OBD requests (detecting the protocol on the live bus, and asking every second). So by default nothing is sent to the vehicle bus: only commands the co-processor answers itself (`ATI`, `ATRV`, the GNSS commands; [hardware.md](hardware.md) lists them). The one exception is opt-in: `obd-read.yaml` asks for standard values with read-only requests (services 01, 03, 07, 09 and 0A), the bus found with one `0100` on each 500 kbit/s format, a few requests a second apart a minute into each trip and every 5 minutes, never on USB power ([vehicle-data.md](vehicle-data.md)). Capturing a car (`car-capture.yaml`, also opt-in) sends about 20 requests of the same kind, once, standing still. Never writes, clearing codes or manufacturer requests.
 
 ## Changelog
 
@@ -82,19 +82,20 @@ The stock firmware triggered warnings on both cars, most likely through its OBD 
 - **Never edit an already-released section**; CI compares them with `main`'s.
 - **Describe the net difference for a user, not the journey**: something broken and fixed within one unreleased cycle gets no `Fixed` entry.
 - **Changes with no user-facing effect** (dependencies, tooling, CI) go under `### Internal`.
+- **Credit contributors:** a change taken from someone's pull request, or a car's capture they sent, names them in its line: `thanks to @login ([#N](link))`.
 - Sections are headed `## [X.Y.Z] - YYYY-MM-DD` ([Keep a Changelog](https://keepachangelog.com/)). Each released section is also its GitHub release's notes, and `[Unreleased]` is the current test build's.
 
 ## Versioning
 
 Semantic versioning. Before 1.0.0, a change that makes existing device configs need editing (a renamed substitution, entity or id) is a minor bump; anything else a patch.
 
-**`dev` holds the expected next version** in the board package's `esphome: project: version`. When the first change after a release lands on `dev`, the version moves to what that change calls for; a later change that calls for more raises it. Changes users don't get (docs, CI, tooling) don't move it. The changelog stays `[Unreleased]` until the release pull request dates it. `DRAFT` at the root blocks the first release until the owner says it's ready; the release pull request deletes it.
+**`dev` holds the expected next version** in the board package's `esphome: project: version`. When the first change after a release lands on `dev`, the version moves to what that change calls for; a later change that calls for more raises it. Changes users don't get (docs, CI, tooling) don't move it. The changelog stays `[Unreleased]` until the release pull request dates it.
 
 ## Branches and releases
 
 | Branch | What goes there | What a push does |
 | --- | --- | --- |
-| `main` | Releases only: one squash-merged pull request per release. Never pushed to directly. | Releases the version if it has no tag yet (and there's no `DRAFT`); deletes test builds; resets `dev` (sync-dev). |
+| `main` | Releases only: one squash-merged pull request per release. Never pushed to directly. | Releases the version if it has no tag yet; deletes test builds; resets `dev` (sync-dev). |
 | `dev` | Adopted work, and Dependabot's updates. `[Unreleased]` is kept current here. | Publishes a test build when `packages/` or `components/` changed. |
 | `try/<topic>` | Experiments that may be dropped. Branched from `dev`. | Nothing by itself: open a pull request into `dev` (never a draft) to run CI. |
 
@@ -109,7 +110,7 @@ Day to day:
 
 Releasing (the owner decides when):
 
-1. On a branch from `dev`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` with a fresh empty `[Unreleased]` above, check the package's version is `X.Y.Z`, update the compare links, and delete `DRAFT` for the first release. For the first release, also point the examples at `main` (`ref: main`, `@main`), which holds the latest release from then on. A review per [audits.md](audits.md) comes first.
+1. On a branch from `dev`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` with a fresh empty `[Unreleased]` above, check the package's version is `X.Y.Z`, update the compare links, and point any example still on `dev` at `main` (`examples/car-capture.yaml`, until 0.2.0). A review per [audits.md](audits.md) comes first.
 2. Open the release pull request into `main`, titled "ESPHome Freematics X.Y.Z", with the new changelog section as its body.
 3. Squash-merge it. CI tags `X.Y.Z` (no leading "v"), publishes the release with the changelog section as notes, deletes the test builds, and resets `dev` to `main`.
 
@@ -121,12 +122,10 @@ No tags are pushed by hand. CI refuses a pull request into `main` whose version 
 
 - `scripts/release.py check`: `CHANGELOG.md` has `[Unreleased]`; into and on `main`, also a dated section for the package's version; released sections match `main`'s.
 - The Markdown line check, ruff, clang-format and clang-tidy, and `pytest tests/` (including the host build of the Traccar uplink's plain C++).
-- `esphome config` and `esphome compile` on every example, rewritten by `scripts/localize.py` to use the checkout rather than GitHub, and on every component test in `tests/components/`, with the ESP-IDF toolchain cached per ESPHome version.
-- `CI passed`: a gate job that passes only when every check above did, the one status check a `main` ruleset would require.
+- `esphome config` on every example, rewritten by `scripts/localize.py` to use the checkout rather than GitHub, and on every component test in `tests/components/`; `esphome compile` on the component tests and on the examples that cover the rest (`COMPILE` in the workflow says which and why), with the ESP-IDF toolchain cached per ESPHome version. Each build's flash and static RAM go to the run's summary.
+- `CI passed`: a gate job that passes only when every check above did, the one status check the `main` ruleset requires.
 
 Then, on `main`, the release and sync-dev jobs; on `dev`, the test build. Every checkout uses `persist-credentials: false` except sync-dev's, the one job that pushes. `tests/test_workflows.py` checks permissions on every job, actions pinned to commit SHAs, no `${{ }}` inside `run:` scripts, credentials dropped, and `CI passed` depending on every check job.
-
-The compile takes several minutes per example.
 
 ### Test builds
 
@@ -136,7 +135,7 @@ A push to `dev` that changes `packages/` or `components/` since the last test bu
 
 The owner sets these (sessions can't read most of them):
 
-- **Settings → Rules → Rulesets:** one for `main` (target the default branch), enforcement **Active**: no deletion, no force pushes, a pull request before merging, squash only, no required approvals, **Require status checks:** `CI passed`; **Require code scanning results:** CodeQL, if code scanning is set up.
+- **Settings → Rules → Rulesets:** one for `main` (target the default branch), enforcement **Active**: no deletion, no force pushes, a pull request before merging, squash only, no required approvals, **Require status checks:** `CI passed`; **Require code scanning results:** CodeQL (its default setup).
 - **Settings → Branches:** a classic branch protection rule for `dev`: nothing required, deletions not allowed, **force pushes allowed** (sync-dev resets `dev` after a release).
 - **Settings → General → Pull Requests:** squash merging only; **Automatically delete head branches** on.
 - **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests":** on, for the Car support workflow's pull requests. Without it a car's comment still comes, and its branch (`cars/issue-<n>`), but no pull request.
