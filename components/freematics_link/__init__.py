@@ -5,7 +5,7 @@ This component sends it only commands it answers itself (ATI, ATRV, ATGPSON,
 ATGPS, and ATGPSOFF and ATLP before sleeping); there is no way to send it
 anything else, so nothing reaches the bus. Its obd: block and
 freematics_link.obd_read action add standard OBD-II requests (read-only
-services 01, 03, 07 and 09), which do reach the car: see
+services 01, 03, 07, 09 and 0A), which do reach the car: see
 docs/vehicle-data.md. obd_protocol picks the bus they use (ATSP<n>); "auto"
 finds it with one 0100 request on each of the two 500 kbit/s formats, never
 ELM327's own search. Its listen: block hears what the car broadcasts, and sends

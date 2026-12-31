@@ -31,8 +31,12 @@
 //             battery (uint8, %), 12 odometer (uint32, metres), 13 check
 //             engine light (uint8, 0 or 1), 14 stored fault codes (uint8, a
 //             count) and 16 the codes themselves (text, space-separated, with
-//             a count above 0), 24 outside temperature (int8, deg C); 15 the VIN (text, with the model and firmware
-//             version, again whenever it changes)
+//             a count above 0), 17 the pending and 22 the permanent ones (text,
+//             empty for none), 24 outside temperature (int8, deg C); 15 the VIN
+//             (text, with the model and firmware version, again whenever it
+//             changes), 18 the running firmware image's ID (text, with them),
+//             21 cellular data since power-on (uint32, bytes: a batch's first
+//             record)
 //   flags:  bits 0-1 the kind (fix, trip start, trip stop, heartbeat),
 //           0x04 POSITION, 0x08 ALTITUDE, 0x10 BATTERY, 0x20 EXTRAS; the rest 0
 //
@@ -43,7 +47,9 @@
 // Home Assistant answers a batch it took with 200 and a body that's empty
 // unless requests wait for the device, a letter each (the integration's
 // const.py, REQUEST_*): A stay awake a while, L upload the log (sent with
-// every answer until Home Assistant has it), V read the vehicle's values.
+// every answer until Home Assistant has it), U and W install the firmware
+// update waiting there, over any network or Wi-Fi only, C clear the log, R
+// restart.
 // Other letters are skipped.
 //
 // The log goes to the same webhook, in chunks, over Wi-Fi only:
@@ -106,6 +112,7 @@ static constexpr uint8_t EXTRA_ROLLOVER = 0x14;         // 1 byte (id 20)
 static constexpr uint8_t EXTRA_OUTSIDE = 0x18;          // 1 byte (id 24; 23 is set aside for a maker's own fault codes)
 static constexpr uint8_t EXTRA_CELLULAR_DATA = 0x95;    // 4 bytes (id 21): cellular bytes since power-on, once a batch
 static constexpr size_t EXTRA_TEXT_MAX = 32;            // longer text is cut
+static constexpr size_t EXTRA_CODES_MAX = 48;           // of fault codes: 8 of them, as many as are read
 
 // Record kinds (Record::kind holds the tracker's Decision; these are the wire values).
 enum CompactKind : uint8_t { COMPACT_FIX = 0, COMPACT_START = 1, COMPACT_STOP = 2, COMPACT_HEARTBEAT = 3 };
@@ -215,7 +222,8 @@ class CompactEncoder {
 
   /// Add a record of the given kind. Returns false, writing nothing, when it doesn't fit.
   bool add(const Record &r, CompactKind kind) {
-    uint8_t tmp[96 + 8 * (2 + EXTRA_TEXT_MAX)];  // every text extra at its longest
+    // Every text extra at its longest
+    uint8_t tmp[96 + 3 * (2 + EXTRA_CODES_MAX) + 4 * (2 + EXTRA_TEXT_MAX)];
     size_t n = 1;
     uint8_t flags = kind & 0x03;
     // Records are in time order; a clock that stepped back counts as no time.
@@ -307,10 +315,10 @@ class CompactEncoder {
         tmp[n++] = static_cast<uint8_t>(r.odometer_m >> (8 * i));
       extras++;
     }
-    auto add_text = [&](uint8_t tag, const char *text, bool empty_too = false) {
+    auto add_text = [&](uint8_t tag, const char *text, bool empty_too = false, size_t max = EXTRA_TEXT_MAX) {
       if (text == nullptr || (text[0] == '\0' && !empty_too))
         return false;
-      size_t len = std::min(std::strlen(text), EXTRA_TEXT_MAX);
+      size_t len = std::min(std::strlen(text), max);
       tmp[n++] = tag;
       tmp[n++] = static_cast<uint8_t>(len);
       std::copy_n(reinterpret_cast<const uint8_t *>(text), len, tmp + n);  // no terminator: the length goes first
@@ -318,12 +326,13 @@ class CompactEncoder {
       extras++;
       return true;
     };
-    if (kind == COMPACT_STOP && r.fault_count != VEHICLE_NONE && r.fault_count > 0)
-      add_text(EXTRA_FAULT_CODES, this->fault_codes_);
-    if (kind == COMPACT_STOP)
-      add_text(EXTRA_PENDING_CODES, this->pending_codes_, true);  // empty says none are pending any more
-    if (kind == COMPACT_STOP)
-      add_text(EXTRA_PERMANENT_CODES, this->permanent_codes_, true);
+    if (kind == COMPACT_STOP) {
+      if (r.fault_count != VEHICLE_NONE && r.fault_count > 0)
+        add_text(EXTRA_FAULT_CODES, this->fault_codes_, false, EXTRA_CODES_MAX);
+      // Empty says there are none any more
+      add_text(EXTRA_PENDING_CODES, this->pending_codes_, true, EXTRA_CODES_MAX);
+      add_text(EXTRA_PERMANENT_CODES, this->permanent_codes_, true, EXTRA_CODES_MAX);
+    }
     bool identity = false;
     for (auto [tag, text] : {std::pair{EXTRA_MODEL, this->model_}, std::pair{EXTRA_FIRMWARE, this->firmware_},
                              std::pair{EXTRA_VIN, this->vin_}, std::pair{EXTRA_IMAGE, this->image_}}) {

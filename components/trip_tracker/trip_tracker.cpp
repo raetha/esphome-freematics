@@ -42,6 +42,8 @@ const char *TripTracker::permanent_fault_codes() const {
 #ifdef USE_TEXT_SENSOR
   if (this->permanent_fault_codes_ != nullptr && this->permanent_fault_codes_->has_state())
     return this->permanent_fault_codes_->state.c_str();
+  if (this->restored_codes_ != nullptr && this->restored_codes_->permanent_read)
+    return this->restored_codes_->permanent;
 #endif
   return nullptr;
 }
@@ -432,6 +434,10 @@ void TripTracker::save_trip_(bool sync) {
     codes.pending_read = pending != nullptr;
     if (pending != nullptr)
       copy_codes(codes.pending, pending);
+    const char *permanent = this->permanent_fault_codes();
+    codes.permanent_read = permanent != nullptr;
+    if (permanent != nullptr)
+      copy_codes(codes.permanent, permanent);
     uint32_t hash = codes_hash(&codes, sizeof(codes));
     if (hash != this->codes_saved_hash_ && this->codes_pref_.save(&codes))
       this->codes_saved_hash_ = hash;

@@ -303,16 +303,17 @@ void FreematicsLink::setup() {
 }
 
 void FreematicsLink::dump_config() {
-  ESP_LOGCONFIG(
-      TAG,
-      "Freematics co-processor link:\n"
-      "  Firmware from raetha/esphome-freematics %s\n"
-      "  Device ID (as Freematics' firmware gave it): %s\n"
-      "  GNSS read every %" PRIu32 " ms (0: off)\n"
-      "  Battery voltage read every %" PRIu32 " ms (0: off)\n"
-      "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches the vehicle bus",
-      this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
-#ifdef USE_FREEMATICS_OBD
+  ESP_LOGCONFIG(TAG,
+                "Freematics co-processor link:\n"
+                "  Firmware from raetha/esphome-freematics %s\n"
+                "  Device ID (as Freematics' firmware gave it): %s\n"
+                "  GNSS read every %" PRIu32 " ms (0: off)\n"
+                "  Battery voltage read every %" PRIu32 " ms (0: off)",
+                this->source_, this->device_id(), this->gnss_interval_, this->battery_interval_);
+#ifndef USE_FREEMATICS_OBD
+  ESP_LOGCONFIG(TAG, "  Sends only ATI, ATRV, ATGPSON, ATGPS, and ATGPSOFF and ATLP before sleeping: nothing reaches "
+                     "the vehicle bus");
+#else
   ESP_LOGCONFIG(TAG, "  OBD bus: %s%s", ::freematics::obd_protocol_name(this->obd_protocol_),
                 FREEMATICS_OBD_PROTOCOL != 0
                     ? LOG_STR_LITERAL(" (set)")
@@ -832,7 +833,7 @@ void FreematicsLink::handle_reply_(Command cmd, const char *reply) {
 void FreematicsLink::handle_fix_(const char *reply) {
   Fix fix{};
   bool good = ::freematics::parse_gnifo(reply, &fix);
-  if (good && this->has_fix_ && !::freematics::plausible_jump(this->last_fix_, fix)) {
+  if (good && this->has_fix_ && !::freematics::accept_fix(this->last_fix_, &this->jumped_fix_, fix)) {
     ESP_LOGD(TAG, "Ignoring a fix that jumped from the last one");
     good = false;
   }

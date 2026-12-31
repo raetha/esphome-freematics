@@ -1202,6 +1202,24 @@ def test_compact_carries_the_vehicle_on_the_stop(cli):
     assert got.pending_codes == "P0300"
 
 
+def test_compact_carries_every_code_read(cli):
+    """Eight codes, as many as the dongle reads, whole in each list."""
+    from compact import decode as decode_compact
+
+    t = 1_700_000_000
+    codes = [f"P04{n:02}" for n in range(8)]
+    text = "_".join(codes)
+    lines = (
+        "vehicle 84 255 8 1 0\n"
+        f"vehicletext WP0ZZZ99ZTS392124 {text} {text}\npermanent {text}\n"
+        f"identity {'M' * 32} {'F' * 32}\n"
+        f"compact 1024 7 {t} 1\n2 {t} 1 43.8 -72.3 0 0 9 9 0\n"
+    )
+    _, (got,) = decode_compact(bytes.fromhex(cli(lines)[-1]))
+    for value in (got.fault_codes, got.pending_codes, got.permanent_codes):
+        assert value.split() == codes
+
+
 def test_compact_sends_no_codes_without_a_count(cli):
     from compact import decode as decode_compact
 
