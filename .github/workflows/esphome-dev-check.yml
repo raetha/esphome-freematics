@@ -1,0 +1,33 @@
+name: ESPHome dev check (temporary)
+
+on:
+  push:
+    branches: [try/esphome-dev-check]
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [tracking-server-and-ha-optional, native-api-optional]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install "esphome @ git+https://github.com/esphome/esphome@dev"
+      - env:
+          CONFIG: ${{ matrix.config }}
+        run: |
+          python3 scripts/localize.py --optional "examples/${CONFIG%-optional}.yaml" build/local
+          cp examples/secrets.example.yaml build/local/secrets.yaml
+          esphome version
+          esphome compile "build/local/$CONFIG.yaml"
