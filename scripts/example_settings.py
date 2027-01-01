@@ -31,9 +31,6 @@ BEGIN = (
 )
 END = "  # End of the settings."
 
-# Set by one package for another, never by users: left out of the examples.
-INTERNAL = {"api_entities_internal"}
-
 # A heading for each package's group of settings.
 TITLES = {
     "freematics-oneplus-b.yaml": "The device and the board: pins, beeps, logs, trips",
@@ -42,7 +39,6 @@ TITLES = {
     "uplink-tracking-server.yaml": (
         "A tracking server such as Traccar (uplink-tracking-server.yaml)"
     ),
-    "uplink-home-assistant.yaml": "Home Assistant over the native API",
     "uplink-ha-webhook.yaml": (
         "Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml)"
     ),
@@ -68,7 +64,7 @@ def package_settings(path: Path) -> list[str]:
             continue
         if inside and line and not line.startswith(" "):
             break
-        if inside and line.strip() and _key(line.strip()) not in INTERNAL:
+        if inside and line.strip():
             lines.append(line)
     return lines
 

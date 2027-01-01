@@ -153,14 +153,14 @@ jobs:
 
       - name: esphome config every example and component test, compile the ones that cover the rest
         env:
-          # Compiled: the owner's configuration with every optional package, the native API's (the
-          # only one with the API and WireGuard), and the owner's configuration without its optional
+          # Compiled: the owner's configuration with every optional package, the integration's
+          # alone with every optional package (the only one with WireGuard), and the owner's configuration without its optional
           # packages on each network alone, and it listening to the car too. The other examples are subsets of these and the bench
           # configs are small and stand alone, so they're validated (every option and id() checked),
           # not compiled: each example build is about a minute, a validation under a second, and the
           # component tests reuse their cached builds.
           COMPILE: >-
-            tracking-server-and-ha-optional native-api-optional tracking-server-and-ha-listen
+            tracking-server-and-ha-optional ha-integration-optional tracking-server-and-ha-listen
             tracking-server-and-ha-wifi-only tracking-server-and-ha-cellular-only
         run: |
           # Each build's flash and static RAM go to the run's summary, to compare

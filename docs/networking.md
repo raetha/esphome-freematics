@@ -1,6 +1,6 @@
 # Networking: Wi-Fi, LTE, WireGuard and data use
 
-Cellular data is the scarcest resource in this project: every design choice is weighed by the bytes it puts on LTE. Which configuration costs what: [configurations.md](configurations.md). This page covers Wi-Fi and LTE for all of them, and the Home Assistant configuration's tunnel and data use.
+Cellular data is the scarcest resource in this project: every design choice is weighed by the bytes it puts on LTE. Which configuration costs what: [configurations.md](configurations.md). This page covers Wi-Fi, LTE, the optional WireGuard tunnel and data use.
 
 ## The cellular module: restarts, a new SIM, settings
 
@@ -30,21 +30,16 @@ While the car is moving (a fresh GNSS fix at 10 km/h or more) and Wi-Fi isn't co
 
 Parked, a search that finds no known network within 2 minutes stops until the car has moved again (at 10 km/h), since a stopped car won't come into range of one: ESPHome would otherwise scan, try each missing network as a hidden one and reset the radio about every 8 seconds for as long as the dongle is awake (a day parked at work logged about 400 failed attempts an hour). Each start or wake of the dongle searches again, and so does a dongle with records waiting and no connection at all (no coverage either): arriving home slowly, the search can start on the way in, fail on the weak signal at the edge of the network and give up just as the car reaches the garage, where there is no cellular coverage; without this the trip's stop waited for the next wake (2026-12-03); it searches in the windows below until the records are sent or it sleeps. A network that was connected where the car is and dropped is different (an access point restarting or updating, a power cut): the search goes on in 2-minute windows spaced 1, 2, 4 and 8 minutes, then every 15, until it's back or the car moves; an access point that disconnects the dongle and takes it back within seconds never reaches the first pause.
 
-`wifi:` and `modem:` validate together in ESPHome 2026.11. ESPHome's `network: priority` can't include the modem yet, so in the moment both are up the default route is ESP-IDF's: the connected interface with the highest route priority (Wi-Fi station 100, PPP 20), which also favours Wi-Fi. Phase 1 confirms the handover on hardware: the Traccar uplink just sends its next packet over whichever link is up; the API connection reconnects.
-
-## Home Assistant configuration: native API, dialled from the device
-
-ESPHome 2026.11's native API can dial Home Assistant itself (`api: outgoing_connection:`, Home Assistant 2026.10 or later, encryption required). So HA never has to reach the dongle behind the carrier's NAT: add the device to HA once while it's on home Wi-Fi, and from then on it remembers HA's address and connects to it, from Wi-Fi or LTE. No MQTT broker is involved. MQTT was considered and dropped for now (below).
+`wifi:` and `modem:` validate together in ESPHome 2026.11. ESPHome's `network: priority` can't include the modem yet, so in the moment both are up the default route is ESP-IDF's: the connected interface with the highest route priority (Wi-Fi station 100, PPP 20), which also favours Wi-Fi. Phase 1 confirms the handover on hardware: the Traccar uplink just sends its next packet over whichever link is up.
 
 ## WireGuard
 
-A WireGuard tunnel lets the dongle reach what's at home with nothing at home open to the internet. Three uses:
+A WireGuard tunnel lets the dongle reach what's at home with nothing at home open to the internet. Two uses:
 
-- **The native API configuration** (`examples/native-api.yaml`) needs it all the time: the dongle dials Home Assistant through it, on Wi-Fi and LTE alike.
 - **The integration's webhook without Home Assistant Link:** the webhook address can be Home Assistant's address at home, reached through the tunnel, instead of a cloudhook or a public HTTPS address.
 - **Updates and logs away from home:** ESPHome Device Builder reaches the dongle while it's parked on another Wi-Fi network (an office), so a queued update installs there too.
 
-`packages/wireguard.yaml` is part of the native API configuration (`examples/native-api.yaml`, which turns it on for cellular too); the other configurations can add it under `packages:` the same way, though the other examples don't list it (the owner, 2026-12-08: the webhook goes through Home Assistant Link or its own address, so few would want it). It brings the tunnel up only on chosen networks: on Wi-Fi (any network, or only those in `wireguard_ssids`, comma-separated), on cellular (`wireguard_on_cellular`), or both. The defaults are any Wi-Fi and not cellular, which costs no cellular data. It checks every 5 seconds and logs each change ("Tunnel up on this network"). It never restarts the dongle when the tunnel can't connect (`reboot_timeout: 0s`), so a network that blocks WireGuard costs nothing but the tunnel.
+`packages/wireguard.yaml` is optional: `examples/ha-integration.yaml` lists it with its settings, commented out, and the other configurations can add it under `packages:` the same way. It builds in CI but hasn't run on a dongle yet. To send the webhook through the tunnel while driving, set `wireguard_on_cellular: "true"`. It brings the tunnel up only on chosen networks: on Wi-Fi (any network, or only those in `wireguard_ssids`, comma-separated), on cellular (`wireguard_on_cellular`), or both. The defaults are any Wi-Fi and not cellular, which costs no cellular data. It checks every 5 seconds and logs each change ("Tunnel up on this network"). It never restarts the dongle when the tunnel can't connect (`reboot_timeout: 0s`), so a network that blocks WireGuard costs nothing but the tunnel.
 
 Device side (the package's substitutions):
 
@@ -75,28 +70,4 @@ Approximate, per dongle; phase 1 should check them against Hologram's usage page
 | --- | --- |
 | WireGuard per packet | +60 (32 of WireGuard, 28 of outer UDP/IP) on top of the inner packet's own 40 or so of TCP/IP |
 | WireGuard handshake | about 300, every 2 minutes while traffic flows |
-| One native API state update | about 10 to 20 inside the encrypted frame; updates within `batch_delay` (2 s here) share one packet |
-| Home Assistant's keepalive ping | about 250 per exchange with WireGuard, every 20 s, but only when nothing else was received in that time |
-| (Re)connecting the API | a few KB: HA reads the entity list again |
 | An SNTP sync | about 300: a DNS lookup and one NTP exchange, each about 150 with their IP and UDP headers. ESPHome's default of every 15 minutes would cost 15 to 30 KB a day over LTE, as much as the whole budget, so the board package syncs every 12 hours and takes the time from GPS, which is free |
-
-So:
-
-- **Driving:** position updates (only when the car has moved about 10 m) plus a few diagnostics, batched, come to roughly 250 bytes on the wire (the packet and HA's acknowledgement) every 5 seconds at most: about 0.2 MB per hour of driving.
-- **Parked, powered and connected over LTE:** HA's pings dominate, about 1.3 MB a day (about 40 MB a month). Sleep while parked (`packages/standby.yaml`) cuts it in the Traccar and Home Assistant integration configurations; it doesn't support the native API configuration. On home Wi-Fi it costs no cellular data.
-- **Every entity costs data.** The package keeps only what testing needs, sends each value only on a real change (with a 15 minute ceiling), and has no altitude or heading entities. Buttons and switches cost nothing until pressed, apart from the entity list on reconnect.
-
-### Native API or MQTT
-
-| | Native API (chosen) | MQTT |
-| --- | --- | --- |
-| Per update | Binary, batched into one packet per `batch_delay` | A topic string per value (about 40 bytes), one packet each |
-| Connecting | Entity list, a few KB | Discovery config for every entity, tens of KB, on every reconnect |
-| Idle | HA pings every 20 s (fixed in HA) | Keepalive is configurable, 60 s or longer |
-| Needs | HA 2026.10+, the device dials out | A broker reachable through the tunnel |
-
-While driving the native API is smaller; parked and idle, MQTT's longer keepalive would win, but the answer to parked is to switch the radio off. Neither is the end state.
-
-## The low-data option
-
-Neither the native API nor MQTT carries timestamps or batches fixes, so the low-data configuration is the Traccar one: Teltonika GH3000 records over UDP, about 19 bytes per fix with altitude, batched and acknowledged, around 12 KB per hour of driving ([configurations.md](configurations.md)).

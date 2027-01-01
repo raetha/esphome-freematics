@@ -41,12 +41,10 @@
 # wake on Wi-Fi stays up for three minutes, so a queued update can find
 # it. Needs the configuration's ota entry to have id: device_ota.
 #
-# A "Stay awake for 30min" switch (Home Assistant, through the native API,
-# while the dongle is awake on Wi-Fi; its name carries standby_stay_awake)
-# holds off sleep for that long, to update it; it turns itself off then, so a
-# forgotten switch can't drain the car's battery. The Freematics
-# integration's "Request stay awake (timed)" switch turns it on from Home Assistant
-# even while the dongle sleeps: the request waits for its next batch
+# The integration's "Request stay awake (timed)" switch holds off sleep for
+# standby_stay_awake, to update the dongle; then it sleeps again by itself, so a
+# forgotten request can't drain the car's battery. It can be asked for while
+# the dongle sleeps: the request waits for its next batch
 # (uplink-ha-webhook.yaml), and if that batch goes over cellular, the dongle
 # keeps it (through sleep too) until it's on Wi-Fi. An upload of the log
 # (sd-logs-upload.yaml) holds off sleep until it's done.
@@ -70,7 +68,7 @@ substitutions:
   standby_after: "600"          # s: car off and still this long, then sleep (the stop record goes out at 180 s)
   standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
   standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
-  standby_stay_awake: 30min     # how long a stay-awake request keeps it awake (the integration's, or the native API's "Stay awake for ..." switch)
+  standby_stay_awake: 30min     # how long the integration's stay-awake request keeps it awake
 
 deep_sleep:
   id: sleeper
@@ -273,9 +271,8 @@ switch:
     id: stay_awake
     name: Stay awake for ${standby_stay_awake}
     icon: mdi:sleep-off
-    # Shown only in the native API configuration: elsewhere the integration's
-    # Request stay awake turns it on
-    internal: ${ api_entities_internal | default(true) }
+    # Not an entity: the integration's Request stay awake turns it on
+    internal: true
     optimistic: true
     restore_mode: ALWAYS_OFF
     entity_category: config

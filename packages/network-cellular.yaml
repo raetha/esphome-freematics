@@ -216,41 +216,6 @@ sensor:
     rssi:
       id: cell_signal                  # dBm while cellular is on (AT+CSQ: answered by the module, no data)
       internal: true
-  # Shown only in the native API configuration (packages/uplink-home-assistant.yaml)
-  - platform: copy
-    source_id: cell_signal
-    name: Cellular RSSI
-    internal: ${ api_entities_internal | default(true) }
-    filters:
-      - or:
-          - throttle: 15min
-          - delta: 4
-  # The cellular data counted on the dongle since its power-on: Home
-  # Assistant's statistics, or a Utility Meter helper, give it per day or month
-  - platform: modem_supervisor
-    data_used:
-      name: Cellular data
-      internal: ${ api_entities_internal | default(true) }
-      filters:
-        - or:
-            - throttle: 15min
-            - delta: 10
-
-binary_sensor:
-  - platform: template
-    name: Cellular connected
-    internal: ${ api_entities_internal | default(true) }
-    device_class: connectivity
-    lambda: return id(cell).is_connected();
-
-button:
-  # The answer appears in the device log (native API configuration only)
-  - platform: template
-    name: "Modem: serving cell (AT+CPSI?)"
-    internal: ${ api_entities_internal | default(true) }
-    entity_category: diagnostic
-    on_press:
-      - modem.send_at: "AT+CPSI?"
 
 # The signal rides along with trip starts, stops and heartbeats.
 trip_tracker:

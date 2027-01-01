@@ -55,7 +55,7 @@ substitutions:
   # standby_after: "600"          # s: car off and still this long, then sleep (the stop record goes out at 180 s)
   # standby_heartbeat: "6"        # hours: wake fully to report one record this often; "0": never
   # standby_motion_mg: "150"      # mg: a change this big between samples wakes it (doors, towing); "0": no motion wake
-  # standby_stay_awake: 30min     # how long a stay-awake request keeps it awake (the integration's, or the native API's "Stay awake for ..." switch)
+  # standby_stay_awake: 30min     # how long the integration's stay-awake request keeps it awake
 
   # Home Assistant's Compact GPS Tracker integration (uplink-ha-webhook.yaml)
   ha_webhook_url: !secret car1_webhook_url  # required with uplink-ha-webhook.yaml: the dongle's webhook URL from the integration, a secret for each dongle
@@ -92,6 +92,16 @@ substitutions:
 
   # uplink-ha-firmware.yaml: to use it, uncomment it under packages: below
   # ha_firmware_key: !secret car1_firmware_key  # required with uplink-ha-firmware.yaml: the dongle's firmware key from the integration (its Configure), a secret for each dongle
+
+  # WireGuard tunnel home (wireguard.yaml): to use it, uncomment it under packages: below
+  # wireguard_address: !secret car1_wg_address        # required with wireguard.yaml: this dongle's tunnel address, e.g. 10.66.0.11
+  # wireguard_private_key: !secret car1_wg_private_key  # required with wireguard.yaml: this dongle's private key
+  # wireguard_peer_endpoint: !secret wg_endpoint      # required with wireguard.yaml: the home server's public name or address
+  # wireguard_peer_public_key: !secret wg_peer_public_key  # required with wireguard.yaml: the home server's public key
+  # wireguard_allowed_ip: !secret wg_allowed_ip       # required with wireguard.yaml: what goes through the tunnel, e.g. 192.168.1.0/24
+  # wireguard_on_wifi: "true"       # tunnel up on Wi-Fi
+  # wireguard_ssids: ""             # only on these Wi-Fi networks, comma-separated ("home,office"); "": any
+  # wireguard_on_cellular: "false"  # tunnel up on cellular too (a handshake about every 2 minutes while it carries traffic)
   # End of the settings.
 
 packages:
@@ -132,6 +142,11 @@ packages:
       # the integration allows it (about 1.2 MB of data each try). Adds about 12 KB of flash
       # (docs/configurations.md)
       # - packages/uplink-ha-firmware.yaml
+      # Optional: a WireGuard tunnel home, to reach Home Assistant's own address
+      # without Home Assistant Link, or for Device Builder's updates while on
+      # another Wi-Fi (untested on a dongle; docs/networking.md has both, and
+      # the server's side)
+      # - packages/wireguard.yaml
 
 external_components:
   - source: github://raetha/esphome-freematics@main
@@ -158,6 +173,10 @@ api:
   encryption:
     key: !secret freematics_api_key   # 32 random bytes, base64 (Device Builder's new-device wizard makes one)
   reboot_timeout: 0s                  # never restart for want of a connection
+
+# With wireguard.yaml, the tunnel's preshared key, if your server uses one:
+# wireguard:
+#   peer_preshared_key: !secret wg_preshared_key
 
 # mDNS left out: Home Assistant's integration needs no discovery, and leaving it
 # out saves about 15 KB of flash and 1.5 KB of RAM. ESPHome Device Builder then

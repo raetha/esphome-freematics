@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Listening to the car (being tested):** with `obd-read.yaml` and a file that says what your car broadcasts (`packages/cars/`; the first is for the 2023 Volvo XC60 Recharge), the dongle hears the odometer, the hybrid battery's charge, the VIN, the car's own speed and whether it's on without asking, and asks only for the rest, every 10 minutes. It can then also sleep while the car charges. `obd_ask: "false"` sends the car nothing at all, without the fuel level, outside temperature, check engine light and fault codes. Many cars broadcast nothing on that port.
 - With `obd-read.yaml`, fault codes come from every module of the car, not only two (seen on a Volvo, where eight answer). If the car doesn't answer that way, they're read as before.
 - **Adding your car:** `examples/car-capture.yaml` records, in one drive, what a car broadcasts and answers on its OBD port. Attach the file to a "Car support" issue, and a comment says what was found, usually with settings to try at once; the car's file then comes with the next release. [How it works](https://github.com/raetha/esphome-freematics/blob/main/docs/adding-a-car.md), and what it leaves out of the file.
+- `ha-integration.yaml` lists the optional WireGuard tunnel home (`wireguard.yaml`) with its settings. It hasn't run on a dongle yet.
 - `obd_settle` (`obd-read.yaml`): how long the car has to be on before anything is asked, 180 s unless set.
 
 ### Changed
@@ -17,6 +18,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Reports still waiting on the SD card when this version is installed are dropped, as their format changed. Update while the dongle has been connected for a few minutes and none are waiting.
 - `obd-read.yaml` now warns about Volvo plug-in hybrids from model year 2022: reading the car's values can bring up a brief ESC warning and take the car out of Pure mode. It has happened several times on a 2023 XC60 Recharge, always at the first reading after a start; most drives bring nothing. The cause isn't known yet. The package is off unless you added it.
 - With `obd-read.yaml`, the dongle resets its co-processor after each reading. From the first request on, it kept sending requests of its own, about 38 a minute, until the trip ended. The GPS misses a few seconds each time, so a reading comes every 2 minutes instead of every minute (`obd_read_interval`).
+
+### Removed
+
+- The native API example (`native-api.yaml`) and its package (`uplink-home-assistant.yaml`), because it isn't that useful by itself: it only shows live values while Home Assistant can reach the dongle, and nothing recorded offline ever arrives. Home Assistant's integration covers the same job and gets every trip whole, so use [`ha-integration.yaml`](https://github.com/raetha/esphome-freematics/blob/main/examples/ha-integration.yaml) instead. A dongle already running the example keeps working, but its next build from `main` fails. To keep building it, set `ref: 0.1.0` under `packages:` and `@0.1.0` in place of `@main` under `external_components:`; that version shows the battery voltage 11 times too high.
 
 ### Fixed
 
@@ -28,7 +33,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - After more than about 10 km without GPS (a long tunnel, a ferry), or when the first position was a wrong one, the dongle could refuse every later position until it restarted or slept. It now takes the new place as soon as a second position agrees with it.
 - With `obd-read.yaml`, a list of more than five fault codes reached Home Assistant cut short, its last code broken off. All eight the dongle reads arrive whole.
 - With `obd-read.yaml`, the permanent fault codes read on a trip are sent even when the dongle loses power as the car is switched off, as the other codes already were.
-- `native-api.yaml` showed the battery voltage 11 times too high.
 - With records kept on the SD card, the card's queue could stop with "read failed" when a server took several batches quickly after a drive without signal. Records then stayed in memory only until the next restart, and the oldest were dropped when it filled up.
 
 ### Internal
