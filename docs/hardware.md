@@ -63,4 +63,13 @@ What the co-processor (V1.4) does, found on the cars:
 
 ## Cellular modules
 
-Freematics sells SIM7600E-H, SIM7600A-H and SIM7070G modules for the xBee socket. ESPHome's `modem` supports `SIM7600` and `SIM7070` (network type sensing only on SIM7600/SIM7670). The owner's dongles have the **SIM7070G** (LTE Cat-M1/NB-IoT with 2G fallback), on Hologram (APN `hologram`). ESPHome has no network type sensor for it. What was learned on the bench and in the cars is in [plan.md](plan.md) → Log.
+Freematics sells SIM7600E-H, SIM7600A-H and SIM7070G modules for the xBee socket. ESPHome's `modem` supports `SIM7600` and `SIM7070` (network type sensing only on SIM7600/SIM7670). The owner's dongles have the **SIM7070G** (LTE Cat-M1/NB-IoT with 2G fallback), on Hologram (APN `hologram`). ESPHome has no network type sensor for it.
+
+What the SIM7070G (firmware 1951B08) does, found on the bench and in the cars; restarts, a new SIM and its settings are in [networking.md](networking.md):
+
+- From cold it answers within about 6 seconds of a 200 ms press of its power key; a 50 ms press starts it too.
+- Bytes that reach it while it boots leave it silent until its power is cut, or the key is held 2.5 s. ESPHome's modem component sends some as it looks for the module, so the board presses, waits 8 s, and only then lets the component talk.
+- It keeps its power, and its PPP session, when only the ESP32 restarts.
+- It stores its serial speed (`AT+IPR`) by itself: `AT&W` answers `ERROR`. It has no `AT+RPM...` commands either.
+- On a computer's USB port, Wi-Fi failed with "Auth Expired" as the module started, most likely too little power: test on a 2 A charger or the car.
+- Freematics' own firmware waits 3 minutes before switching a module that found no network on again, so that the carrier doesn't lock out the SIM (its change of December 2025).

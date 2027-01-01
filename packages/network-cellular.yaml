@@ -152,7 +152,7 @@ script:
   # Press PWRKEY (200 ms, as the Freematics library does), let the module boot,
   # and only then let ESPHome's modem component talk to it: its recovery bytes
   # (a "+++" escape, CMUX close frames) reaching a module that is still booting
-  # leave it silent until its power is cut (docs/plan.md, 2026-11-20). A
+  # leave it silent until its power is cut (docs/hardware.md). A
   # short press doesn't switch off a module that's already on. Every third try
   # first holds the key 2.5 s, which switches a stuck module off (as the
   # library's end() does), so the next press starts it afresh.

@@ -1,6 +1,6 @@
 # Audits
 
-Quality, security and housekeeping reviews. Repeat when the owner asks for a full review, and before every release; record each one below, newest first.
+Quality, security and housekeeping reviews. Repeat when the owner asks for a full review, and before every release; record each one below, newest first. Where an older record points at plan.md's log, its open questions or a finished bench test, that's in those files' history.
 
 ## Checklist for a full review
 
@@ -11,7 +11,7 @@ Quality, security and housekeeping reviews. Repeat when the owner asks for a ful
 5. **Vehicle safety:** every bus access follows development.md → "Vehicle safety".
 6. **Resource budget, measured each time** (the project's first constraint, then memory): each example's flash and static RAM from its compile (CI's run summary lists every build; compare with the last review's figures below and explain any growth), `esphome analyze-memory` on the main examples for the components that grew, the lowest free heap and largest block in the owner's latest logs, and the data use: `tests/test_simulation.py` for the tracking server, the webhook batches' costs (each batch's connection kind in the logs, the request costs in configurations.md, re-measured if Home Assistant Link or ESP-IDF changed), and the owner's carrier figures per day when he can send them. Look for bytes to save where they count: on LTE first (records, headers, connections, how often anything is sent, in both directions), then RAM held from boot, then flash; a refactor or a protocol change (the webhook's included, with the integration) is worth it only for measured savings there.
 7. **Workflows:** `contents: read` at the top, write only on the jobs that release or push; actions pinned to commit SHAs; no `${{ }}` inside `run:`; no secrets on pull requests (`tests/test_workflows.py` checks the first three).
-8. **Docs:** plan.md's status and open questions current; hardware.md's observations recorded; README and CLAUDE.md match how things work.
+8. **Docs:** plan.md's status and open work current, with finished work out of it and out of bench-tests.md; hardware.md's observations recorded; README and CLAUDE.md match how things work.
 9. **Leftovers:** stopgaps that a component has replaced, stale comments (comments explain why, never history).
 10. **Record it:** a dated section below, and changelog lines for anything users notice.
 

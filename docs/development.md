@@ -19,7 +19,7 @@
 | `components/obd_bench/` | Testing (`packages/bench-obd.yaml`) and capturing a car (`packages/car-capture.yaml`): borrows the co-processor from `freematics_link` inside a normal configuration; `bench.h` and `capture.h` are plain C++, tested on the host |
 | `components/sd_card/`, `components/file_queue/`, `components/file_logger/` | Generic: the microSD card, a fixed-record file queue that survives resets, the log written to a file (read by an uploader) |
 | `examples/` | A complete device config per configuration, pasteable on its own: packages and components come from GitHub (`url:`, `github://`), never `!include`. CI builds each from the checkout instead (`scripts/localize.py`) with `examples/secrets.example.yaml` |
-| `docs/plan.md` | Status, decisions, phases and open questions: keep it current |
+| `docs/plan.md` | Status, decisions and open work: keep it current |
 | `docs/hardware.md`, `docs/networking.md` | Hardware facts and sources; Wi-Fi/LTE/WireGuard and data use |
 | `docs/backlog.md`, `docs/audits.md` | Ideas set aside; review records |
 | `scripts/release.py`, `scripts/markdown.py`, `scripts/localize.py`, `scripts/example_settings.py`, `scripts/esphome_pending.py` | CI's changelog, version, test build and release-notes helpers; the Markdown line check; an example rewritten to use this checkout; the examples' list of optional settings; ESPHome's components with this project's pending changes |
@@ -50,7 +50,7 @@ Claude sessions can compile too: the owner let Espressif's and PlatformIO's down
 
 Against a real Traccar server: download Traccar's platform-independent release (`traccar-other-<version>.zip` from its GitHub releases; it needs Java 17 or later), set `protocols.enable` to `teltonika` in `conf/traccar.xml`, start it with `java -jar tracker-server.jar conf/traccar.xml`, create a user while there is none (`POST /api/users` on port 8082; Traccar wants an email as its login, so a first try with another name turns registration off) and a device with the identifier `test` (`POST /api/devices`), then run `TRACCAR_UDP=127.0.0.1:5027 TRACCAR_API=http://<email, its @ as %40>:<password>@127.0.0.1:8082 pytest tests/test_traccar_server.py` (`TRACCAR_API` adds the check of the names Traccar gives codec 8's values; it sets the `test` device's model to FMB003).
 
-Testing on hardware follows [bench-tests.md](bench-tests.md), one thing per test: on the bench first (12 V into the OBD plug, a USB cable for logs), then in one car, then the other. Keep a backup of each dongle's stock flash.
+Testing on hardware follows [bench-tests.md](bench-tests.md), one thing per test: on the bench first (12 V into the OBD plug, a USB cable for logs), then in one car, then the other. Keep a backup of each dongle's stock flash. Two things that mislead in the logs: an update that loses power in its first minute is rolled back at the next start ("OTA rollback detected"), so check which build is running; and a crash report waits for the next log viewer, across restarts and updates ("captured by a different firmware build"), so the card's log says when it happened, not the report.
 
 ## Component checklist
 
@@ -106,7 +106,7 @@ Day to day:
 1. Claude runs `dev`: small, safe changes are committed to it directly; anything else goes on a `try/<topic>` branch with a pull request into `dev`, which Claude squash-merges once CI is green. Either way the `[Unreleased]` line comes with the change and the checks above pass.
 2. The owner builds the test build (the package `ref` pinned to its tag, or `dev`) and tries it on the bench or in a car.
 3. `dev` stays releasable: a change that needs the owner's decision first waits on its `try/` branch until they've seen it.
-4. Each step updates [plan.md](plan.md): status, log, open questions.
+4. Each step updates [plan.md](plan.md)'s status and open work. Development notes go once their task or test is done: what still applies moves to the page for its subject, and git keeps the rest. Notes on a change offered to ESPHome stay until it's accepted; then the changelog and the commit are enough.
 
 Releasing (the owner decides when):
 

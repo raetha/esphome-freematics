@@ -85,6 +85,8 @@ Firmware updates through the integration are optional (`uplink-ha-firmware.yaml`
 
 Home Assistant can't store states with past timestamps: records sent late (after a coverage gap) update the device to the newest one, and their trip starts and stops still arrive as events with their real times, but there's no track history as in Traccar. The integration adds up each trip from its points (distance, duration, top and average speed) and reports it with the trip's stop. For a track history, run both.
 
+The position's accuracy is 5 m times the fix's HDOP. With Home Assistant's improved presence detection (a Labs feature in 2026.12), a car counts as in a zone only once the whole accuracy circle is inside it, so a parked car with a poor fix can show as away in a small home zone.
+
 ## Home Assistant
 
 **Untested, and may be removed:** this configuration builds but has never run on a dongle, and it may not earn its place next to the integration. Compared with the integration it is live only (records made without a signal never reach Home Assistant, where the integration gets the whole trip once the dongle reconnects), needs a template device tracker, and has no heading, altitude, HDOP, moving state, trip start and stop events, trip statistics, or last and next report times.
