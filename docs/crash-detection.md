@@ -33,7 +33,6 @@ What it reports: the largest change of speed in the 300 ms from the start of the
 
 - **Home Assistant's integration:** the Impact event entity, with `peak_g` and now `delta_v_kmh`, and a `rollover` event type. An older dongle sends only `peak_g`.
 - **Traccar:** GH3000 records carry `io247` (the peak, tenths of a g), `io248` (the change of speed, km/h) and `io249` (1: a rollover), as numbered attributes; a computed attribute can raise an alarm on them (`configurations.md`). Codec 8 records carry either as Teltonika's crash IO, which Traccar shows as an accident alarm when the device's model is an FMB (FMB003); codec 8 has no room for the change of speed or a rollover of their own.
-- **The native API configuration:** "Crash change of speed", "Crash peak acceleration" and "Rollover" entities.
 - **The log:** "Crash: speed changed by 32 km/h, peak 8.7 g" or "Rollover: tilted 61 degrees from upright", as warnings.
 
 ## Settings

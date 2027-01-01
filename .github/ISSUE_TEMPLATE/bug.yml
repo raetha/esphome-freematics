@@ -30,7 +30,6 @@ body:
         - Tracking server such as Traccar (tracking-server.yaml)
         - Home Assistant integration (ha-integration.yaml)
         - Tracking server and the Home Assistant integration (tracking-server-and-ha.yaml)
-        - Home Assistant native API (native-api.yaml)
         - Something else (say below)
     validations:
       required: true

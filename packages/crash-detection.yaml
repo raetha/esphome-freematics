@@ -44,20 +44,3 @@ crash_detection:
 # Reports go out through the trip tracker, at once
 trip_tracker:
   crash_detection: crash
-
-# For the native API configuration only (uplink-home-assistant.yaml sets
-# api_entities_internal): elsewhere, the reports carry them.
-sensor:
-  - platform: crash_detection
-    delta_v:
-      name: Crash change of speed
-      internal: ${ api_entities_internal | default(true) }
-    peak:
-      name: Crash peak acceleration
-      internal: ${ api_entities_internal | default(true) }
-
-binary_sensor:
-  - platform: crash_detection
-    rollover:
-      name: Rollover
-      internal: ${ api_entities_internal | default(true) }
