@@ -11,7 +11,7 @@
 | `components/freematics_link/` | The co-processor link component (GNSS, battery voltage, version, a time source); `link_parse.h` is plain C++, tested on the host |
 | `components/modem_supervisor/` | When to restart the cellular module and when to leave it searching (a SIM's first registration), and the settings it's sent, around ESPHome's `modem` component; `supervisor.h` is plain C++, tested on the host |
 | `components/trip_tracker/` | One car's trips, decided once for every uplink; `trip.h` is plain C++, tested on the host |
-| `components/tracker_uplink/` | The core every uplink shares, with no configuration of its own: one server's sampling (`tracker.h`), its records (`record.h`) and queue (`backlog.h`), and the interface a transport implements (`transport.h`); a transport component extends its `UPLINK_SCHEMA` and calls `new_uplink()` |
+| `components/tracker_uplink/` | The core every uplink shares, with no configuration of its own: one server's sampling (`tracker.h`), its records (`record.h`) and queue (`backlog.h`), when a batch goes (`send_timer.h`), and the interface a transport implements (`transport.h`); a transport component extends its `UPLINK_SCHEMA` and calls `new_uplink()` |
 | `components/teltonika_uplink/` | An uplink to a tracking server (Traccar, say) in Teltonika's formats over UDP; `teltonika.h` is the codec |
 | `components/compact_gps_uplink/` | An uplink to Home Assistant's Compact GPS Tracker integration: compact batches to its webhook (ESP-IDF's HTTP client in a task of its own), and its requests (log upload and clear, restart, firmware updates); `compact.h` is the format |
 | `components/icm426xx/` | The motion sensor, a platform of ESPHome's `motion` (`motion: - platform: icm426xx`: acceleration and rotation through `motion`'s sensors, axis map and calibration), with the chip's temperature, a movement binary sensor, every sample to listeners in `motion`'s axes, and wake-on-motion before deep sleep; `movement.h` is plain C++, tested on the host |
@@ -26,7 +26,7 @@
 | `tests/` | Tests for the scripts and workflows, `test_freematics_link.py`, which checks the co-processor reply parsing, and `test_tracker_uplink.py`, which builds `tests/cpp/codec_cli.cpp` with the host's C++ compiler and checks the encoders against a mirror of Traccar's decoder and a copy of the Home Assistant integration's (`tests/compact.py`), the tracking filter and the record queue, and `test_icm426xx.py`, which checks the motion analysis (`tests/cpp/motion_cli.cpp`); `tests/components/` holds ESPHome-style component test configs |
 | `.clang-format`, `.clang-tidy` | ESPHome's C++ rules, copied from esphome/esphome |
 
-`record.h`, `tracker.h`, `backlog.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
+`record.h`, `tracker.h`, `backlog.h`, `send_timer.h`, `teltonika.h` and `compact.h` are plain C++ with no ESPHome dependencies, tested on the host.
 
 ## Setup and testing
 

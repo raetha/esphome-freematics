@@ -190,7 +190,7 @@ void TrackerUplink::on_trip_fix(const trip_tracker::Fix &fix, trip_tracker::Trip
     this->promise_.promise(parked ? decided : r.time, promise_min);
   // The parking spot and heartbeats go out at once.
   if (why == Decision::STOP || why == Decision::HEARTBEAT)
-    this->flush_requested_ = true;
+    this->timer_.flush();
 }
 
 void TrackerUplink::on_trip_note(uint32_t time, const trip_tracker::Note &note) {
@@ -214,7 +214,7 @@ void TrackerUplink::on_trip_note(uint32_t time, const trip_tracker::Note &note) 
     this->set_location_(r, this->parent_->last_fix());
   this->enqueue_(r);
   this->sampler_.recorded(time);
-  this->flush_requested_ = true;
+  this->timer_.flush();
 }
 
 void TrackerUplink::enqueue_(const Record &record) {
@@ -234,8 +234,7 @@ void TrackerUplink::enqueue_(const Record &record) {
 }
 
 void TrackerUplink::send_() {
-  this->last_send_ = now_ms();
-  this->flush_requested_ = false;
+  this->timer_.sent(now_ms());
   this->transport_->set_vehicle_text(this->parent_->vin(), this->parent_->fault_codes(),
                                      this->parent_->pending_fault_codes(), this->parent_->permanent_fault_codes());
   size_t n = this->transport_->send(this->backlog_.memory(), this->batch_max_);
@@ -282,7 +281,7 @@ bool TrackerUplink::report_now_(uint32_t now) {
     this->set_location_(r, this->parent_->last_fix());
   this->enqueue_(r);
   this->sampler_.recorded(unix);
-  this->flush_requested_ = true;
+  this->timer_.flush();
   return true;
 }
 
@@ -301,7 +300,7 @@ void TrackerUplink::loop() {
     uint32_t unix;
     if (this->parent_->now(&unix) && this->sampler_.on_tick(unix, this->parent_->is_moving()) == Decision::HEARTBEAT) {
       this->enqueue_(this->base_record_(unix, Decision::HEARTBEAT));
-      this->flush_requested_ = true;
+      this->timer_.flush();
     }
   }
 
@@ -312,25 +311,25 @@ void TrackerUplink::loop() {
       case SendResult::ACKED: {
         size_t n = std::min({this->in_flight_, this->transport_->acked(), this->backlog_.memory().size()});
         this->backlog_.acknowledged(n);
+        this->timer_.answered(true);
         this->records_sent_ += n;
         this->last_ack_at_ = now | 1;  // never 0
         ESP_LOGI(TAG, "%s took %u records%s", this->transport_->server(), (unsigned) n, this->transport_->ack_note());
         break;
       }
       case SendResult::RETRY:
-        this->flush_requested_ = true;
+        this->timer_.flush();
         break;
       case SendResult::FAILED:
-        break;  // again at the next send interval (or sooner, on a stop)
+        this->timer_.answered(false);  // again at the next send interval (or sooner, on a stop)
+        break;
     }
     this->in_flight_ = 0;
   }
 
   // Between batches: the transport's own work (an upload), never in the way
   // of a batch that's due.
-  bool batch_due = !this->backlog_.memory().empty() &&
-                   (this->flush_requested_ || this->backlog_.memory().size() >= this->batch_max_ ||
-                    now - this->last_send_ >= this->send_interval_);
+  bool batch_due = this->timer_.due(now, this->backlog_.memory().size(), this->batch_max_, this->send_interval_);
   this->transport_->background(now, !batch_due || !network::is_connected());
   uint8_t requests = this->transport_->take_requests();
   if (requests & REQUEST_KEEP_AWAKE)
@@ -352,14 +351,13 @@ void TrackerUplink::loop() {
     this->last_refill_ = now;
     this->backlog_.refill();
   }
-  if (!network::is_connected())
+  if (!network::is_connected()) {
+    this->timer_.disconnected();
     return;
+  }
   this->transport_->receive();
-  if (this->backlog_.memory().empty())
-    return;
-  bool due = this->flush_requested_ || this->backlog_.memory().size() >= this->batch_max_ ||
-             now - this->last_send_ >= this->send_interval_;
-  if (due && this->transport_->ready())
+  if (this->timer_.due(now, this->backlog_.memory().size(), this->batch_max_, this->send_interval_) &&
+      this->transport_->ready())
     this->send_();
 }
 

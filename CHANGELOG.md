@@ -31,6 +31,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `native-api.yaml` showed the battery voltage 11 times too high.
 - With records kept on the SD card, the card's queue could stop with "read failed" when a server took several batches quickly after a drive without signal. Records then stayed in memory only until the next restart, and the oldest were dropped when it filled up.
 
+- Reports sent while Home Assistant was starting were lost: until the Compact GPS Tracker integration has loaded, Home Assistant answers as if it had taken them. With Compact GPS Tracker 0.3.0 or later, the dongle keeps them and sends them again. It costs no extra cellular data. Older versions of the integration still work, with that gap.
+- With 40 or more reports waiting, a server that refused them got the same batch again and again without a pause, each time at the cost of its cellular data. The dongle now waits for the next send interval (`ha_send_interval`, `tracking_send_interval`), a trip's stop or a new connection.
+
 ### Internal
 
 - With the Volvo's file, the log says when its gas engine starts and stops, and the car's speed, hybrid battery and engine before each reading.

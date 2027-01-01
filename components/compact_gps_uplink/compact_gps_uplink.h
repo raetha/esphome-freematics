@@ -3,6 +3,7 @@
 #include <array>
 
 #include "esphome/core/defines.h"
+#include "esphome/core/preferences.h"
 
 #include <atomic>
 #include <cstddef>
@@ -156,8 +157,8 @@ class WebhookPoster {
 };
 
 /// Compact batches (compact.h) posted to a Home Assistant webhook over HTTPS,
-/// for the Compact GPS Tracker integration (raetha/ha-compact-gps-tracker); a 2xx answer
-/// acknowledges a batch.
+/// for the Compact GPS Tracker integration (raetha/ha-compact-gps-tracker); a 202
+/// acknowledges a batch (trackcodec::TakenCheck).
 class CompactGpsTransport final : public Transport {
  public:
   void set_url(const std::string &url) { this->url_ = url; }
@@ -269,6 +270,9 @@ class CompactGpsTransport final : public Transport {
   char image_[9]{};
 #endif
   void note_connection_(uint32_t now);
+  bool taken_(int status, bool local);
+  ESPPreferenceObject taken_pref_() const;
+  ::trackcodec::TakenCheck taken_check_;
   void take_answer_(const char *answer);
 #ifdef USE_COMPACT_GPS_FIRMWARE
   void take_offer_(const char *answer);

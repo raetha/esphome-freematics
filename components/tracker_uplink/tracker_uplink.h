@@ -12,6 +12,7 @@
 #endif
 
 #include "backlog.h"
+#include "send_timer.h"
 #include "record.h"
 #include "tracker.h"
 #include "transport.h"
@@ -72,7 +73,7 @@ class TrackerUplink final : public Component,
            (this->sampler_.config().heartbeat_s == 0 && this->backlog_.empty() && this->in_flight_ == 0);
   }
   /// Send what's queued at the next chance instead of waiting for send_interval.
-  void flush() override { this->flush_requested_ = true; }
+  void flush() override { this->timer_.flush(); }
 
   /// The device's identifier on its server, changed at run time (a text
   /// entity); "" or the configured identifier goes back to the configured
@@ -124,9 +125,8 @@ class TrackerUplink final : public Component,
   Store *store_{nullptr};
   ::trackcodec::Backlog<Store> backlog_;
 
-  bool flush_requested_{false};
+  ::trackcodec::SendTimer timer_;
   size_t in_flight_{0};  // records sent and awaiting the server's answer
-  uint32_t last_send_{0};
   uint32_t last_tick_{0};
   uint32_t last_refill_{0};
   uint32_t records_sent_{0};
