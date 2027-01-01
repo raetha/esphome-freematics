@@ -30,7 +30,9 @@ While the car is moving (a fresh GNSS fix at 10 km/h or more) and Wi-Fi isn't co
 
 Parked, a search that finds no known network within 2 minutes stops until the car has moved again (at 10 km/h), since a stopped car won't come into range of one: ESPHome would otherwise scan, try each missing network as a hidden one and reset the radio about every 8 seconds for as long as the dongle is awake (a day parked at work logged about 400 failed attempts an hour). Each start or wake of the dongle searches again, and so does a dongle with records waiting and no connection at all (no coverage either): arriving home slowly, the search can start on the way in, fail on the weak signal at the edge of the network and give up just as the car reaches the garage, where there is no cellular coverage; without this the trip's stop waited for the next wake (2026-12-03); it searches in the windows below until the records are sent or it sleeps. A network that was connected where the car is and dropped is different (an access point restarting or updating, a power cut): the search goes on in 2-minute windows spaced 1, 2, 4 and 8 minutes, then every 15, until it's back or the car moves; an access point that disconnects the dongle and takes it back within seconds never reaches the first pause.
 
-`wifi:` and `modem:` validate together in ESPHome 2026.11. ESPHome's `network: priority` can't include the modem yet, so in the moment both are up the default route is ESP-IDF's: the connected interface with the highest route priority (Wi-Fi station 100, PPP 20), which also favours Wi-Fi. Phase 1 confirms the handover on hardware: the Traccar uplink just sends its next packet over whichever link is up.
+`wifi:` and `modem:` validate together in ESPHome 2026.11. ESPHome's `network: priority` can't include the modem yet, so in the moment both are up the default route is ESP-IDF's: the connected interface with the highest route priority (Wi-Fi station 100, PPP 20), which also favours Wi-Fi. The Traccar uplink just sends its next packet over whichever link is up.
+
+**"Auth Expired" in the log, again and again,** most likely means the access point isn't answering the dongle's first handshake: both cars' dongles get it at the edge of a network's range. The dongle hears the access point better than it is heard: once -53 to -62 dBm on its side and -92 dBm on the access point's. A minimum-RSSI setting on the access point then drops it every time. Records wait, and go once it gets closer or has cellular coverage.
 
 ## WireGuard
 
@@ -64,7 +66,7 @@ Not yet tried on the owner's dongles: a network that blocks UDP (some corporate 
 
 ## Data use
 
-Approximate, per dongle; phase 1 should check them against Hologram's usage page.
+Approximate, per dongle; check them against the carrier's usage page.
 
 | What | Bytes |
 | --- | --- |

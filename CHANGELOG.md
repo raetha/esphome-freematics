@@ -46,6 +46,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The motion sensor and compressed HTTP updates are ready to offer to ESPHome (`docs/esphome-requests/07-09-pr.md`), and the plan says what moving to ESPHome 2027.1's own SD card support takes.
 - README: Release, Build and License badges.
 - A full review, recorded in `docs/audits.md`. The hardware, protocol, vehicle data and development pages say what's built today, and CI builds with ESPHome 2026.12.3.
+- The development log and the finished bench tests are out of the docs; what still applies moved to the pages for each subject.
 
 ## [0.1.0] - 2026-12-21
 

@@ -85,6 +85,8 @@ Firmware updates through the integration are optional (`uplink-ha-firmware.yaml`
 
 Home Assistant can't store states with past timestamps: records sent late (after a coverage gap) update the device to the newest one, and their trip starts and stops still arrive as events with their real times, but there's no track history as in Traccar. The integration adds up each trip from its points (distance, duration, top and average speed) and reports it with the trip's stop. For a track history, run both.
 
+The position's accuracy is 5 m times the fix's HDOP. With Home Assistant's improved presence detection (a Labs feature in 2026.12), a car counts as in a zone only once the whole accuracy circle is inside it, so a parked car with a poor fix can show as away in a small home zone.
+
 ## Home Assistant's native API: removed
 
 An example that reported to Home Assistant over ESPHome's native API, through a WireGuard tunnel, was removed after 0.1.0. It wasn't useful enough by itself: it showed live values only while Home Assistant could reach the dongle, and what was recorded without a signal never arrived, where the integration gets the whole trip once the dongle reconnects. It also had no trips, heading or altitude, needed a template device tracker, couldn't sleep while parked, and had never run on a dongle. The native API itself stays in the examples, for Device Builder's logs and updates on Wi-Fi, and WireGuard stays as an optional package ([networking.md](networking.md)).

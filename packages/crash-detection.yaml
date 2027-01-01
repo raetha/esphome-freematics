@@ -15,8 +15,7 @@
 #   light too), never while parked, and never in the first crash_startup_delay
 #   after power-up (the dongle being plugged in). The gyroscope is on while
 #   armed (about 0.6 mA); nothing else changes outside trips.
-# - On USB power too: crash_test_armed arms it outside trips, for a bench test
-#   (docs/bench-tests.md).
+# - On USB power too: crash_test_armed arms it outside trips, for a bench test.
 
 substitutions:
   crash_delta_v: "8"            # km/h within 150 ms that counts as a crash (8: the car crash recorders' trigger); lower only for a bench test

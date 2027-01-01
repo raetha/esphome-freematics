@@ -24,5 +24,5 @@ An unattended device on cellular only: today it stays offline until `reboot_time
 
 ## Anything else?
 
-- Seen on a SIM7070G (Freematics ONE+ Model B), log of 2026-11-20 in raetha/esphome-freematics `docs/plan.md`.
+- Seen on a SIM7070G (Freematics ONE+ Model B), log of 2026-11-20.
 - An external component (`modem_supervisor`'s `restart_after_syncs`) does this today.
