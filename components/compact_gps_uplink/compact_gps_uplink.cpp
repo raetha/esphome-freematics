@@ -64,7 +64,25 @@ bool CompactGpsTransport::setup(size_t batch_max) {
     return false;
   }
   this->restore_local_();
+  uint8_t seen = 0;
+  if (this->taken_pref_().load(&seen))
+    this->taken_check_.restore(seen);
   return true;
+}
+
+// The ways a 202 has come (TakenCheck), kept in flash for this webhook: another
+// one may be another Home Assistant's, with an older integration.
+ESPPreferenceObject CompactGpsTransport::taken_pref_() const {
+  return global_preferences->make_preference<uint8_t>(fnv1_hash(this->url_.c_str()) ^ fnv1_hash("compact_gps_taken"));
+}
+
+bool CompactGpsTransport::taken_(int status, bool local) {
+  uint8_t before = this->taken_check_.seen();
+  bool taken = this->taken_check_.taken(status, local);
+  uint8_t seen = this->taken_check_.seen();
+  if (seen != before)
+    this->taken_pref_().save(&seen);  // once per way
+  return taken;
 }
 
 void CompactGpsTransport::dump_config() {
@@ -141,7 +159,8 @@ SendResult CompactGpsTransport::poll(uint32_t now) {
   size_t n = this->in_flight_;
   this->in_flight_ = 0;
   this->sequence_++;
-  if (this->in_flight_local_) {
+  const bool local = this->in_flight_local_;
+  if (local) {
     this->in_flight_local_ = false;
     if (status < 0) {
       // Through Home Assistant Link at once instead
@@ -149,7 +168,7 @@ SendResult CompactGpsTransport::poll(uint32_t now) {
       return SendResult::RETRY;
     }
   }
-  if (status >= 200 && status < 300) {
+  if (this->taken_(status, local)) {
     if (this->identity_in_flight_) {
       this->identity_sent_ = true;
       std::memcpy(this->vin_sent_, this->vin_, sizeof(this->vin_sent_));
@@ -182,6 +201,11 @@ SendResult CompactGpsTransport::poll(uint32_t now) {
 #endif
   } else if (status == 404 || status == 405) {
     ESP_LOGW(TAG, "Home Assistant doesn't know this webhook (HTTP %d): check the URL and the integration", status);
+  } else if (status == 200) {
+    ESP_LOGW(TAG,
+             "Home Assistant answered, but not the integration (it's still starting, or doesn't know this webhook); "
+             "%u records kept",
+             (unsigned) n);
   } else {
     ESP_LOGW(TAG, "Home Assistant answered HTTP %d; %u records kept", status, (unsigned) n);
   }

@@ -34,7 +34,7 @@ Asked for by the owner, together with the integration's (its `docs/audits.md`): 
 13. **repo-workflow:** branches, rulesets, `dev`'s protection, merge settings, badges, Dependabot and workflows match the skill; the README's links and the leftover private-repository comment were the gaps. For the owner: "Allow GitHub Actions to create and approve pull requests" must be on before 0.2.0, for the Car support workflow (sessions can't read it).
 14. **Before a release:** 0.2.0 holds (new sensors and listening, and queued records are dropped by its format change). Before it: the Volvo's test read, `examples/car-capture.yaml` pointed at `main`.
 
-**Open, for the owner:** Home Assistant answers a webhook it doesn't know with an empty `200`, which the dongle takes as "arrived", so a batch posted while Home Assistant starts, before the integration has loaded, is lost. Closing that needs an answer only the integration gives, and a dongle that waits for it: a change to both repositories, not started.
+**Open, for the owner:** Home Assistant answers a webhook it doesn't know with an empty `200`, which the dongle takes as "arrived", so a batch posted while Home Assistant starts, before the integration has loaded, is lost. Closing that needs an answer only the integration gives, and a dongle that waits for it: a change to both repositories. Done on 2027-01-01: the integration (0.3.0) says `202`, and the dongle waits for that once it has seen one (`TakenCheck` in `compact.h`).
 
 ## 2026-12-21: the firmware key (0.1.0, re-released)
 

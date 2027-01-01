@@ -44,7 +44,8 @@
 // body as a UTF-8 string, which binary doesn't survive (a third more bytes,
 // small beside the HTTPS overhead of each post).
 //
-// Home Assistant answers a batch it took with 200 and a body that's empty
+// The integration answers a batch it took with 202 (200 before its 0.3.0, which
+// Home Assistant also says for a webhook it doesn't know: TakenCheck) and a body that's empty
 // unless requests wait for the device, a letter each (the integration's
 // const.py, REQUEST_*): A stay awake a while, L upload the log (sent with
 // every answer until Home Assistant has it), U and W install the firmware
@@ -401,6 +402,32 @@ class CompactEncoder {
   bool identity_added_{false};
   bool has_cellular_data_{false};
   uint32_t cellular_data_{0};
+};
+
+/// Whether the integration took a batch, from the answer's HTTP status. It says
+/// 202; a 200 is also Home Assistant's own answer for a webhook it doesn't know,
+/// such as this one while it starts, before the integration has loaded. Versions
+/// before 0.3.0 said 200 themselves, so a 200 counts until the first 202. Each
+/// way there (Home Assistant Link or the configured URL, and the local address)
+/// has its own first 202: should something on one way change the status, the
+/// other's 202s don't make every batch on that one look refused.
+class TakenCheck {
+ public:
+  static constexpr int TAKEN = 202;
+  bool taken(int status, bool local) {
+    uint8_t way = local ? LOCAL : REMOTE;
+    if (status == TAKEN)
+      this->seen_ |= way;
+    return status == TAKEN || (status >= 200 && status < 300 && !(this->seen_ & way));
+  }
+  /// The ways a 202 has come, to keep through restarts.
+  uint8_t seen() const { return this->seen_; }
+  void restore(uint8_t seen) { this->seen_ = seen; }
+
+ protected:
+  static constexpr uint8_t REMOTE = 1 << 0;
+  static constexpr uint8_t LOCAL = 1 << 1;
+  uint8_t seen_{0};
 };
 
 /// Requests in Home Assistant's answer to a batch (bits).

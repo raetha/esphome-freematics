@@ -1546,3 +1546,50 @@ def test_a_stop_says_when_the_next_report_comes(cli, sleep_after_s, promised, ex
     note_min = (6 * 3600 + 60 + 59) // 60
     minutes = PROMISE_MIN if promised else 0
     assert cli(f"promise {STOP} {minutes} {sleep} {note_min}") == [expected]
+
+
+def test_a_batch_counts_as_taken_on_a_202(cli):
+    """Home Assistant says 200 for a webhook it doesn't know (while it starts,
+    say): once the integration has said 202 on a way, a 200 there isn't enough."""
+    script = """
+    taken 200 remote
+    taken 413 remote
+    taken 202 remote
+    taken 200 remote
+    taken 204 remote
+    taken 200 local
+    taken 202 local
+    taken 200 local
+    taken 202 remote
+    taken -1 remote
+    """
+    assert cli(script) == list("1010011010")
+
+
+def test_a_refused_full_batch_waits_for_the_interval(cli):
+    """A batch nobody takes goes again at the send interval, not at once for as
+    long as a full batch is waiting (each try costs its data)."""
+    script = """
+    timer sent 1000
+    timer due 1001 0
+    timer due 1001 39
+    timer due 1001 40
+    timer sent 1001
+    timer refused
+    timer due 1002 40
+    timer due 1270 80
+    timer due 1271 80
+    timer sent 1271
+    timer refused
+    timer flush
+    timer due 1272 80
+    timer sent 1272
+    timer refused
+    timer due 1273 80
+    timer offline
+    timer due 1274 80
+    timer sent 1274
+    timer took
+    timer due 1275 40
+    """
+    assert cli(script) == list("0010011011")

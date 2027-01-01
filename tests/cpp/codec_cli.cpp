@@ -53,6 +53,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include "send_timer.h"
 #include "compact.h"
 #include "record_queue.h"
 #include "teltonika.h"
@@ -244,6 +245,36 @@ int main() {
         } else {
           std::printf("none\n");
         }
+      }
+    } else if (!std::strcmp(cmd, "taken")) {
+      // taken <status> <remote|local>: the check's own state lasts through the run
+      static TakenCheck check;
+      int status = 0;
+      char way[8] = "";
+      std::scanf("%d %7s", &status, way);
+      std::printf("%d\n", check.taken(status, !std::strcmp(way, "local")));
+      // As after a restart
+      uint8_t seen = check.seen();
+      check = TakenCheck();
+      check.restore(seen);
+    } else if (!std::strcmp(cmd, "timer")) {
+      // timer <op>: a 270 s interval and full batches of 40
+      static SendTimer timer;
+      char op[16] = "";
+      unsigned now = 0, waiting = 0;
+      std::scanf("%15s", op);
+      if (!std::strcmp(op, "due")) {
+        std::scanf("%u %u", &now, &waiting);
+        std::printf("%d\n", timer.due(now, waiting, 40, 270));
+      } else if (!std::strcmp(op, "sent")) {
+        std::scanf("%u", &now);
+        timer.sent(now);
+      } else if (!std::strcmp(op, "flush")) {
+        timer.flush();
+      } else if (!std::strcmp(op, "offline")) {
+        timer.disconnected();
+      } else {
+        timer.answered(!std::strcmp(op, "took"));
       }
     } else if (!std::strcmp(cmd, "image")) {
       static char image[32];
