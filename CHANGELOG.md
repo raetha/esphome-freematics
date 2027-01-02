@@ -50,6 +50,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - README: Release, Build and License badges.
 - A full review, recorded in `docs/audits.md`. The hardware, protocol, vehicle data and development pages say what's built today, and CI builds with ESPHome 2026.12.3.
 - The development log and the finished bench tests are out of the docs; what still applies moved to the pages for each subject.
+- After a release, `dev` is reset only if nobody pushed to it in the meantime.
 
 ## [0.1.0] - 2026-12-21
 
