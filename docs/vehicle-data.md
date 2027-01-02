@@ -190,6 +190,16 @@ Few cases, so both are guesses to test: `packages/bench-obd-opening.yaml` ([benc
 
 So the package now does the two apart: the reset at any speed, then at least a minute later, without another reset, the `0100` once the car does 40 km/h (`opening_speed`), checked again just before it goes out ([bench-tests.md](bench-tests.md), test 3).
 
+**2026-12-30 to 2027-01-01: eight starts with a first request, no warning** (the owner, and the engine never ran within minutes of one; it ran on one drive only, 9 minutes later with the battery nearly empty). Speeds are at the opening request (ET):
+
+| Build | First requests | Resets with nothing asked after them |
+| --- | --- | --- |
+| `4b8aa6a` (the reset and the request 7 s apart, both from 40 km/h) | 12-30 08:44 (80 km/h), 17:45 (45 km/h) | 12-30 17:39 twice and 17:41, slowed below 40 before the request (30 to 38 km/h) |
+| `ea2771a` (the reset at any speed, the request at least a minute later from 40 km/h) | 12-31 09:54 (83), 10:11 (72), 16:13 (79), 17:21 (52); 01-01 11:36 (56), 13:50 (60) | One each, and 01-01 12:45 standing, the car switched off 5 s later |
+
+- **The reset alone brought nothing** in those ten, two of them while moving off: 0 to 19 km/h on 12-31 at 10:10, as at the 12-29 warning, and 18 to 27 at 16:11. So the reset by itself is unlikely to be it.
+- **Speed explains all of it, the settling time isn't needed for it:** first requests at 29 km/h or more are now 15 of 15 quiet, 9 of them within seconds of the co-processor's set-up. That a settled co-processor may ask at low speed without a warning hasn't been tried: every one since 12-29 waited for 40 km/h.
+
 The third rules out the explanations left open before: no wheel slipped, and the car had been on for 3 minutes, so waiting that long doesn't prevent it. Most readings bring nothing (nine trips on 12-20, one warning). The BlueDriver asking the same questions has never been seen to cause one. So the questions themselves are unlikely to be it; how the co-processor puts them on the bus (its set-up with `ATZ` and `ATSP7`, timing, how it fills or acknowledges frames) is what's left, and its firmware is closed. The owner's decision (2026-12-23): he keeps using and testing it (it's rare, and Pure can be chosen again almost at once), with a documented warning for Volvos (`obd-read.yaml`, the examples and the changelog). Each new one is noted here with its time.
 
 The owner's decision (2026-12-06): start reading vehicle data for real, the Volvo first (if anything goes wrong, it's his car), with requests if listening hears nothing, limited to standard OBD-II values (not manufacturer-specific) that can go to a tracking server or the Home Assistant integration. His examples: fuel level, odometer, battery level, and engine fault codes as a scan tool like BlueDriver reads them, which has never upset either car.
