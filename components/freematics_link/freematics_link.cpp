@@ -156,6 +156,9 @@ void FreematicsLink::reset_() {
     this->reset_pin_->digital_write(false);
   this->state_ = State::RESETTING;
   this->state_since_ = now_ms();
+#ifdef USE_FREEMATICS_OBD
+  this->obd_reset_at_ = this->state_since_;
+#endif
 }
 
 bool FreematicsLink::borrow() {

@@ -139,12 +139,25 @@ def test_a_car_without_a_file_is_reset_and_asked_in_one_go(sim):
 def test_the_opening_request_waits_for_the_speed_it_is_given(sim):
     fast = sim("volvo", "480", "opening", "from20", defines=LISTENING)
     assert (fast["asked"].split()[0], fast["read"]) == ("0100", "1")
-    # Never fast enough: the reset alone, and nothing at all asked
-    slow = sim("volvo", "480", "opening", "from40", defines=LISTENING)
-    assert (slow["asked"], slow["own"], slow["read"]) == ("", "0", "0")
-    assert slow["resets"] == slow["resets_before"]
-    # Fast enough when it began, not when it was about to go out: the next try sends it
-    slows = sim("volvo", "390", "opening", "from20", "slows", defines=LISTENING)
-    assert (slows["asked"], slows["on"]) == ("", "1")
-    slows = sim("volvo", "480", "opening", "from20", "slows", defines=LISTENING)
-    assert slows["asked"] == "0100"
+    # Never in range: the reset alone, and nothing at all asked
+    for limit in ("from40", "slow"):
+        never = sim("volvo", "480", "opening", limit, defines=LISTENING)
+        assert (never["asked"], never["own"], never["read"]) == ("", "0", "0")
+        assert never["resets"] == never["resets_before"]
+
+
+def test_the_opening_request_goes_out_as_soon_as_the_car_is_slow(sim):
+    """Waiting since 300 s: not at 29 km/h, not standing, but at 15 km/h from 340 s,
+    without another try or another reset."""
+
+    def at(seconds, *more):
+        return sim(
+            "volvo", seconds, "opening", "slow", "slows", *more, defines=LISTENING
+        )
+
+    waiting = at("339")
+    assert (waiting["asked"], waiting["on"], waiting["speed"]) == ("", "1", "0")
+    assert waiting["resets"] == waiting["resets_before"]
+    assert at("345")["asked"] == "0100"
+    # A car that goes silent ends the wait; the next try comes at 400 s
+    assert at("390", "off")["asked"] == ""
